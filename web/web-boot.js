@@ -22,6 +22,15 @@
 
   var dbg = /[?&]dbg=1\b/.test(global.location.search);
 
+  /* 调试红条自动收起的过渡（#err-box 是应用内联脚本建的，这里只加一条规则） */
+  (function () {
+    var st = global.document.createElement('style');
+    st.id = 'moka-web-errbox-style';
+    st.textContent = '#err-box { transition: opacity .35s, transform .35s; }'
+      + '#err-box.is-gone { opacity: 0; transform: translateY(6px); pointer-events: none; }';
+    (global.document.head || global.document.documentElement).appendChild(st);
+  })();
+
   /* 普通浏览：页面自带的调试红条 #err-box 直接不显示。
      它是开发期用的（会把所有未捕获错误贴到屏幕底部），公开站点不该露给用户；
      而且线上常见的跨域噪声（扩展注入、预览沙箱）只会显示成 "Script error."，
@@ -41,6 +50,23 @@
       var box = global.document.getElementById('err-box');
       if (!box || box[KEEP]) return;
       box[KEEP] = true;
+      /* 红条别赖着不走：10 秒后自动收起（新错误会重新出现并重新计时）。
+         想多看一会儿就点「留着」——排错时常见。 */
+      var keep = false;
+      var t = global.setTimeout(function () { if (!keep) box.classList.add('is-gone'); }, 10000);
+      var k = global.document.createElement('button');
+      k.type = 'button';
+      k.textContent = '留着';
+      k.style.cssText = 'margin:6px 0 0 8px;padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.6);'
+        + 'background:transparent;color:#fff;font-size:12px;';
+      k.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        keep = !keep;
+        k.textContent = keep ? '已留' : '留着';
+        if (keep) box.classList.remove('is-gone');
+        else global.setTimeout(function () { box.classList.add('is-gone'); }, 1200);
+      });
+
       var b = global.document.createElement('button');
       b.type = 'button';
       b.textContent = '复制这段';
@@ -64,7 +90,9 @@
         } catch (e2) {}
         setTimeout(function () { b.textContent = '复制这段'; }, 2000);
       });
+      b.style.cssText += 'margin:6px 0 0 0;';
       box.appendChild(b);
+      box.appendChild(k);
     });
     try {
       obs.observe(global.document.documentElement, { childList: true, subtree: true });
