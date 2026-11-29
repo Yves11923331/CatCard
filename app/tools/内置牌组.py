@@ -778,12 +778,21 @@ DECK_PATCHES = {
          '删星语时这些引用自然降级为空，但「默认牌组」语义会变',
          [('www/js/data.js', ['STAR_ENTRY', 'STAR_DECK_NAME', 'isStarName', 'DEFAULT_SYM'])]),
     ],
+    'aegis': [
+        ('牌面图外置（decks/aegis/faces → www/assets/deckimg/aegis，gen_aegis.py --check）'
+         '＋ 牌背与样式已数据化（back.svg / style.css 跟目录走）；'
+         '★ 2026-10-24 起牌面不再是内嵌 data:image/svg+xml：老装机靠 restoreBuiltinImages 换图，'
+         '卡上 styleKey=aegis 已删（牌名改走文字层）。删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
+    ],
     'gua64': [
         ('牌背已数据化（back.svg 跟目录走），删除 = 删目录，代码无残留', []),
     ],
     'zy64': [
         ('⚠ 周易功能按 builtinKey 找它：zhouyi-table.js / zhouyi.js —— 删它周易功能会坏',
          [('www/js/scenes/zhouyi-table.js', ['zy64']), ('www/js/scenes/zhouyi.js', ['zy64'])]),
+    ],
+    'overflow': [
+        ('牌背已数据化（back.svg 跟目录走），删除 = 删目录，代码无残留', []),
     ],
     'overflow2': [
         ('★ 2026-10-25 重做 O 字头：牌面/牌名/牌义复用旧 overflow（16 张、4 张共用符号图），'
@@ -792,8 +801,21 @@ DECK_PATCHES = {
          '删除 = 删目录 + www/assets/deckimg/overflow2', []),
     ],
     'xiangchao': [
+        ('★ 2026-11-19 新建：按用户给的《象潮占卜意象体系》做，24 枚原象（六类 × 四枚），无逆位；'
+         '牌背 back.svg 跟目录走，代码里没有按 key 的硬引用。当前**下架中**（不打包.txt 有 xiangchao），'
+         '牌面图只在 decks/xiangchao/faces/，没进 www —— 上架前要先把图搬进 www/assets/deckimg/xiangchao。'
+         '删除 = 删目录，代码无残留', []),
+    ],
+    'xiangchao': [
         ('牌背/牌面已数据化（back.svg 跟目录走，24 张图外置 decks/xiangchao/faces → www/assets/deckimg/xiangchao）；'
          '代码里没有按 key 的硬引用；删除 = 删目录 + 资源图', []),
+    ],
+    'hero': [
+        ('牌背与样式已数据化（back.svg / style.css 跟目录走），删除 = 删目录，代码无残留', []),
+    ],
+    'love': [
+        ('牌面图外置（decks/love/faces → www/assets/deckimg/love）+ 牌背 back.svg 跟目录走；'
+         '这副是试验性牌组（纯 AI 制作），删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
     ],
     'lovearmour': [
         ('★ 2026-10-24 新建：由 stories（爱情 25）＋ aegis（防御 35）合并成 60 张，'
@@ -801,6 +823,10 @@ DECK_PATCHES = {
          '牌背沿用原 Amour 的深墨绿玫瑰心结盘（back.svg 跟目录走）；'
          '卡带 styleKey=lovearmour（v3.css 里那条素字光晕）；旧两副已进「不打包.txt」。'
          '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
+    ],
+    'stories': [
+        ('牌面图外置（decks/stories/faces → www/assets/deckimg/stories）+ 牌背 back.svg 跟目录走；'
+         '试验性牌组（纯 AI 制作，多数图复用恋爱牌组），删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
     ],
 }
 
@@ -969,7 +995,7 @@ def cmd_offline(key):
               % (rel(asset), dir_bytes(asset) / 1048576.0))
         print('    真要省体积就移走（源图在 decks/%s/faces/，上架前跑生成器搬回来）：'
               % key)
-        print('      mv "%s" <目标目录>/%s' % (asset, key))
+        print('      mv "%s" /root/work/offline-deckimg/%s' % (asset, key))
     print('\n⚠ 老装机上已经装好的那副**原样保留**：下架只影响"以后新装机建不建、这个包装不装"，'
           '不会去删用户设备上的东西。')
     return 0

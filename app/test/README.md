@@ -58,7 +58,7 @@ node 走查-内置牌组.js                       # 源码（含 decks/*.json �
 
 ```bash
 mkdir -p /tmp/jt && cd /tmp/jt && npm install jsdom        # 首次
-cp app/test/走查-占卜桌选牌台.js /tmp/jt/test_shuffle.js
+cp /sdcard/魔门有仙气/猫卡/app/test/走查-占卜桌选牌台.js /tmp/jt/test_shuffle.js
 node /tmp/jt/test_shuffle.js
 ```
 

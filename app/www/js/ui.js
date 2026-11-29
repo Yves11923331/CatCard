@@ -148,7 +148,7 @@
   /* 一块文字的完整 chip 渲染（台面 faceHTML 与编辑器共用，唯一真源）。
      ★ 2026-09-28 的教训全在这一段里：折行必须显式 white-space:normal（CSS 基础是 nowrap），
      一行优先写死 nowrap；`max-width:100%` 在 CSS 上，折行后一定在牌面里。 */
-  function chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap) {
+  function chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift) {
     const isName = (kind === 'name');
     const ft = String((isName ? st.nameFont : st.kwFont) || 'sys');
     const bs = String((isName ? st.nameBgStyle : st.kwBgStyle) || 'soft');
@@ -174,7 +174,8 @@
                    // plain + 第二批 30 款：一个行内样式都不写（配色是设计本身）
                    : '')) +
       'font-weight:' + (weight ? clampW(weight) : 700) + tcCss +
-      (wrap === false ? ';white-space:nowrap' : ';white-space:normal;word-break:break-word') + '">' + esc(text) + '</span>';
+      (wrap === false ? ';white-space:nowrap' : ';white-space:normal;word-break:break-word') +
+      (shift ? (';transform:translateX(' + shift + '%)') : '') + '">' + esc(text) + '</span>';
   }
 
   /* ★ 2026-10-11「鲸造」编辑器：样式实况预览专用。
@@ -224,6 +225,36 @@
     return '<div class="fc-tex is-tex-' + id + '" style="background-image:url(assets/tex/' + id + '.png);opacity:' + op.toFixed(2) + '"></div>';
   }
 
+  /* ★ 2026-11-29（用户：「其实我的意思是你把三个位置增加到 5 个」）：
+     左右位置从 左/中/右 扩成 5 档 —— l / lm / c / rm / r，对应横尺的 0 / 25 / 50 / 75 / 100。
+     旧数据只有 'l' / 'c' / 'r'（内置牌组、17 个主题 patch 里都是），照旧认；
+     数字 0–100 也认，方便调试与将来的迁移。 */
+  function hPct(h) {
+    if (h === 'l') return 0;
+    if (h === 'lm') return 25;
+    if (h === 'rm') return 75;
+    if (h === 'r') return 100;
+    if (h === 'c' || h == null || h === '') return 50;
+    const n = parseFloat(h);
+    return isNaN(n) ? 50 : Math.max(0, Math.min(100, Math.round(n)));
+  }
+  /* 5 档 → 定位：两端贴边、中间那档居中，1/4 与 3/4 用半个档距的内边距把字块推过去。
+     字块宽度上限是 62% 牌宽（fitFs 算的），12.5% 的 padding 不会把它挤出牌面。 */
+  /* .fc-wrap 自己左右各内缩 8.9% 牌宽（v3.css），所以 padding 的百分比要先扣掉它，
+     否则 25% 档会落到 34% 去（第一版就是这么偏的）。 */
+  const H_INSET = 8.9;
+  function hStyle(h) {
+    const p = hPct(h);
+    if (p <= 0) return { jc: 'flex-start', side: '', pad: 0, shift: 0 };
+    if (p >= 100) return { jc: 'flex-end', side: '', pad: 0, shift: 0 };
+    if (p === 50) return { jc: 'center', side: '', pad: 0, shift: 0 };
+    /* 中间两档：先把字块推过去，再用 translateX(±50%)（相对**字块自己**的宽）把"中心"对准刻度。
+       只靠 padding 的话，对齐的是字块左缘，看着会离刻度差半个字块。
+       ⚠ 右侧的距离是从**右边**量的：(100 − p)，不是 p（第一版写成 p 直接冲到 66%，字块被顶回左边）。 */
+    if (p < 50) return { jc: 'flex-start', side: 'left', pad: Math.max(0, p - H_INSET), shift: -50 };
+    return { jc: 'flex-end', side: 'right', pad: Math.max(0, (100 - p) - H_INSET), shift: 50 };
+  }
+
   function faceHTML(card, opts) {
     opts = opts || {};
     const c = card || {};
@@ -237,20 +268,21 @@
 
     function clampW(v) { v = parseInt(v, 10); return [300, 400, 500, 600, 700, 800].indexOf(v) >= 0 ? v : 700; }
 
-    function chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap) {
-      return chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap);
+    function chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift) {
+      return chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift);
     }
 
     function block(kind, vy, h, fs, chipCls, bg, bga, text, weight, wrap, pin) {
       if (!text) return '';
-      const jc = h === 'l' ? 'flex-start' : (h === 'r' ? 'flex-end' : 'center');
+      const hs = hStyle(h);
       /* ★ 折行（wrap=true）时不能用"以中线对齐"的定位：两行会顶出牌面被裁。
          名字贴住上边、关键词贴住下边 —— 永远在牌面里。
          ⚠ pin=false（手动适配）时不贴边：用户自己设的 vy 说了算。 */
       const P = wrapPosStyle(kind, vy, wrap, pin);
-      const posStyle = 'top:' + P.top + ';bottom:' + P.bottom + ';transform:' + P.transform;
-      return '<div class="fc-wrap" data-kind="' + kind + '" style="' + posStyle + ';justify-content:' + jc + '">' +
-        chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap) +
+      const posStyle = 'top:' + P.top + ';bottom:' + P.bottom + ';transform:' + P.transform +
+        (hs.side ? (';padding-' + hs.side + ':' + hs.pad + '%') : '');
+      return '<div class="fc-wrap" data-kind="' + kind + '" style="' + posStyle + ';justify-content:' + hs.jc + '">' +
+        chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap, hs.shift) +
       '</div>';
     }
 
@@ -268,9 +300,10 @@
       faceInner += block('kw', st.kwVy, st.kwH, fitK.fs,
                          'fc-keyword', st.kwBg, st.kwBgA, c.keyword, st.kwWeight, fitK.wrap, fitK.pin);
     }
-    // 牌面纸边：牌组级（opts.edge，deck.faceEdge）+ 卡片级（st.faceEdge）"两者都开才画"。
-    // ★ 2026-10-11「鲸造」重构：每张卡可单独关纸边（faceEdge:false）。
-    const faceEdge = (opts.edge === false || st.faceEdge === false) ? '' : ' is-edge';
+    // 牌面纸边：★ 2026-11-29 只剩**牌组级**一个开关（opts.edge ← deck.faceEdge，
+    // 在牌背设定页里改）。卡级 st.faceEdge 已删 —— 那个开关没人用，还容易让人以为
+    // "编辑器里关了就等于牌背页也关了"。调用方不传 opts.edge 时按"画"处理。
+    const faceEdge = (opts.edge === false) ? '' : ' is-edge';
     /* ★ 2026-10-11「鲸造」重构：牌面底色走 CSS 变量 --fc-face。
        v3.css 的 .tcard-face 用 `background: var(--fc-face, #fff) !important` 兜底，
        所以行内设 --fc-face 就能覆盖，不必和 !important 打架；faceBg 为 null 时沿用默认（纸白/深色主题深底）。 */
@@ -735,7 +768,7 @@
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）
     fitFs: fitFs, textLen: textLen, FIT: FIT,
     // ★ 牌面文字的**位置**只有这一份算法，编辑页的 paintBlock 也必须用它（2026-09-27）
-    effNameVy: effNameVy, wrapPosStyle: wrapPosStyle,
+    effNameVy: effNameVy, wrapPosStyle: wrapPosStyle, hPct: hPct, hStyle: hStyle,
     // ★ 2026-10-11「鲸造」编辑器：样式实况预览（与台面共用 chipHTMLFor，唯一真源）
     previewChip: previewChip,
     backThumbInner: backThumbInner, backThumbHasTpl: backThumbHasTpl, backThumbImg: backThumbImg,

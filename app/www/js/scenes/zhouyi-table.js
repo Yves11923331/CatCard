@@ -62,7 +62,6 @@
     // 桌面右侧栏：只剩「重来」一颗（#btn-reset）。
     //   走过的弯路记一笔：低频动作先后试过「长按浮层 #tray-tools」「双击唤出」，都不好用；
     //   模式切换搬去顶栏、起点改成全自动之后，右栏自然只剩重来了。
-    els.btnNavLock = document.getElementById('zy-btn-nav-lock');
     els.ground = document.createElement('div');
     els.ground.className = 'world-ground';
     els.canvas.appendChild(els.ground);
@@ -81,8 +80,6 @@
     bindTrayOrb();           // 选牌台按钮：点一下就进选牌台（单动作）
     els.btnTrayClose.addEventListener('click', trayClose);
     els.trayGrid.addEventListener('click', onTrayCardClick);
-    bindTableTools();
-    applyTableMode();
     /* ⚠ 2026-09-21 修的坑：这里原来还有一条
          els.btnCoverAction.addEventListener('click', function () { hideCover(); resetSession(true); });
        而 showCover() 每次都把主按钮的动作写成 `btnCoverAction.onclick = onAction` ——
@@ -356,7 +353,6 @@
     const target = preferDeckId || D.getActiveDeckId() || (session.piles[0] && session.piles[0].deckId);
     session.activePileId = target && session.piles.find(p => p.deckId === target) ? target : (session.piles[0] ? session.piles[0].deckId : null);
     clearTableCards();
-    applyTableMode();
     measureField();
     updateAll();
     if (session.piles.length === 0) { renderNoDeck(); return; }
@@ -533,39 +529,14 @@
      图标用「指认对象」那套（**不画锁** —— 13px 下锁只剩 3px，固牌/固界会糊在一起）：
        开放 = 十字箭头（什么都能动）· 固牌 = 卡牌 · 固界 = 窗口。
      三个都是 24 viewBox / fill:none / stroke 1.9 / 圆角端点 —— 和顶栏的月亮同一套线。 */
-  const MODE_SVG = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
-  const MODE_ICO = {
-    move:  '<svg ' + MODE_SVG + '><path d="M12 3.4v17.2M3.4 12h17.2"/><path d="M12 3.4L9.7 5.7M12 3.4l2.3 2.3M12 20.6l-2.3-2.3M12 20.6l2.3-2.3M3.4 12l2.3-2.3M3.4 12l2.3 2.3M20.6 12l-2.3-2.3M20.6 12l-2.3 2.3"/></svg>',
-    card:  '<svg ' + MODE_SVG + '><rect x="6.6" y="3.6" width="10.8" height="16.8" rx="2.2"/><path d="M9.6 8.6h4.8M9.6 12h3.2"/></svg>',
-    frame: '<svg ' + MODE_SVG + '><rect x="3.6" y="5.4" width="16.8" height="13.2" rx="2.4"/><path d="M3.6 9.4h16.8"/></svg>'
-  };
-  const TABLE_MODES = [
-    { label: '开放', icon: 'move',  toast: '开放：画面可缩放移动，牌可拖动翻面' },
-    { label: '固牌', icon: 'card',  toast: '固牌：画面可缩放移动，牌不会被碰动' },
-    { label: '固界', icon: 'frame', toast: '固界：画面不缩放移动，牌可拖动翻面' }
-  ];
-  let tableMode = 2;         // 默认 界固定；0 开放 / 1 牌固定 / 2 界固定（点按钮循环）
-  let cardsLocked = false;   // 牌不可拖/点（模式1）
-  let viewLocked = false;    // 画面不可缩放/移动（模式2）
-
-  function applyTableMode() {
-    cardsLocked = tableMode === 1;
-    viewLocked = tableMode === 2;
-    const cards = els.canvas ? els.canvas.querySelectorAll('.tcard') : [];
-    cards.forEach(function (el) { el.classList.toggle('is-locked', cardsLocked); });
-    const m = TABLE_MODES[tableMode];
-    if (els.btnNavLock) {
-      // ★ 按钮里现在有「图标 + 文字」两块，**不能再写 textContent**（会把图标一起抹掉，
-      //   而且不报错 —— 这个坑在主题按钮上踩过一次，这里同样各写各的子元素）。
-      const lab = document.getElementById('zy-mode-label');
-      const ico = document.getElementById('zy-mode-ico');
-      if (lab) lab.textContent = m.label; else els.btnNavLock.textContent = m.label;
-      if (ico) ico.innerHTML = MODE_ICO[m.icon] || '';
-      els.btnNavLock.classList.toggle('is-on', tableMode !== 0);
-      els.btnNavLock.title = '模式：' + m.label + '（点一下切换）';
-      els.btnNavLock.setAttribute('aria-label', '模式：' + m.label + '，点一下切换');
-    }
-  }
+  /* ★ 2026-11-29：周易页顶栏的「固界/固牌」按钮早被删了（用户要求，见原 bindTableTools 的注释：
+     那里当年是靠 `if (!els.btnNavLock) return` 整段跳过，否则 null.addEventListener 会让 init 抛错、
+     后面的拉线抽屉 / 桌面手势 / 牌堆栏全接不上线）。
+     按钮没了以后，三档状态机（MODE_SVG / MODE_ICO / TABLE_MODES / tableMode / applyTableMode）
+     和那颗按钮上的 is-locked 全部不可达 —— 一并删掉，行为固定成当时的默认档「固界」：
+     画面不缩放移动（pointerdown 直接 return，见下），牌可拖可翻。 */
+  const cardsLocked = false;   // 原「固牌」档：不可达，牌永远可拖
+  const viewLocked = true;     // 原「固界」档：画面永远锁死
 
   /* ---------- 左边缘拉线 →「桌面」抽屉（2026-09-18，用户选定 A 款） ----------
      一条极不显眼的竖线（两端渐隐、中段留断口，箭头嵌在断口里），往右拉出抽屉。
@@ -769,18 +740,6 @@
      顺带把桌面上的「起点十字标记」也删了：新起点永远在视野中心，
      标记就永远停在屏幕正中，等于没有信息，只是噪音。 */
 
-  function bindTableTools() {
-    /* ★ 周易页按用户要求删掉了顶栏的「固界/固牌」那颗按钮。
-       ⚠ 这里**必须整个跳过**：原来那句 null.addEventListener 会让 init 直接抛错、
-         后半段（拉线抽屉、桌面手势、牌堆栏…）全都没接上线 —— 表现就是一排"死按钮"。 */
-    if (!els.btnNavLock) return;
-    els.btnNavLock.addEventListener('click', function () {
-      tableMode = (tableMode + 1) % TABLE_MODES.length;
-      applyTableMode();
-      UI.toast(TABLE_MODES[tableMode].label + '：' + TABLE_MODES[tableMode].toast.split('：')[1]);
-    });
-  }
-
   /* ---------- 尺寸 ---------- */
   function baseCardW() {
     const css = getComputedStyle(document.documentElement);
@@ -911,7 +870,6 @@
     applyCardRect(tcard, false);
 
     bindCardPointer(el, tcard);
-    if (cardsLocked) el.classList.add('is-locked'); // 牌固定模式下发的新牌同样不可碰
     bringToFront(el);
     setTimeout(function () { el.classList.remove('is-spawn'); }, 350);
 

@@ -248,8 +248,12 @@
     //   UI.faceHTML(card)。以前这里另拼一套小布局（色条/名字/徽记/关键词各写一遍），于是每加一种
     //   图案都得在这套里再补一行 —— 牌背、自定义牌面图、层级条都是这么补出来的，还漏过。
     //   现在牌面里设计的东西一律自动出现。尺寸由外层 .deck-grid 上的 --card-w 控制（见 renderDeckList）。
+    /* ★ 2026-11-29：牌面纸边只剩牌组级开关 → 缩略图也按 deck.faceEdge 画，
+       否则牌背设定页关了纸边，牌组页的小牌还留着白框。 */
+    const dk = D.findDeck(currentDeckId);
     return '<div class="grid-tile deck-card dc-face-tile" data-id="' + UI.esc(card.id) + '">' +
-      '<div class="dc-facebox"><div class="tcard-inner">' + UI.faceHTML(card) + '</div></div>' +
+      '<div class="dc-facebox"><div class="tcard-inner">' +
+        UI.faceHTML(card, { edge: !dk || dk.faceEdge !== false }) + '</div></div>' +
       '<span class="dc-no">' + (i + 1) + '</span>' +
     '</div>';
   }

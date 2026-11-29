@@ -138,12 +138,10 @@ async function editor({ w, D, E, a, choices, dialogs }) {
   await wait(150);
   assert.equal(q('#ed-bgstyle .ed-bgcell'), styleCell, '预览刷新保留样式按钮');
   q('#ed-name').blur();
-  click('#ed-grab');
-  await wait(300);
-  assert.equal(E._dock().level, 'full');
+  /* ★ 2026-11-28（方案 A）：工具抽屉的抓手没了（#ed-grab 已删、坞高固定），
+     这里原来靠"点抓手铺满 → 调图自动回半屏"验画布让位，改成直接验图片模式进出。 */
   click('#ed-img-adjust');
-  assert.equal(E._dock().level, 'half', '铺满时调图会回到画布');
-  assert.equal(E._imgMode(), true);
+  assert.equal(E._imgMode(), true, '调图按钮进入图片模式');
   click('#ed-img-done');
   await wait(300);
   const initialCards = D.findDeck(a.id).cards.map(c => ({ id: c.id, name: c.name, keyword: c.keyword,

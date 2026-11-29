@@ -151,7 +151,6 @@ body { color: var(--ink); }
   font-weight: 600 !important;
 }
 .bar-btn:active { background: var(--fill) !important; transform: none !important; }
-.bar-btn.bar-danger { color: var(--danger) !important; }
 .table-tools { display: flex; align-items: center; gap: 1px; }
 /* ★★ 2026-10-15：顶栏这三颗按钮的**点击目标只有 28~38px 高**（真 Chromium 实测：
    #btn-drawer 38×38、#btn-nav-lock 68.6×30、#btn-theme 52×28），Material/Android 的建议是 ≥48dp。
@@ -999,7 +998,7 @@ input[type="color"] {
 .dbb-tpl svg, .tc-tpl svg, .ps-tpl svg { display: block; width: 100%; height: 100%; }
 /* 图片层：用户自己放的牌背图单独一层子元素 —— .tray-card 的 background 是带 !important 的简写，
    内联 background-image 会被它压掉（牌盒踩过这个坑），所以图片不能直接写在外层。 */
-.ps-img, .tc-img, .dbb-img {
+.ps-img, .tc-img {
   position: absolute; inset: 0; display: block; z-index: 1;
   pointer-events: none; border-radius: inherit;
   background-size: cover; background-position: center;
@@ -1120,38 +1119,6 @@ html[data-ui-theme="dark"] .deck-check.is-on { background: #f2f4f6; border-color
 #back-fb { font-size: 11.5px !important; color: var(--ink-3) !important; text-align: center; margin: 0 0 18px !important; }
 
 .tpl-row { display: flex !important; gap: 9px !important; }
-
-/* ============================================================
-   15. 卡片编辑：可折叠小节（<details class="acc">）
-   ============================================================ */
-.acc {
-  border-top: 1px solid var(--line);
-  margin: 0 -16px;
-  padding: 0 16px;
-}
-.acc > summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 0;
-  font-size: 13.5px;
-  font-weight: 700;
-  letter-spacing: .3px;
-  color: var(--ink);
-  cursor: pointer;
-}
-.acc > summary::-webkit-details-marker { display: none; }
-/* 折叠标题右边的"当前值"（关键词那节用） */
-.acc-val { font-weight: 400; color: var(--ink-3); font-size: 12px; margin-left: 8px; }
-.acc > summary::after {
-  content: "＋";
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--ink-3);
-}
-.acc[open] > summary::after { content: "－"; }
-.acc .acc-in { padding-bottom: 6px; }
 
 /* ============================================================
    16. 图片裁剪器（第三方）轻量对齐
@@ -1504,7 +1471,6 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 .fc-tex.is-tex-stars, .fc-tex.is-tex-nebula { mix-blend-mode: screen; }
 
 /* 调整牌面页：新增的小提示与"会换行的按钮组"（8 个底色样式要排得下） */
-.cv-tip { font-size: 11.5px; line-height: 1.45; color: var(--ink-3, #7b8290); }
 .seg.seg-wrap { flex-wrap: wrap; row-gap: 4px; }
 /* ★★ 2026-09-27：「样式」那一排 39 个按钮要能**左右滑**（用户：「他不是都在一排吗？需要侧滑，侧滑不了」）。
    病根：`.seg` 是 inline-flex 的胶囊条，`.seg-wrap` 虽然允许换行，但在手机上这一条被
@@ -1518,7 +1484,6 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 }
 #cv-bgstyle::-webkit-scrollbar { display: none; }
 #cv-bgstyle .seg-btn { flex: 0 0 auto; }
-.cv-row.is-off { opacity: .40; pointer-events: none; }   /* 该参数对当前样式不起作用 → 明确置灰 */
 
 /* ---- 底色样式 · 8 个预设 ---- */
 /* soft 柔光（默认）：大圆角 + 多层柔影 —— 压在油画上像一层雾，最不抢画。
@@ -2524,53 +2489,7 @@ html[data-ui-theme="dark"] #lib-editor {
   max-height: none;
   overscroll-behavior: contain;
 }
-/* ★ 2026-11-14：抓手从伪元素改成真按钮（伪元素点不了）。样式照旧：一条 40×4 的圆角短杠。 */
-.ed-dock::before { display: none; }
-.ed-grab {
-  display: flex; align-items: center; justify-content: center; gap: 9px;
-  color: var(--ink-2); font-size: 11px;
-  flex: none; width: 100%; height: 32px; margin: 0;
-  border: 0; background: transparent; padding: 0;
-  position: relative; touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-/* ★ 第三轮：热区补到 44（只向上下扩）—— 抓手本身只有一条 4px 的杠，手指点不中 */
-.ed-grab::after { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
-.ed-grab i {
-  display: block; width: 40px; height: 4px; border-radius: 2px;
-  background: var(--line-hard); transition: background .16s;
-}
-.ed-grab:active i { background: var(--ink-3) }
-
-/* 铺满：面板吃掉整屏，画布收起（DOM 不动，所以滚动位置 / 输入焦点都保持） */
 .ed-dock { transition: none; }
-
-/* ============================================================
-   ★ 2026-11-14（第六轮）工具坞 = 真抽屉
-   ------------------------------------------------------------
-   手指按住抓手上下拖：坞顶实时跟手（行内 max-height），松手按位置/速度吸附。
-   画布处理：拖动期间**不重排**，按"剩余高度 / 牌高"做 transform:scale（GPU 缩放）；
-   尺子在拖动时先淡出（它是精细调节，不该跟着缩放）。
-   ============================================================ */
-.ed-page.is-dockdrag .cv-stage,
-.ed-page.is-docksnap .cv-stage { min-height: 0; }
-.ed-page.is-dockdrag .ed-dock { transition: none; }
-.ed-page.is-docksnap .ed-dock { transition: height .24s cubic-bezier(.22,.9,.28,1); }
-.ed-page.is-dockdrag .ed-yruler,
-.ed-page.is-docksnap .ed-yruler { opacity: 0; transition: opacity .12s; }
-/* ★ 2026-11-19（抽屉缩放）：只缩画布上那张大牌（#ed-card）。
-   旧选择器 .cv-card 会把坞里 17 个主题缩略图一起缩放 —— 它们也在 .ed-page 底下。
-   缩放值只有一个来源（editor.js 的 syncDockScale() = stage 剩高 / 牌高），
-   所以铺满时是 0，不再留一条被裁的牌边。 */
-.ed-page.is-dockdrag #ed-card,
-.ed-page.is-docksnap #ed-card { transform: scale(var(--dock-scale, 1)); transform-origin: 50% 50%; }
-.ed-page.is-docksnap #ed-card { transition: transform .24s cubic-bezier(.22,.9,.28,1); }
-.ed-page.is-dockfull .ed-stage {
-  flex: 0 0 0; min-height: 0; height: 0;
-  padding: 0; overflow: hidden; opacity: 0;
-  transition: flex-basis .3s cubic-bezier(.3,.8,.3,1), opacity .2s;
-}
-.ed-page.is-dockfull .ed-grab i { background: var(--ink-2) }
 /* ============================================================
    ★ 2026-11-06（P1 坞顶固定改字区）—— 结构与代码在 editor.js，样式归这里
    ------------------------------------------------------------
@@ -2581,36 +2500,51 @@ html[data-ui-theme="dark"] #lib-editor {
    所有高度 ≥44（可点下限），与 A13 页面骨架同一套标尺。
    ============================================================ */
 .ed-quick {
-  flex: none;
-  /* ★ 两行网格，不是一行 flex：390px 宽塞不下「卡名|关键词 + 输入框 + 上牌面」三样，
-     实测一行时输入框被挤到 0 宽（截图 ed-quick 第一版就是这个下场）。
-     改成：第一行 = 目标切换 + 上牌面开关；第二行 = 输入框通栏（打字才是高频，给它整行）。 */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;   /* 走查【0】组禁止裸 1fr：长文字会把整列顶宽 */
-  gap: 8px;
-  padding: 8px 16px 10px;
-  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 10px 9px;
+  background: var(--panel);
 }
-.ed-quick-tabs { grid-column: 1; grid-row: 1; justify-self: start; }
-.ed-quick .ed-quick-tabs .seg-btn { min-height: 44px; }
-.ed-quick-in { grid-column: 1 / -1; grid-row: 2; min-width: 0; min-height: 44px; }
-.ed-quick-on { grid-column: 2; grid-row: 1; min-height: 44px; white-space: nowrap; }
-/* ★ 2026-11-14（第四轮）：坞顶两个控件对齐 —— #ed-target 是 50px（44 内块 + 3px 内边距），
-   而「上牌面」被 #lib-editor .ed-mini 的 height:34（实际被 min-height 顶到 44）钉死。
-   顶对齐之后它底部少 6px，看着就往上了。这里让它撑满整行（拉伸到 50），外框同高。 */
-#lib-editor .ed-quick .ed-quick-on { height: auto; align-self: stretch; }
-/* 「上牌面 开/关」—— 开=软底实心（当前上牌面），关=描边。
-   ★ 状态类沿用 editor.js 已经在写的 `.is-on`（别另起一套）；`[aria-pressed]` 是给它补的无障碍口径。 */
-.ed-quick-on.is-on,
-.ed-quick-on[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-.ed-quick-on:not(.is-on),
-.ed-quick-on[aria-pressed="false"] { background: transparent; border-color: var(--line-hard); color: var(--ink-3); }
+#lib-editor .ed-quick-tabs { flex: 0 0 auto; display: flex; gap: 3px; }
+#lib-editor .ed-quick-tabs .seg-btn {
+  flex: 0 0 auto !important;
+  min-height: 40px !important; height: 40px; padding: 0 10px !important;
+  border-radius: 10px !important; font-size: 12.5px !important;
+  white-space: nowrap;
+}
+/* 选中态跟全 App 同一套（.seg-btn.is-sel），但这里用实心墨底，跟「完成」同一视觉家族 */
+#lib-editor .ed-quick-tabs .seg-btn.is-sel {
+  background: var(--accent) !important; border-color: var(--accent) !important;
+  color: var(--panel) !important;
+}
+#lib-editor .ed-quick-in {
+  flex: 1 1 auto; min-width: 0;
+  height: 44px !important; min-height: 44px !important;
+  border-radius: 10px; font-size: 15px; font-weight: 600;
+}
+#lib-editor .ed-qon {
+  flex: none; width: 44px; height: 44px;
+  display: grid; place-items: center;
+  border: 1px solid var(--line-hard); border-radius: 10px;
+  background: var(--panel); color: var(--ink-2);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-qon svg { width: 20px; height: 20px; }
+#lib-editor .ed-qon .ed-qon-off { display: none; }
+/* 关掉的这块：眼睛划一条斜线，底色变浅灰，一眼看出"没上牌面" */
+#lib-editor .ed-qon[aria-pressed="false"] {
+  background: var(--accent-soft); border-color: var(--line); color: var(--ink-3);
+}
+#lib-editor .ed-qon[aria-pressed="false"] .ed-qon-eye { display: none; }
+#lib-editor .ed-qon[aria-pressed="false"] .ed-qon-off { display: block; }
+#lib-editor .ed-qon[aria-pressed="true"] { color: var(--ink); }
+#lib-editor .ed-qon:active { transform: scale(.96); }
 
 /* ---- 软键盘弹起（editor.js 在 visualViewport 变化时给 .ed-page 挂 .is-kb 并写 --ed-vh）----
    ★ 2026-11-19：键盘**只改可用高度**，不再直接压坞高。坞高由 editor.js 的档位状态机
    统一写 --dock-h（铺满 = 可用高、半屏 = 基准高封顶），所以这里不写任何 .ed-dock 的 height/max-height。
    画布保底只给"非铺满"档：铺满时画布本来就要收起，再给 84 会把坞挤出可视区。 */
-.ed-page.is-kb:not(.is-dockfull) .cv-stage { min-height: 0; }
+.ed-page.is-kb .cv-stage { min-height: 0; }
 .ed-page.is-kb .ed-guide { display: none; }      /* 先让出高度，收完键盘再回来 */
 /* 编辑器画布里的牌：别投阴影（牌自己那层 --card-shadow 也收掉） */
 #ed-card .tcard,
@@ -2718,6 +2652,141 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
 }
 #lib-editor .ed-mini.is-sel { background: var(--ink); color: #fff; border-color: var(--ink) }
 
+/* ★ 2026-11-29（用户）：「位置」搬到画布上 —— 牌面下方一条横的，读数写在旁边。
+   参照右边那把竖尺的语言：无底色、不抢牌面，靠一条细边和一点间距浮在空白上。 */
+/* 牌面 + 位置条 = 一竖列（条紧贴牌底 12px，不是浮在画布底部） */
+#lib-editor .ed-stage {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px;
+}
+/* ★ 2026-11-29 二轮（用户：「对横尺的位置或者长度进行调整，确保视觉上美观」）：
+   尺子不再是一条比牌窄一截的浮条 —— 跟牌**等宽**，两端刻度正好落在牌的左右边上
+   （左端＝左齐、右端＝右齐、中间那道德居中），读起来就是"牌的下边线"。
+   宽度取 fitBigCard() 写在 #ed-stage 上的 --card-w（回退 156 给极端尺寸兜底）。
+   回到默认的按钮不占宽度：绝对定位挂在右端外侧，尺子因此始终居中于牌。 */
+#lib-editor .ed-posbar {
+  position: relative;
+  flex: none; box-sizing: border-box;
+  width: var(--card-w, 156px); max-width: 100%;
+  display: flex; align-items: center;
+  pointer-events: auto; z-index: 4;
+}
+/* ★ 2026-11-29（用户：「位置的样件直接做成一个有 5 个刻度的横尺」）
+   一条细轨 + 5 道刻度（中间那道高一点）+ 一根墨色游标。点/拖它吸附到左中右。 */
+#lib-editor .ed-hr {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  height: 30px;
+  cursor: ew-resize; touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-hr-ln {
+  position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+  background: var(--line-hard); transform: translateY(-50%);
+}
+/* ★ 2026-11-29（用户：「严格来说每一个位置都能停，那 5 个位置只是再次标记」）：
+   尺子是连续的 —— 这 5 道刻度只是"左 / 左中 / 中 / 右中 / 右"的参考标记，不是仅有的 5 个档位，
+   所以画得比之前更轻：统一 7px / 18% 墨，只把中线留长一点当读尺的准星。 */
+#lib-editor .ed-hr-tick {
+  position: absolute; top: 50%; width: 1.5px; height: 7px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 1px;
+  transform: translate(-50%, -50%);
+}
+/* ★ 2026-11-29（用户：「把三个位置增加到 5 个」）：5 道刻度 = 5 个能停的位置
+   （0 / 25 / 50 / 75 / 100），所以五道长相一致，只把正中间那道加长一点当主刻度。
+   原来那套 .is-edge（只在两端）的规则随之删掉。 */
+#lib-editor .ed-hr-tick.is-mid {
+  height: 11px;
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+#lib-editor .ed-hr-cur {
+  position: absolute; top: 50%; width: 4px; height: 18px;
+  border-radius: 2px; background: var(--ink);
+  transform: translate(-50%, -50%);
+  transition: left .16s cubic-bezier(.3, .9, .3, 1);
+}
+#lib-editor .ed-hr:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+/* ★ 2026-11-29（用户：「在尺子的左边显示参数」）：
+   读数挂在尺子**左侧外面**（absolute，不占宽）—— 尺子因此仍与牌面等宽、居中；
+   左边那点空白（牌居中后左右的余量）正好放得下 3~4 个字符。 */
+#lib-editor .ed-pb-v {
+  position: absolute; right: 100%; top: 50%; transform: translateY(-50%);
+  margin-right: 10px;
+  font-size: 11px; font-weight: 600; color: var(--ink-2);
+  font-variant-numeric: tabular-nums; letter-spacing: .01em;
+  white-space: nowrap; pointer-events: none;
+}
+/* ★ 2026-11-29 二轮（用户：「横尺旁边回到默认的按钮再美化一下，极简一点」）：
+   去掉了描边、底色和圆角方块，只留一枚 13.5px 的灰回转图标贴在尺子右端外侧
+   （不占宽度 → 尺子严格居中于牌）。触控面积靠 ::after 补到 44，视觉不变。 */
+#lib-editor .ed-pb-reset {
+  position: absolute; left: 100%; top: 50%;
+  transform: translateY(-50%);
+  margin-left: 9px;
+  width: 30px; height: 30px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%;
+  background: none; color: var(--ink-3);
+  -webkit-tap-highlight-color: transparent;
+  transition: color .12s ease, background .12s ease;
+}
+#lib-editor .ed-pb-reset::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+#lib-editor .ed-pb-reset svg { width: 15px; height: 15px; }
+#lib-editor .ed-pb-reset:active { color: var(--ink); background: var(--fill); }
+#lib-editor.is-kb .ed-posbar,
+#lib-editor.is-write .ed-posbar { display: none; }
+
+/* ★ 2026-11-29：「自动适配 / 手动」两颗分段按钮 → 一颗开关 */
+#lib-editor .ed-fsrow { gap: 10px; }
+#lib-editor .ed-switch {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
+  height: 40px; padding: 0 2px; border: 0; background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-switch-track {
+  position: relative; width: 42px; height: 26px; border-radius: 13px;
+  background: var(--line-hard);
+  transition: background .18s ease;
+}
+#lib-editor .ed-switch-knob {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--panel);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 26%, transparent);
+  transition: transform .18s cubic-bezier(.3,.9,.3,1);
+}
+#lib-editor .ed-switch[aria-checked="true"] .ed-switch-track { background: var(--ink); }
+#lib-editor .ed-switch[aria-checked="true"] .ed-switch-knob { transform: translateX(16px); }
+/* 开关不写字：状态由组件上方「78% 自动 / 78% 手动」反馈（2026-11-29 用户） */
+/* ★ 2026-11-29（用户：「把自动的开关和统一做成一个组合样件」）：
+   「统一」+「自动」= 一颗双段控件：同一个圆角外框、中间一条分隔线。 */
+#lib-editor .ed-fscombo {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center;
+  height: 36px; padding: 0;
+  border: 1px solid var(--line-hard); border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+#lib-editor .ed-fscombo-sep {
+  display: block; width: 1px; height: 18px; flex: none;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+#lib-editor .ed-fsact {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 100%; padding: 0 9px;
+  border: 0; background: none; color: var(--ink-2);
+  font: 600 12px/1 inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-fsact svg { width: 14px; height: 14px; opacity: .75; }
+#lib-editor .ed-fsact:active { background: var(--fill); }
+/* 开关收进组合件内部：去掉自己的边框/高度，只留轨道与字 */
+#lib-editor .ed-fscombo .ed-switch {
+  height: 100%; padding: 0 10px; border: 0; border-radius: 0;
+  background: none;
+}
+#lib-editor .ed-fscombo .ed-switch:active { background: var(--fill); }
+
+
 /* 分组：去掉每段顶上的分割线，靠留白分段（预览稿就是这样） */
 #lib-editor .ed-sec { border-top: 0; padding: 15px 0 4px; }
 #lib-editor .ed-sec-h { min-height: 34px; }
@@ -2788,8 +2857,13 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
 }
 #lib-editor .seg.is-mini .seg-btn::after { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
 #lib-editor .ed-look .ed-row > .seg.is-mini { flex: 1; }
-#lib-editor .ed-look #ed-edge { flex: 0 0 150px; margin-left: auto; }
-#lib-editor .ed-look #ed-bgcat { width: 100%; }
+#lib-editor .ed-look #ed-bgcat { width: 100%; display: flex; }
+/* 六个分类（素净/药丸/框架/材质/光影/雕金）原来按内容宽排 → 第 6 个被裁掉半格。
+   等分 + 收字号，360 宽也放得下。 */
+#lib-editor .ed-look #ed-bgcat .seg-btn {
+  flex: 1 1 0; min-width: 0; padding: 0 2px;
+  font-size: 11.5px !important; white-space: nowrap;
+}
 
 /* 小竖按钮（让整副都这样 / 选择图片 / 调整…）：保持 44（.ed-mini 的 min-height 就是 44，
    这里别再写 height:34 —— 会被 min-height 顶回来，等于两套数各说各话） */
@@ -2808,14 +2882,23 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
    只改 height 会变成一条 36px 的灰条） */
 #lib-editor .ed-look .ed-row input[type="range"] { height: 36px; background: transparent; }
 
-/* 自定义颜色：原生色块外面套一圈彩虹环 —— 否则它跟「纸白」那个圆色点长得一样 */
-#lib-editor .ed-look .ed-custom-sw { position: relative; width: 44px; height: 44px; flex: none; display: inline-flex; }
+/* ★ 2026-11-29：自定义颜色不再用「原生彩虹环」——
+   Android WebView 的 input[type=color] 会自己画一个彩色圆盘，跟整页的黑白纸墨完全不搭。
+   现在把它整块透明化，底下是我们自己的**当前色圆点 + 虚线圈**（虚线 = 这不是预设色）。
+   色值由 dockSync / bindLiveColor 写到 .ed-custom-sw 的 --sw 上。 */
+#lib-editor .ed-look .ed-custom-sw { position: relative; width: 30px; height: 30px; flex: none; display: inline-flex; }
 #lib-editor .ed-look .ed-custom-sw::before {
-  content: ''; position: absolute; inset: 6px; border-radius: 50%;
-  background: conic-gradient(#f66, #fc6, #6f6, #6cf, #66f, #f6f, #f66);
+  content: ''; position: absolute; inset: 4px; border-radius: 50%;
+  background: var(--sw, #ffffff);
+  border: 1.4px dashed color-mix(in srgb, var(--ink) 30%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent);
+  box-sizing: border-box;
 }
-#lib-editor .ed-look .ed-custom-sw .ed-color { position: relative; }
-#lib-editor .ed-look .ed-custom-sw .ed-color::-webkit-color-swatch-wrapper { padding: 10px; }
+#lib-editor .ed-look .ed-custom-sw .ed-color {
+  position: absolute !important; inset: 0;
+  width: 100% !important; height: 100% !important;
+  opacity: 0; padding: 0; border: 0 !important; background: transparent !important;
+}
 
 .ed-scroll {
   overflow-y: auto; overscroll-behavior: contain;
@@ -2838,10 +2921,6 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
 .ed-sec-h::-webkit-details-marker { display: none; }
 /* ★ 第三轮：平铺标题（字体/牌义）不再可点，手型要去掉 */
 .ed-sec-h.is-static { cursor: default; }
-/* ★ 折叠箭头只给 details 里的 summary —— 常显组（底子/位置/字号）没有箭头。
-   （2026-10-11 实测：通用 .ed-sec-h::after 让不能折叠的「底子」也挂了个 ▾，会骗人。） */
-summary.ed-sec-h::after { content: '▾'; flex: none; color: var(--ink-3); font-size: 12px; transition: transform .16s ease; }
-details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg); }
 .ed-sec-t { font-size: 13.5px; font-weight: 700; color: var(--ink-2); letter-spacing: .3px; }
 .ed-sec-v { margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; max-width: 46%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* ★ 界面减法（2026-10-11）：摘要值只是"当前状态"不是"行动号召"，不该用强调蓝。
@@ -2851,7 +2930,11 @@ details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg
 /* 组内行 */
 .ed-row { display: flex; align-items: center; gap: 10px; }
 .ed-row .seg { flex: 1; min-width: 0; }
-.ed-row.is-off { opacity: .40; pointer-events: none; }
+/* ★ 2026-11-29（用户：「样式里面的滑条好像是个死按钮」）：
+   素字 / 描边 / 无底 / 那 30 款自带配色 —— 底色与深浅对它们不起作用。
+   原来把整行调成 40% 半透明 + pointer-events:none，看着就是一排点不动的死控件；
+   现在整行直接收起，原因交给下面那句提示（#ed-bg-tip）说清楚。 */
+#lib-editor #ed-bgrow.is-off { display: none; }
 .ed-mini {
   flex: none; min-height: 44px;   /* ★ 2026-11-06 46 → 44：不搞特例，统一 44 */ border: 1px solid var(--line-hard); background: var(--panel); color: var(--ink-2);
   font: inherit; font-size: 13px; font-weight: 600; padding: 11px 14px; border-radius: 12px; cursor: pointer;
@@ -2903,7 +2986,7 @@ details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg
 .ed-bggrid { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .ed-bgcell {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
-  border: 1px solid var(--line); background: var(--panel); border-radius: 9px;
+  border: 1px solid var(--line-hard); background: var(--panel); border-radius: 10px;
   padding: 5px 3px 4px; cursor: pointer; font: inherit;
   -webkit-tap-highlight-color: transparent;
 }
@@ -2912,8 +2995,10 @@ details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg
 .ed-bgcell-pv {
   width: 100%; height: 44px; flex: none;
   display: flex; align-items: center; justify-content: center;
-  /* ★ 2026-11-06（D9）：预览托底写死 #fff —— 深色下三处缩略图是三个亮白块。改走 --paper */
-  border-radius: 5px; overflow: hidden; background: var(--paper);
+  /* ★ 2026-11-06（D9）：预览托底写死 #fff —— 深色下三处缩略图是三个亮白块。改走 --paper
+     ★ 2026-11-29：纸上再压一圈 6% 墨的内描边 —— 不然浅色下"预览区"和格子底几乎同色，像没画 */
+  border-radius: 7px; overflow: hidden; background: var(--paper);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
 }
 .ed-bgcell-pv .fc-chip { pointer-events: none; }
 .ed-bgcell em { font-style: normal; font-size: 9.5px; color: var(--ink-3); white-space: nowrap; }
@@ -2935,22 +3020,58 @@ details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg
 /* 字色小圆点（自动/白/墨/金/朱/绿/靛 + 自定义）
    ★ 2026-11-14：44 的实心大圆点 → 44 热区里画 34 的圆点（照预览稿的圆色板）。
    颜色走行内 --sw（渐变也能用），这样热区不被描边吃掉。 */
-.ed-colors { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.ed-colors::-webkit-scrollbar { display: none; }
+/* ★ 2026-11-29：色点从 44/8 收到 38/5 —— 之前 412 屏上一行放不下，最后一个「自定义」被裁掉半个，
+   用户根本看不到（他说「最后一个调色看不出来意义」）。收完之后 412 屏一行放得下全部 8 个。 */
+/* ★ 2026-11-29（用户：「要是一行放不下，就向下折叠」）：
+   字色这排不横滑了 —— 放不下就换行，宁可这一行高一点，也不要把最后一个「自定义」藏到屏幕外。 */
+.ed-colors { display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; flex: 1; min-width: 0; }
 .ed-cbtn {
-  position: relative; width: 44px; height: 44px; flex: none; padding: 0;
+  position: relative; width: 38px; height: 38px; flex: none; padding: 0;
   border: 0; background: transparent; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 .ed-cbtn::before {
-  content: ''; position: absolute; inset: 6px; box-sizing: border-box;
+  content: ''; position: absolute; inset: 5px; box-sizing: border-box;
   border-radius: 50%; background: var(--sw, #fff); border: 1px solid var(--line-hard);
 }
 .ed-cbtn.is-sel::before { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+/* 视觉 28、触控仍 44（左右各扩 3） */
+.ed-cbtn::after { content: ''; position: absolute; inset: 0 -3px; }
+/* ★ 2026-11-29（用户：「第一个禁用……看不出来意义」）：「自动」= 不指定字色、跟着底色取对比色，
+   它不是色块 —— 画成一颗写着「自动」的小胶囊（选中时墨底白字），跟后面那七个色点区分开。 */
+#lib-editor .ed-look .ed-cbtn.is-auto::before { content: none; }
+#lib-editor .ed-look .ed-cbtn.is-auto .ed-cbtn-lb {
+  /* 与旁边的色点圆同宽同高（28），中文字去掉 letter-spacing —— 那点字距会让两个字看着偏左 */
+  position: absolute; inset: 6px 5px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink);
+  font-size: 10px; font-weight: 600; letter-spacing: 0;
+  line-height: 1; text-align: center;
+}
+#lib-editor .ed-look .ed-cbtn.is-auto.is-sel .ed-cbtn-lb {
+  background: var(--ink); border-color: var(--ink); color: #fff;
+}
+/* 末尾的自定义色块：右下角一个「+」角标 —— 不管当前是什么色，都看得出"这儿是"自己调"" */
+#lib-editor .ed-look .ed-custom-sw::after {
+  content: '+';
+  position: absolute; right: -1px; bottom: -1px;
+  width: 15px; height: 15px; box-sizing: border-box;
+  border-radius: 50%; border: 1px solid var(--line-hard);
+  background: var(--panel); color: var(--ink-2);
+  display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; line-height: 1;
+  pointer-events: none;
+}
+/* 还没选过自定义色 → 铺一圈彩虹，明确「这儿能调任意颜色」 */
+#lib-editor .ed-look .ed-custom-sw.is-rainbow::before {
+  background: conic-gradient(#e2574c, #e8a94c, #7bbf6a, #4a9bc9, #8b6fd4, #e2574c);
+  border-style: solid;
+}
 
 /* 质感选择器（10 张纹理横滑缩略图） */
 .ed-texrow { align-items: center; }
-.ed-texes { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; flex: 1; min-width: 0; }
+.ed-texes { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; flex: 1; min-width: 0; }
 .ed-texes::-webkit-scrollbar { display: none; }
 .ed-tex {
   flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
@@ -2962,7 +3083,7 @@ details.ed-fold:not([open]) > summary.ed-sec-h::after { transform: rotate(-90deg
    44px 的缩略图就是一片白（实测浅色下六个纹理全是空白方块）。
    现在浅色用暖纸底 + multiply、深色用暗底 + soft-light，纹理才认得出；
    牌面本身的效果仍由画布上的牌给出（那里纹理叠在牌面上，本来就是对的）。 */
-.ed-tex-pv { position: relative; width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line-hard); background-color: #f1eee7; overflow: hidden; }
+.ed-tex-pv { position: relative; width: 42px; height: 42px; border-radius: 9px; border: 1px solid var(--line-hard); background-color: #f1eee7; overflow: hidden; }
 .ed-tex-pv .ed-tex-img { position: absolute; inset: 0; background-size: cover; background-position: center; mix-blend-mode: multiply; opacity: .38; }
 .ed-tex-pv .ed-tex-img.is-lt { mix-blend-mode: screen; opacity: .9; }
 html[data-ui-theme="dark"] .ed-tex-pv { background-color: #23282f; }
@@ -2970,51 +3091,96 @@ html[data-ui-theme="dark"] .ed-tex-pv .ed-tex-img { mix-blend-mode: soft-light; 
 /* 星点 / 星云：屏幕混合（在暗底上发光），深浅两套都别被上面的规则压掉 */
 html[data-ui-theme="dark"] .ed-tex-pv .ed-tex-img.is-lt { mix-blend-mode: screen; opacity: .95; }
 .ed-tex em { font-style: normal; font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.ed-tex.is-sel .ed-tex-pv { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+.ed-tex.is-sel em { color: var(--ink); font-weight: 600; }
 /* ★ 2026-11-14：44px 的小格子改用单条 1.5px 墨线（1px 边 + 外环 = 2.5px，太厚，还容易被滚动槽裁掉） */
 .ed-tex.is-sel .ed-tex-pv { border: 1.5px solid var(--accent); box-shadow: none; }
 .ed-tex.is-sel em { color: var(--accent); font-weight: 600; }
 
 /* 牌面底色色板（★ 2026-11-14：圆色板，44 热区 + 28 圆点；颜色走 --sw） */
-.ed-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.ed-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: auto; }
 /* 9 个色点会折成两行，标签按第一行对齐（否则「底色」两个字卡在两行中间） */
-#lib-editor #ed-swatches > .ed-lb { align-self: flex-start; margin-top: 14px; }
+#lib-editor #ed-swatches > .ed-lb { align-self: flex-start; margin-top: 13px; }
+/* ★ 2026-11-29：40 → 38 —— 8 个预设色 + 自定义色点原来差 12px 放不下一行，
+   自定义那个点独自掉到第二行，看着像漏画的元素。现在正好一行。 */
 .ed-swatch {
-  position: relative; width: 40px; height: 40px; flex: none; padding: 0;
+  position: relative; width: 32px; height: 32px; flex: none; padding: 0;
   border: 0; background: transparent; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 .ed-swatch::before {
-  content: ''; position: absolute; inset: 6px; box-sizing: border-box;
+  content: ''; position: absolute; inset: 4px; box-sizing: border-box;
   border-radius: 50%; background: var(--sw, #fff); border: 1px solid var(--line-hard);
 }
+.ed-swatch::after { content: ''; position: absolute; inset: -7px; }   /* 热区补到 44 */
 .ed-swatch.is-sel::before { border-color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
 
 /* 主题横滑（起手式「挑底子」）：整卡实况 mini 预览
    ★ 2026-11-14：64×97 + 落地投影 → 56×85、**不投阴影**（这一层不要 box-shadow）。
    选中的牌越靠外一圈 1.5px 墨线，够清楚又不抢牌面。 */
-.ed-themes { overflow-x: auto; gap: 8px; padding: 2px 2px 2px; scrollbar-width: none; }
+/* ★ 2026-11-29（用户：「这个样件太丑了」）：58×64 的色卡换成一叠**微缩牌**。
+   宽 46 / 高 66 = 牌的 1:1.435 比例，圆角收到 6（牌是小圆角，色卡才是大圆角），
+   牌面里 1 个字 + 一层纸质纹理 + 一圈内描边（模拟纸边的高光），下面才是名字。
+   一眼读作「一副牌里的一张」，而不是一排色板。 */
+.ed-themes { overflow-x: auto; gap: 10px; padding: 4px 2px 2px; scrollbar-width: none; }
 .ed-themes::-webkit-scrollbar { display: none; }
 .ed-theme {
-  flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  flex: none; width: 50px; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  border-radius: 7px;
   border: 0; background: none; padding: 0; cursor: pointer; font: inherit;
   -webkit-tap-highlight-color: transparent;
 }
 .ed-theme-pv {
-  width: 56px; height: 85px; flex: none;
-  border-radius: 8px; overflow: hidden; background: var(--paper);
-  display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--line);
+  position: relative; display: block;
+  width: 100%; height: 72px;
+  border-radius: 7px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 26%, transparent);
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
-.ed-theme-pv .fc-wrap { pointer-events: none; }
-.ed-theme-pv .fc-chip { pointer-events: none; }
-.ed-theme em { font-style: normal; font-size: 10.5px; color: var(--ink-3); }
+.ed-theme-pv .ed-theme-tex {
+  position: absolute; inset: 0; background-size: cover; background-position: center;
+  opacity: .55; mix-blend-mode: multiply; pointer-events: none;
+}
+/* 牌面里不放任何东西：底色 + 质感 + 一圈纸边高光就够了。
+   名字在牌下面那行小字（.ed-theme em）。 */
+.ed-theme em { font-style: normal; font-size: 11px; color: var(--ink-3); letter-spacing: .01em; }
 .ed-theme.is-sel em { color: var(--ink); font-weight: 600; }
-.ed-theme.is-sel .ed-theme-pv { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
+.ed-theme.is-sel .ed-theme-pv {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 26%, transparent), 0 0 0 1.5px var(--ink);
+  transform: translateY(-1px);
+}
+/* 「让整副都这样」：别做成通栏表单按钮 —— 右对齐的小胶囊，带一枚错开的牌叠图标 */
+#lib-editor #ed-theme-all,
+#lib-editor #ed-img-adjust {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: -moz-fit-content; width: fit-content;
+  margin: 10px 0 0 auto;
+  height: 34px !important; min-height: 34px !important;
+  padding: 0 13px; border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+#lib-editor #ed-theme-all svg,
+#lib-editor #ed-img-adjust svg { width: 15px; height: 15px; opacity: .8; }
 
 /* 图片行（★ 2026-11-14：54×82 缩略图下线 —— 画布上的牌本身就是预览；
    两个小按钮并排，跟预览稿一致） */
 .ed-imgbtns { gap: 8px; }
-.ed-imgbtns .ed-mini { flex: 1; }
+/* 提示 + 按钮一行：左边一句说明、右边那颗「调整图片位置与大小」 */
+#lib-editor .ed-tiprow {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 12px;
+}
+#lib-editor .ed-tiprow .et-tip { flex: 1 1 auto; min-width: 0; margin: 0; }
+#lib-editor .ed-tiprow #ed-img-adjust { flex: 0 0 auto; margin: 0; }
+/* 主次：选择 / 换图是主操作，占满剩余宽；「清除」收成窄的次操作 */
+.ed-imgbtns #ed-pick-img { flex: 1 1 auto; }
+.ed-imgbtns #ed-clear-img { flex: 0 0 auto; min-width: 84px; color: var(--ink-3); }
+/* 六档滤镜等分（原来按字宽排，最后一个「暖调」孤零零压在右边） */
+#lib-editor #ed-imgfilter { width: 100%; display: flex; }
+#lib-editor #ed-imgfilter .seg-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
 
 /* 图片调整提示条（图片模式下替换提示行） */
 /* ============================================================
@@ -3087,9 +3253,6 @@ html[data-ui-theme="dark"] .ed-sheet-mask { background: rgba(0, 0, 0, .52); }
 .ed-imgbar span { flex: 1; min-width: 0; font-size: 12.5px; color: var(--accent); font-weight: 600; }   /* ★ 同上 */
 .ed-imgbar .btn-mini { min-width: 44px; min-height: 44px;   /* ★ 2026-11-06 40 → 44 */ padding: 8px 14px; font-size: 13px; }
 .ed-imgbar .ed-img-sca { font-variant-numeric: tabular-nums; font-weight: 800; }
-
-/* 全宽小按钮（底子组的「让整副都这样」等） */
-.ed-wide { width: 100%; }
 
 /* 导出截图时：藏掉一切会挡住牌面的东西（Java 端截视口裁剪牌面矩形） */
 .is-export-hide { display: none !important; }
@@ -3943,7 +4106,6 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
 .ch-set .s2-sp { flex: 2; }
 
 /* 对话设置 · 伪设置行（显示但不可改）—— 沿用 S2 参数表的语言 */
-.ch-set .s2-row.is-fake { opacity: .72; }
 .ch-set .s2-val.is-ro { border-bottom-style: dotted; }
 
 /* 对话底栏 · 状态/事件文字（左边那行；平时是闲话，彩蛋发生时闪 5 秒） */
@@ -4032,11 +4194,436 @@ html.booting body > *:not(#splash) { opacity: 0; }
 /* 编辑器工作区：短屏键盘态不把工具挤出可视区域。 */
 #lib-editor.is-active { max-height: var(--ed-vh, 100%); }
 #lib-editor .ed-stage { min-height: 0; }
-#lib-editor.is-dockfull .ed-stage,
-#lib-editor.is-dockdrag .ed-stage,
-#lib-editor.is-docksnap .ed-stage { min-height: 0; }
-#lib-editor .ed-grab:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-@media (prefers-reduced-motion: reduce) {
-  #lib-editor.is-docksnap .ed-dock,
-  #lib-editor.is-docksnap #ed-card { transition: none; }
+
+/* ============================================================
+   ★ 2026-11-28 编辑猫卡 · 流程重设计（方案 A）
+   ------------------------------------------------------------
+   两个场景代替三个页签：
+     写内容（is-write）= 只露「输入条 + 牌义」，画布吃满，工具坞退成一条；
+     调样子（is-look） = 只露「输入条 + 工具坞」，画布让位，牌义收起。
+   两个场景里输入条都常驻 —— 改字永远是 0 屏，不再需要先猜「改字在哪一页」。
+   ============================================================ */
+
+/* —— 顶栏副标题：牌组名 · 第几张（不换行，挤掉就省略） —— */
+#lib-editor .ed-head-sub {
+  display: block; font-style: normal; font-size: 11px; font-weight: 400;
+  line-height: 1.3; color: var(--ink-3); letter-spacing: .01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+#lib-editor .ed-head .lib-title { line-height: 1.22; }
+
+/* ============================================================
+   ★ 2026-11-28 场景条 · 两条线（极简版）
+   ------------------------------------------------------------
+   只有两件事要做：说清「现在在哪一步」，以及不抢牌面的戏。
+   所以：
+     · 线本身承担全部信息（不出字、不带序号）；
+     · 选中的那条更粗（3px）、更长（1.14 份宽）、是墨色，两端圆头；
+       另一条 2px、0.86 份宽、只到 --line-2 那么淡；
+     · 切换时两条线**互相让位**（宽度、粗细、颜色同时过渡 220ms），
+       像镜头在两张牌之间推了一下，而不是硬切；
+     · 容器只有 10px 高，上下各留 3.5px —— 顶栏底下的一条细带，不是一块控件。
+   ============================================================ */
+#lib-editor .ed-scenes {
+  flex: none; display: flex; align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  height: 10px;
+  background: var(--panel);
+}
+#lib-editor .ed-scene {
+  position: relative;
+  height: 2px;
+  flex: 0.86 1 0;                 /* 未选中：短一点 */
+  min-width: 0;
+  border: 0; padding: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    flex-grow .22s cubic-bezier(.22,.9,.28,1),
+    height .22s cubic-bezier(.22,.9,.28,1),
+    background-color .22s ease;
+}
+#lib-editor .ed-scene.is-on {
+  height: 3px;
+  flex-grow: 1.14;                /* 选中：长一点 */
+  background: var(--ink);
+}
+/* 按下时只轻微压深，不做位移/缩放（Line 这种细元素一缩放就抖） */
+#lib-editor .ed-scene:active { background: var(--ink-2); }
+/* 热区：上下各 20px，够手指点，但不占布局、不产生视觉留白 */
+#lib-editor .ed-scene::after {
+  content: ''; position: absolute; left: 0; right: 0;
+  top: -20px; bottom: -20px;
+}
+/* 深色主题：淡线要有层次，否则两根线看起来一样重 */
+html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  #lib-editor .ed-scene { transition: none; }
+}
+
+/* —— 写内容场景：牌义折叠块 —— */
+#lib-editor .ed-write {
+  flex: none; background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+#lib-editor .ed-write[hidden] { display: none; }
+#lib-editor .ed-write-mz {
+  width: 100%; height: 46px; padding: 0 12px;
+  border: 0; background: transparent;
+  display: flex; align-items: center; gap: 8px;
+  color: var(--ink); font: 600 13px/1 inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-write-mz em {
+  font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--ink-3);
+  margin-left: auto;
+}
+#lib-editor .ed-write-caret {
+  width: 16px; height: 16px; flex: none; color: var(--ink-3);
+  transition: transform .18s ease;
+}
+#lib-editor .ed-write-mz.is-open .ed-write-caret { transform: rotate(180deg); }
+#lib-editor .ed-write-body { padding: 0 12px 12px; }
+#lib-editor .ed-write-body[hidden] { display: none; }
+#lib-editor .ed-write-body .textarea { width: 100%; min-height: 88px; resize: none; }
+
+/* —— 写场景：工具坞收成一条输入条 —— */
+#lib-editor.is-write .ed-dock {
+  height: auto;                     /* 覆盖 --dock-h：写场景不占半屏 */
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+#lib-editor.is-write .ed-scroll { display: none; }
+#lib-editor.is-write .ed-quick { padding-top: 9px; }
+#lib-editor.is-write .cv-stage { min-height: 0; }
+
+/* —— 调样子场景：牌义收起，画布让位 —— */
+#lib-editor.is-look .ed-write { display: none; }
+#lib-editor.is-look .cv-stage { min-height: 0; }
+/* ★ 2026-11-29（用户）：外观页不要「卡名 / 关键词 + 输入框 + 眼睛」那一栏 ——
+   改字是「文字」页的事；外观页只调样子，作用于当前选中的那块（由文字页决定）。
+   把整条快速栏一起收掉，省 63px，也让两组标题直接顶在牌面下。 */
+#lib-editor.is-look .ed-quick { display: none; }
+
+/* —— 底部动作条 —— */
+#lib-editor .ed-foot {
+  flex: none; display: flex; align-items: center; gap: 2px;
+  padding: 7px 8px calc(7px + env(safe-area-inset-bottom, 0px));
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+#lib-editor .ed-fico {
+  width: 44px; height: 44px; flex: none;
+  display: grid; place-items: center;
+  border: 0; border-radius: 11px; background: transparent;
+  color: var(--ink); -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-fico:active { background: var(--accent-soft); }
+#lib-editor .ed-fico[disabled] { opacity: .3; }
+#lib-editor .ed-fico svg { width: 21px; height: 21px; }
+#lib-editor .ed-foot-grow { flex: 1; }
+#lib-editor .ed-foot-next {
+  height: 44px; min-width: 0; padding: 0 18px;
+  font-size: 13.5px; white-space: nowrap;
+}
+
+/* —— 底子确认条（点了才是真改，取消不留痕） —— */
+#lib-editor .ed-apply {
+  display: flex; align-items: center; gap: 8px;
+  margin: 8px 0 9px; padding: 8px 10px;
+  background: var(--accent-soft); border-radius: 10px;
+  font-size: 12px; color: var(--ink-2);
+}
+#lib-editor .ed-apply[hidden] { display: none; }
+#lib-editor .ed-apply > span { flex: 1; min-width: 0; }
+#lib-editor .ed-apply > span b { color: var(--ink); font-weight: 600; }
+#lib-editor .ed-apply button {
+  height: 36px; padding: 0 12px; flex: none;
+  border: 1px solid var(--line-hard); border-radius: 9px;
+  background: var(--panel); color: var(--ink-2);
+  font: 600 12.5px/1 inherit;
+}
+#lib-editor .ed-apply .ed-apply-yes {
+  background: var(--accent); border-color: var(--accent); color: var(--panel);
+}
+#lib-editor .ed-theme.is-pending {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+
+/* —— 卡名空着的提示（不弹框，直接标红那一格） —— */
+#lib-editor .ed-quick-in.is-warn {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 16%, transparent);
+  animation: ed-shake .3s ease;
+}
+@keyframes ed-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lib-editor .ed-quick-in.is-warn { animation: none; }
+}
+
+/* —— 全面屏：底部安全区（手势条 / 圆角） —— */
+#lib-editor .ed-head { padding-top: env(safe-area-inset-top, 0px); }
+#lib-editor .ed-dock { padding-bottom: env(safe-area-inset-bottom, 0px); }
+#lib-editor.is-write .ed-dock { padding-bottom: 0; }
+/* 写场景的输入条已经贴底，安全区交给 ed-foot 统一让 —— 两处都让会重复 */
+
+/* —— 窄屏 360：场景条与底栏收紧，别让「下一步」折行 —— */
+@media (max-width: 380px) {
+  #lib-editor .ed-scene { font-size: 12.5px; gap: 5px; }
+  #lib-editor .ed-foot { padding-left: 6px; padding-right: 6px; }
+  #lib-editor .ed-foot-next { padding: 0 14px; font-size: 13px; }
+  #lib-editor .ed-apply { flex-wrap: wrap; }
+}
+/* —— 极短屏（横屏 / 小折叠）：写场景的牌义默认不展开时就够，展开靠滚动 —— */
+@media (max-height: 640px) {
+  #lib-editor .ed-write-body .textarea { min-height: 64px; }
+}
+
+/* ============================================================
+   ★ 2026-11-28 编辑页 · 工具分组与按钮规格
+   ------------------------------------------------------------
+   四组工具（底子 / 字 / 牌面 / 图片）做成一条分段选择器，一次只开一组。
+   按钮规格收敛成三档（跟全 App 一致）：
+     主操作  44 高 · 深底浅字 · 12 圆角   → 完成 / 下一步 / 套用
+     次操作  40 高 · 描边浅底 · 10 圆角   → 取消 / 回到默认 / 让整副都这样
+     图标键  44×44                        → 返回 / ⋯ / 撤销 / 重做
+   ============================================================ */
+
+/* —— 四组工具：分段选择器 —— */
+#lib-editor .ed-groups {
+  display: flex; gap: 2px;
+  margin: 0 0 2px;
+  padding: 9px 10px 5px;
+  background: var(--panel);
+  position: sticky; top: 0; z-index: 2;      /* 滚长面板时这排一直在 */
+}
+#lib-editor .ed-group {
+  flex: 1 1 0; min-width: 0; height: 44px;
+  border: 0; border-radius: 10px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 600 12.5px/1 inherit;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .16s ease, color .16s ease;
+}
+#lib-editor .ed-group svg { width: 17px; height: 17px; flex: none; }
+#lib-editor .ed-group.is-on { background: var(--accent-soft); color: var(--ink); }
+#lib-editor .ed-group:active { background: var(--accent-soft); }
+/* 选中组再压一条 2px 底线，跟上面场景条同一套语言（都是"线"） */
+#lib-editor .ed-group.is-on::after {
+  content: ''; position: absolute;
+  left: 50%; transform: translateX(-50%);
+  bottom: 0; width: 20px; height: 2px; border-radius: 1px;
+  background: var(--ink);
+}
+#lib-editor .ed-group { position: relative; }
+
+/* —— 面板组统一呼吸：第一个组不再顶到选择器 —— */
+#lib-editor .ed-pane > .ed-look:first-child,
+#lib-editor .ed-pane > .ed-sec:first-child { padding-top: 6px; }
+#lib-editor .ed-pane[hidden] { display: none; }
+
+/* —— 底栏主按钮（完成 / 下一步）—— */
+#lib-editor .ed-foot-next {
+  background: var(--accent) !important;
+  border: 0 !important;
+  color: var(--panel) !important;
+  border-radius: 12px !important;
+  height: 44px; padding: 0 18px !important;
+  font: 700 13.5px/1 inherit !important;
+  display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  min-width: 0 !important;
+}
+#lib-editor .ed-foot-next:active { opacity: .82; }
+
+/* —— 次操作按钮统一 40 高 —— */
+#lib-editor .ed-mini {
+  min-height: 40px !important; height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+/* —— 工具面板里的分段按钮：40 高、10 圆角（跟次操作同一档） —— */
+#lib-editor .seg-btn {
+  min-height: 40px !important;
+  border-radius: 10px !important;
+  font-size: 12.5px;
+}
+/* ★ 2026-11-29（用户：「字体的位置以及选中字体之后的选中状态错位」）：
+   mini 分段（样式 6 分类 / 图片滤镜 6 档）是**矮条**：容器 32、按钮 28。
+   原来这里写 38，比容器还高 6px —— 选中那块墨色就上下溢出白底（截图里像"错位"）。
+   按钮压回 28 后容器正好 32（+= 上下各 2 的 padding），触控热区靠 ::after 补到 44。 */
+#lib-editor .seg.is-mini .seg-btn { min-height: 28px !important; height: 28px; font-size: 12px; }
+
+/* —— 坞：调样子时上沿留一条更明显的分层（圆角不再过高） —— */
+#lib-editor.is-look .ed-dock { border-radius: 14px 14px 0 0; }
+
+/* ★ 2026-11-28：#ed-quick 的「卡名 / 关键词」分段要窄。
+   `.ed-dock .seg { width:100% }` + `.seg-btn{flex:1}` 这两条是为面板里的整行分段写的，
+   落到坞顶的 quick 条上会把输入框挤到屏幕外（实测 390 宽下输入框只剩 0 宽）。 */
+#lib-editor .ed-dock .ed-quick .seg {
+  width: auto !important; flex: 0 0 auto !important; padding: 0 !important;
+  background: transparent !important; border: 0 !important;
+}
+#lib-editor .ed-dock .ed-quick .seg .seg-btn {
+  flex: 0 0 auto !important;
+  min-height: 40px !important; height: 40px;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
+}
+
+/* ★ 2026-11-28：写内容场景不调位置 —— 尺子收起（它压在大牌上，且此刻用户只管字）。
+   调样子里照常出现，拖动改上下位置。 */
+#lib-editor.is-write .ed-yruler { display: none; }
+#lib-editor.is-write .ed-guide { display: none; }
+/* 写场景：画布留白收一点，牌更顶天立地 */
+#lib-editor.is-write .cv-stage { padding-top: 10px; padding-bottom: 10px; }
+
+/* ★ 2026-11-28 细节收口（实机走查发现的三处） */
+/* ① 「滤镜 / 位置 / 颜色」这类两字标签不再被挤成竖排 */
+#lib-editor .ed-lb {
+  flex: 0 0 auto; width: auto; min-width: 34px;
+  white-space: nowrap; letter-spacing: .02em;
+}
+/* ② 牌面底色 8 个预设 + 「自定义」共 9 个点要挤一行 → 32 一档（热区靠 ::after 补到 44）
+   ★ 2026-11-29：原来 38 只够 8 个，自定义那个点独自掉第二行 —— 看着像漏画了一半。 */
+#lib-editor .ed-swatch { width: 30px; height: 30px; }
+#lib-editor .ed-custom-sw, #lib-editor .ed-color { width: 30px; height: 30px; }
+/* ③ 面板滚动条收干净；最后一段别贴着底 */
+#lib-editor .ed-scroll { scrollbar-width: none; }
+#lib-editor .ed-scroll::-webkit-scrollbar { display: none; }
+#lib-editor .ed-pane { padding-bottom: 4px; }
+#lib-editor .ed-pane > :last-child { margin-bottom: 2px; }
+/* ④ 深色主题下，浅色按钮的反色保持与全 App 一致，但圆角统一成 12 */
+#lib-editor .btn-done { border-radius: 12px; }
+
+/* ============================================================
+   ★ 2026-11-28（方案 A · 用户定稿）：坞不再是抽屉
+   ------------------------------------------------------------
+   原来坞是上下拉的抽屉：先拉起来、再翻页、再找控件，两步才到。
+   现在坞高**跟内容走**（写场景 = 一条输入条；调场景 = 输入条 + 四组 + 当前组），
+   不需要抓手、不需要半屏/铺满两档。画布吃剩下的高度，缩放到装得下为止。
+   ============================================================ */
+#lib-editor .ed-dock {
+  height: auto !important;            /* 覆盖 var(--dock-h) */
+  max-height: 60vh;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+#lib-editor.is-write .ed-dock { max-height: none; }
+/* 工具内容区：只在放不下时内部滚动，坞本身不跟着长 */
+#lib-editor .ed-scroll {
+  flex: 0 1 auto;
+  max-height: 36vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#lib-editor.is-write .ed-scroll { display: none; }
+/* 坞顶直接就是输入条，不再需要抓手那 24px */
+#lib-editor .ed-quick { padding-top: 10px; }
+
+/* 坞顶与画布之间的分界：一条 1px 细线 + 8px 圆角上沿（不再是抽屉，就不需要投影） */
+#lib-editor .ed-dock {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 键盘态（详见下方 ★ 2026-11-29 一段，旧规则已合并） */
+#lib-editor.is-kb .ed-stage { display: flex; flex: 1 1 auto; min-height: 0; }
+#lib-editor.is-kb .ed-foot { display: none; }
+#lib-editor.is-kb.is-editing .ed-write { display: none; }
+#lib-editor.is-kb .ed-write { flex: 0 0 auto; }
+#lib-editor.is-kb.is-kb-mz .ed-stage { display: none; }
+#lib-editor.is-kb.is-kb-mz .ed-write {
+  display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column;
+}
+#lib-editor.is-kb.is-kb-mz .ed-write-body {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: 10px;
+}
+#lib-editor.is-kb .ed-write-body .textarea { min-height: 72px; }
+#lib-editor.is-kb.is-kb-mz .ed-write-body .textarea {
+  flex: 1 1 auto; min-height: 72px; max-height: none; resize: none;
+}
+#lib-editor.is-kb .ed-write-mz { height: 40px; }
+
+/* ============================================================
+   ★ 2026-11-29「就地改」（用户定：牌面必须一直看得见）
+   ------------------------------------------------------------
+   双击牌面上的字 = 选中该块 + 聚焦坞里那条常驻输入条（不弹窗）。
+   编辑期间给这块一点"正在改"的反馈：四角括号变实心墨色（原来是 --accent 细括号），
+   再加一层很淡的底，扫一眼就知道在改哪一块。
+   ============================================================ */
+#lib-editor.is-editing #ed-card .fc-wrap.is-sel::before {
+  --bk: var(--ink);
+  inset: -6px -9px;
+}
+#lib-editor.is-editing #ed-card .fc-wrap.is-sel::after {
+  content: ''; position: absolute; inset: -6px -9px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* 深色主题下反一反，别在暗底上看不见 */
+html[data-ui-theme="dark"] #lib-editor.is-editing #ed-card .fc-wrap.is-sel::before { --bk: var(--ink); }
+/* 编辑时输入框描一道墨边，和牌上那块呼应 */
+#lib-editor.is-editing .ed-quick-in:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+/* ============================================================
+   ★ 2026-11-29（用户）：工具从四组拆成五组 —— 底子 / 字 / 样式 / 牌面 / 图片
+   ------------------------------------------------------------
+   样式（39 款格子）原来和字号/位置/字体挤在「字」组里，找一款边框要翻半天。
+   拆开之后「字」只剩三件事，样式自己一组。
+   五组在 360 宽上每个只有 ~66px：图标 16、字 12、间距 3，刚好不折行。
+   ============================================================ */
+#lib-editor .ed-groups { gap: 1px; padding: 8px 6px 4px; }
+#lib-editor .ed-group {
+  height: 44px; gap: 3px;
+  font-size: 12px; letter-spacing: 0;
+  border-radius: 9px;
+}
+#lib-editor .ed-group svg { width: 16px; height: 16px; }
+/* 选中项的底线跟着按钮宽缩一点，五段挤在一起时不至于连成一片 */
+#lib-editor .ed-group.is-on::after { width: 16px; }
+
+@media (max-width: 380px) {
+  #lib-editor .ed-group { font-size: 11.5px; gap: 2px; }
+  #lib-editor .ed-group svg { width: 15px; height: 15px; }
+}
+/* 极窄（≤340）：只留图标，字收成 0 —— 仍可点，靠 aria-label 读屏 */
+@media (max-width: 340px) {
+  #lib-editor .ed-group { font-size: 0; gap: 0; }
+  #lib-editor .ed-group svg { width: 18px; height: 18px; }
+}
+
+/* ============================================================
+   ★ 2026-11-29（用户定：钉死高度，按最高那组）
+   ------------------------------------------------------------
+   原来 `.ed-scroll` 是 max-height:36vh —— 内容少的组撑不满，坞就矮一截，
+   于是切子选项时画布跟着伸缩（实测 331 ↔ 393，差 82px），看着像在抖。
+   现在改成**固定高度**：五组共用 36vh，内容多的组在坞内滚动，短的组底部留白。
+   画布因此恒为同一尺寸，切组时一像素不动。
+   ============================================================ */
+#lib-editor .ed-scroll {
+  height: clamp(220px, 36vh, 340px);
+  max-height: none;
+  flex: 0 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 键盘弹起时工具区让位（键盘占了下半屏，工具也点不到） */
+#lib-editor.is-kb .ed-scroll { display: none; }
+#lib-editor.is-kb .ed-groups { display: none; }

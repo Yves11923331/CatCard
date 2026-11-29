@@ -90,7 +90,6 @@
   function S(k) { return cfg.set[k]; }
   function pct(k) { return Math.max(0, Math.min(100, +S(k) || 0)) / 100; }
   function num(v, dec) { return (Math.round(+v * Math.pow(10, dec)) / Math.pow(10, dec)).toFixed(dec); }
-  function hm2m(str) { var a = String(str || '').split(':'); return (+a[0] || 0) * 60 + (+a[1] || 0); }
   function esc(t) { return global.MoKa.ui.esc(t == null ? '' : String(t)); }
   /* 全符号化的图标（底栏与设置页共用，不带汉字）——
      ★ 每个键都必须在这儿有一笔，缺了就画不出图标（icon() 会往 svg 里塞 undefined） */

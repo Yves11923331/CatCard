@@ -2,18 +2,18 @@
 # -*- coding: utf-8 -*-
 """猫卡 · 独立 App 构建脚本
 
-工具链（默认值适用于 Debian/Ubuntu + Android SDK，可用环境变量覆盖）：
-  aapt      CATCARD_AAPT       默认 /usr/bin/aapt（android-sdk-build-tools）
-  zipalign  CATCARD_ZIPALIGN   默认 /usr/bin/zipalign
-  ecj       CATCARD_ECJ        默认 /usr/share/java/ecj.jar      Java → .class
-  d8        CATCARD_D8         默认 /usr/share/java/d8.jar       .class → classes.dex
-  smali     CATCARD_SMALI      默认 /usr/share/java/smali.jar
-  apksigner CATCARD_APKSIGNER  默认 /usr/share/java/apksigner.jar
-  android.jar  CATCARD_ANDROID_JAR（API 34）
+工具链（都实测过，本容器里现成可用）：
+  aapt      /usr/bin/aapt              apt 装的 android-sdk-build-tools 29
+  zipalign  /usr/bin/zipalign          同上
+  ecj       /root/dl/ecj.jar           Java → .class
+  d8        /root/at/d8.jar            .class → classes.dex
+  smali     /root/at/smali.jar         改过字符串的文件桥 dex 已重组好，直接用
+  apksigner /usr/share/java/apksigner.jar
+  android.jar  猫卡打包工具里那份（API 34）
 
 ★ 关键的坑（都踩过）：
   1) Java 工具（ecj/d8/apksigner）的 -cp/--ks 里**不能出现中文路径**，
-     java 会直接报「找不到主类」或 InvalidPathException。所以统一先复制到 ASCII 暂存区（CATCARD_AT）。
+     java 会直接报「找不到主类」或 InvalidPathException。所以统一先复制到 /root/at/。
   2) 编译桩 com/mqimen/lotfile/LotFileBridge.java 只用于编译，
      d8 之前必须删掉它的 class —— 否则空壳会覆盖 classes2.dex 里的真桥，
      文件导出/导入/分享会「看起来正常但什么都不做」。
@@ -38,23 +38,15 @@ OUT = os.path.join(BASE, 'out')
 BRIDGE = os.path.join(BASE, 'dex', 'classes2.dex')
 # 冻结 2.6.8 已出包的桥；无可编译实现，不允许误换无关或未经真机验证的二进制。
 BRIDGE_SHA256 = 'c43d13352e7f33b2560559ce5891348d90f07d3912b209b2a3e2e6b123a8047d'
-# ★ 签名口令/密钥库不进仓库。二选一：
-#   ① export CATCARD_KS_PASS='...'（推荐，apksigner 用 env: 读取）
-#   ② 把口令写成单行文件（权限 0600），路径由 CATCARD_KS_PASS_FILE 指定
-PASSWORD_FILE = os.environ.get(
-    'CATCARD_KS_PASS_FILE',
-    os.path.join(os.path.expanduser('~'), '.config', 'catcard', 'signing-password'))
-ANDROID_JAR_SRC = os.environ.get('CATCARD_ANDROID_JAR', '/usr/share/java/android.jar')
-KS_SRC = os.environ.get('CATCARD_KS', os.path.join(BASE, 'catcard.keystore'))
-ECJ = os.environ.get('CATCARD_ECJ', '/usr/share/java/ecj.jar')
-D8 = os.environ.get('CATCARD_D8', '/usr/share/java/d8.jar')
-SMALI = os.environ.get('CATCARD_SMALI', '/usr/share/java/smali.jar')
-AAPT = os.environ.get('CATCARD_AAPT', '/usr/bin/aapt')
-ZIPALIGN = os.environ.get('CATCARD_ZIPALIGN', '/usr/bin/zipalign')
-APKSIGNER_JAR = os.environ.get('CATCARD_APKSIGNER', '/usr/share/java/apksigner.jar')
-AT = os.environ.get('CATCARD_AT', '/tmp/catcard-at')          # ASCII 暂存区
+PASSWORD_FILE = os.path.join(os.path.expanduser('~'), '.config', 'catcard', 'signing-password')
+ANDROID_JAR_SRC = '/sdcard/Download/DSHA/猫卡_打包工具/android-jar/android.jar'
+KS_SRC = '/sdcard/Download/DSHA/猫卡_密钥备份/catcard.keystore'
+ECJ, D8, SMALI = '/root/dl/ecj.jar', '/root/at/d8.jar', '/root/at/smali.jar'
+AAPT, ZIPALIGN = '/usr/bin/aapt', '/usr/bin/zipalign'
+APKSIGNER_JAR = '/usr/share/java/apksigner.jar'
+AT = '/root/at'                                             # ASCII 暂存区
 
-NAME, VER, CODE = '猫卡', '2.7.2', 336
+NAME, VER, CODE = '猫卡', '2.8.2', 346
 ALIAS = 'catcard'
 MIN_SDK, TARGET_SDK = 29, 34
 
@@ -134,12 +126,8 @@ def main():
     os.makedirs(BUILD, exist_ok=True)   # 2026-11-13：build/ 允许整目录删掉，脚本自己重建
     check_gates()
     prepare_tools()
-    if os.environ.get('CATCARD_KS_PASS'):
-        pass_arg = 'env:CATCARD_KS_PASS'
-    elif os.path.isfile(PASSWORD_FILE) and os.access(PASSWORD_FILE, os.R_OK):
-        pass_arg = 'file:' + PASSWORD_FILE
-    else:
-        sys.exit('!! 没有签名口令：export CATCARD_KS_PASS=...，或把口令写到 %s' % PASSWORD_FILE)
+    if not os.path.isfile(PASSWORD_FILE) or not os.access(PASSWORD_FILE, os.R_OK):
+        sys.exit('!! 缺少私有签名口令文件：%s（首次配置请查构建说明）' % PASSWORD_FILE)
 
     # ---------- [1/6] aapt 打资源与 assets ----------
     print('[1/6] aapt 打资源与 assets')
@@ -225,7 +213,7 @@ def main():
     run(['java', '-jar', APKSIGNER_JAR, 'sign',
          '--ks', os.path.join(AT, 'catcard.keystore'),
          '--ks-key-alias', ALIAS,
-         '--ks-pass', pass_arg,
+         '--ks-pass', 'file:' + PASSWORD_FILE,
          '--min-sdk-version', str(MIN_SDK),
          '--out', out_apk, aligned])
     run(['java', '-jar', APKSIGNER_JAR, 'verify', '--min-sdk-version', str(MIN_SDK), out_apk], quiet=True)
@@ -236,7 +224,7 @@ def main():
     print('    sha256: %s' % sha256(out_apk))
     print('\n完成。下一步：')
     print('  aapt dump badging "%s" | head -5' % out_apk)
-    print('  java -jar %s verify --min-sdk-version %d $CATCARD_AT/x.apk' % (APKSIGNER_JAR, MIN_SDK))
+    print('  java -jar %s verify --min-sdk-version %d /root/at/x.apk' % (APKSIGNER_JAR, MIN_SDK))
     return 0
 
 

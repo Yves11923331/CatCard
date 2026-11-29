@@ -56,13 +56,13 @@
       /* ★ 2026-10-11「鲸造」编辑器重构：牌面整体 + 图片图层字段（每张卡可独立设定）。
          faceBg    = 牌面底色：null = 默认（纸白 / 深色主题深底）；'#xxx' = 固定色。
                      渲染层走 CSS 变量 --fc-face（v3.css 的 .tcard-face 用 var() 兜底）。
-         faceEdge  = 牌面纸边（默认开；和牌组级 deck.faceEdge 是"两者都开才画"）。
+                     纸边不在这里：★ 2026-11-29 卡级 faceEdge 已删除（冗余），
+                     牌面纸边只有一个开关 —— 牌背设定页的「牌面纸边」（牌组级 deck.faceEdge）。
          imgScale  = 图片缩放 %（100 = 铺满整卡，50~400）；imgX/imgY = 平移偏移 %（±100）。
          imgFilter = 滤镜：'none' 原图 / 'dim' 压暗 / 'dark' 更暗 / 'blur' 模糊
                      / 'gray' 黑白 / 'warm' 暖调（CSS filter，见 ui.js fcImgHTML）。
          这 6 个都进 STYLE_KEYS ——「让整副都这样」= 完整外观（含图片排版）。 */
       faceBg: null,
-      faceEdge: true,
       /* ★ 2026-10-11 主题升级：牌面质感层（程序化生成的灰度纹理，叠在底色/图片之上、文字之下）。
          faceTex  = 纹理 id（'paper'/'grain'/'stone'/'crack'/'fiber'/'brushed'/'watercolor'
                     /'stars'/'nebula'/'frost'；null = 不要质感）。图片在 assets/tex/<id>.png。
@@ -1542,7 +1542,7 @@
   var STYLE_KEYS = ['nameVy','nameH','nameFs','nameBg','nameBgA','nameFont','nameBgStyle',
                     'kwVy','kwH','kwFs','kwBg','kwBgA','kwFont','kwBgStyle',
                     'autoFit','nameWeight','kwWeight','nameOn','kwOn',
-                    'faceBg','faceEdge','faceTex','faceTexA','nameColor','kwColor',
+                    'faceBg','faceTex','faceTexA','nameColor','kwColor',
                     'imgScale','imgX','imgY','imgFilter'];
   function takeDeckStyles(deckId, exceptId) {
     const dk = findDeck(deckId);
@@ -1573,6 +1573,22 @@
     dk.cards.forEach(function (c) {
       if (!c || (exceptId && c.id === exceptId)) return;
       STYLE_KEYS.forEach(function (k) { c[k] = style[k]; });
+      n++;
+    });
+    persist(); emit();
+    return n;
+  }
+  /* ★ 2026-11-29：只写 patch 里给的键（applyStyleToDeck 会遍历全部 STYLE_KEYS，
+     缺的键会被写成 undefined —— 想只统一字号就不能用它）。 */
+  function applyStylePatchToDeck(deckId, patch, exceptId) {
+    const dk = findDeck(deckId);
+    if (!dk || !Array.isArray(dk.cards) || !patch) return 0;
+    const keys = Object.keys(patch).filter(function (k) { return STYLE_KEYS.indexOf(k) >= 0; });
+    if (!keys.length) return 0;
+    let n = 0;
+    dk.cards.forEach(function (c) {
+      if (!c || (exceptId && c.id === exceptId)) return;
+      keys.forEach(function (k) { c[k] = patch[k]; });
       n++;
     });
     persist(); emit();
@@ -1871,7 +1887,7 @@
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
     appendCardsToDeck, uniqueDeckName, importDeck, withCardStyle, cardStyleDefaults, setUseRev, setDeckHiRes,
-    addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, takeDeckStyles, restoreDeckStyles,
+    addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,
     _migrateDroppedBacks: migrateDroppedBacks,      // 下架模板（diag→stripe）的老数据迁移

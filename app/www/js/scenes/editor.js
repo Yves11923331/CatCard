@@ -15,8 +15,8 @@
  *   3. 双击文字块直接改字（不再回"信息屏"改内容）
  *   4. 双指捏合缩放字号（不再只靠滑条）
  *   5. 39 款样式改**实况预览网格**（与台面共用 ui.js chipHTMLFor —— 预览即台面）
- *   6. 起手式「挑底子」：主题一键套用（牌面底色+纸边+两块文字样式打包）
- *   7. 牌面底色 / 纸边可单卡设定（faceBg/faceEdge）
+ *   6. 起手式「挑底子」：主题一键套用（牌面底色+质感+两块文字样式打包）
+ *   7. 牌面底色可单卡设定（faceBg）；纸边只有牌组级一个开关（牌背设定页）
  *   8. 图片 = 真图层：拖动平移 / 捏合缩放 / 滤镜（imgScale/imgX/imgY/imgFilter）
  *   9. 复制这张卡（cloneCard）
  *   10. 导出牌面 / 牌背为高清 PNG（Java 端 WebView 截图 → Download，不溢出相册）
@@ -51,9 +51,6 @@
     scroll: '卷轴', bamboo: '竹简', rice: '宣纸', ledger: '账簿', label: '挂牌', stitch: '缝线', velvet: '绒面', papercut: '剪纸', leather: '皮革', mist: '雾面',
     neon: '霓虹', halo: '光环', spot: '追光', glass: '玻璃', holo: '镭射',
     carve: '阴刻', emboss: '浮雕', deboss: '凹刻', gold: '金线', copper: '铜牌' };
-  const BG_STYLE_ALL = (function () {
-    const o = {}; BGSTYLE_GROUPS.forEach(function (g) { g[1].forEach(function (id) { o[id] = 1; }); }); return o;
-  })();
   /* 第二批 30 款 = 自带配色（颜色/深浅对它不起作用 → 置灰） */
   const FIXED_STYLE = { plain: 1, scroll: 1, bamboo: 1, rice: 1, carve: 1, ledger: 1, label: 1, neon: 1,
     halo: 1, spot: 1, glass: 1, hex: 1, notch: 1, stripe: 1, dotgrid: 1, gridpaper: 1, sidebar: 1,
@@ -64,7 +61,8 @@
   const KEEP_BG_STYLE = { soft: 1, pill: 1, tag: 1, plate: 1, ribbon: 1 };
   const WHITE_TXT_STYLE = { outline: 1, underline: 1, none: 1 };
 
-  /* 主题：一键套用 = 牌面底色 + 纸边 + 两块文字的样式打包（应用后仍可微调）。
+  /* 主题：一键套用 = 牌面底色 + 质感 + 两块文字的样式打包（应用后仍可微调）。
+     纸边不参与（2026-11-29：卡级 faceEdge 已删，纸边只由牌背设定页管）。
      ★ 命名 = 感觉（人话），不是参数名。 */
   /* ============================================================
    * 主题库（2026-10-11 升级：6 → 17 个，8 路风格）
@@ -77,46 +75,46 @@
    * ============================================================ */
   const THEMES = [
     /* ① 星象神谕 */
-    { id: 'xingye', name: '星野', patch: { faceBg: '#141a2e', faceEdge: false, faceTex: 'nebula', faceTexA: 55,
+    { id: 'xingye', name: '星野', patch: { faceBg: '#141a2e', faceTex: 'nebula', faceTexA: 55,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: null, kwColor: null, nameFont: 'song', kwFont: 'song' } },
-    { id: 'yinhe', name: '银河', patch: { faceBg: '#0e1220', faceEdge: false, faceTex: 'stars', faceTexA: 72,
+    { id: 'yinhe', name: '银河', patch: { faceBg: '#0e1220', faceTex: 'stars', faceTexA: 72,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: null, kwColor: null, nameFont: 'ming', kwFont: 'ming' } },
     /* ② 东方古籍 */
-    { id: 'xuanzhi', name: '宣纸', patch: { faceBg: '#f6f1e2', faceEdge: true, faceTex: 'paper', faceTexA: 42,
+    { id: 'xuanzhi', name: '宣纸', patch: { faceBg: '#f6f1e2', faceTex: 'paper', faceTexA: 42,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: null, kwColor: null, nameFont: 'kai', kwFont: 'kai' } },
-    { id: 'zhushatie', name: '朱砂帖', patch: { faceBg: '#f3ead5', faceEdge: true, faceTex: 'grain', faceTexA: 38,
+    { id: 'zhushatie', name: '朱砂帖', patch: { faceBg: '#f3ead5', faceTex: 'grain', faceTexA: 38,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#a8302a', kwColor: '#8a2b26', nameFont: 'mao', kwFont: 'mao' } },
     /* ③ 黑金暗夜 */
-    { id: 'heijin', name: '黑金', patch: { faceBg: '#15171c', faceEdge: false, faceTex: 'brushed', faceTexA: 45,
+    { id: 'heijin', name: '黑金', patch: { faceBg: '#15171c', faceTex: 'brushed', faceTexA: 45,
       nameBgStyle: 'gold', kwBgStyle: 'gold', nameColor: null, kwColor: null, nameFont: 'ming', kwFont: 'ming' } },
-    { id: 'yaoshi', name: '曜石', patch: { faceBg: '#0e1014', faceEdge: false, faceTex: 'stone', faceTexA: 52,
+    { id: 'yaoshi', name: '曜石', patch: { faceBg: '#0e1014', faceTex: 'stone', faceTexA: 52,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: null, kwColor: null, nameFont: 'song', kwFont: 'song' } },
     /* ④ 复古版画 */
-    { id: 'jiuzhi', name: '旧纸', patch: { faceBg: '#e8dbc0', faceEdge: true, faceTex: 'crack', faceTexA: 46,
+    { id: 'jiuzhi', name: '旧纸', patch: { faceBg: '#e8dbc0', faceTex: 'crack', faceTexA: 46,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#4a3a22', kwColor: '#6b5637', nameFont: 'ming', kwFont: 'ming' } },
-    { id: 'tongban', name: '铜版', patch: { faceBg: '#2a2318', faceEdge: false, faceTex: 'crack', faceTexA: 44,
+    { id: 'tongban', name: '铜版', patch: { faceBg: '#2a2318', faceTex: 'crack', faceTexA: 44,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: '#d3b273', kwColor: '#b99a63', nameFont: 'song', kwFont: 'song' } },
     /* ⑤ 自然植物 */
-    { id: 'chenwu', name: '晨雾', patch: { faceBg: '#eef1ea', faceEdge: true, faceTex: 'watercolor', faceTexA: 42,
+    { id: 'chenwu', name: '晨雾', patch: { faceBg: '#eef1ea', faceTex: 'watercolor', faceTexA: 42,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#37503e', kwColor: '#4d6b52', nameFont: 'you', kwFont: 'you' } },
-    { id: 'taihen', name: '苔痕', patch: { faceBg: '#1d2a22', faceEdge: false, faceTex: 'fiber', faceTexA: 40,
+    { id: 'taihen', name: '苔痕', patch: { faceBg: '#1d2a22', faceTex: 'fiber', faceTexA: 40,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: '#cfe3d2', kwColor: '#a8c4ad', nameFont: 'kai', kwFont: 'kai' } },
     /* ⑥ 月光银蓝 */
-    { id: 'yueguang', name: '月光', patch: { faceBg: '#eaf0f7', faceEdge: true, faceTex: 'watercolor', faceTexA: 38,
+    { id: 'yueguang', name: '月光', patch: { faceBg: '#eaf0f7', faceTex: 'watercolor', faceTexA: 38,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#2b3d5c', kwColor: '#44597a', nameFont: 'song', kwFont: 'song' } },
-    { id: 'yeshuang', name: '夜霜', patch: { faceBg: '#182031', faceEdge: false, faceTex: 'frost', faceTexA: 50,
+    { id: 'yeshuang', name: '夜霜', patch: { faceBg: '#182031', faceTex: 'frost', faceTexA: 50,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: '#dbe6f5', kwColor: '#a9bbd4', nameFont: 'ming', kwFont: 'ming' } },
     /* ⑦ 现代极简 */
-    { id: 'jingbai', name: '净白', patch: { faceBg: '#ffffff', faceEdge: true, faceTex: 'grain', faceTexA: 14,
+    { id: 'jingbai', name: '净白', patch: { faceBg: '#ffffff', faceTex: 'grain', faceTexA: 14,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: null, kwColor: null, nameFont: 'deyi', kwFont: 'deyi' } },
-    { id: 'mohui', name: '墨灰', patch: { faceBg: '#e9ebee', faceEdge: true, faceTex: null, faceTexA: 0,
+    { id: 'mohui', name: '墨灰', patch: { faceBg: '#e9ebee', faceTex: null, faceTexA: 0,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#1b1f24', kwColor: '#3d444d', nameFont: 'hei', kwFont: 'hei' } },
     /* ⑧ 矿物重彩 */
-    { id: 'chensha', name: '辰砂', patch: { faceBg: '#f2e8da', faceEdge: true, faceTex: 'grain', faceTexA: 46,
+    { id: 'chensha', name: '辰砂', patch: { faceBg: '#f2e8da', faceTex: 'grain', faceTexA: 46,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#a62f24', kwColor: '#8c3a2c', nameFont: 'mao', kwFont: 'mao' } },
-    { id: 'qingjin', name: '青金', patch: { faceBg: '#16224a', faceEdge: false, faceTex: 'grain', faceTexA: 50,
+    { id: 'qingjin', name: '青金', patch: { faceBg: '#16224a', faceTex: 'grain', faceTexA: 50,
       nameBgStyle: 'none', kwBgStyle: 'none', nameColor: '#e8c87a', kwColor: '#c9a75f', nameFont: 'song', kwFont: 'song' } },
-    { id: 'shilv', name: '石绿', patch: { faceBg: '#e6efe6', faceEdge: true, faceTex: 'watercolor', faceTexA: 44,
+    { id: 'shilv', name: '石绿', patch: { faceBg: '#e6efe6', faceTex: 'watercolor', faceTexA: 44,
       nameBgStyle: 'plain', kwBgStyle: 'plain', nameColor: '#2f6b52', kwColor: '#417a5f', nameFont: 'wei', kwFont: 'wei' } }
   ];
 
@@ -171,6 +169,7 @@
   let cardId = null;            // null = 新建
   let draft = null;             // 唯一草稿（withCardStyle 补齐过的整卡）
   let sel = 'name';             // 'name' | 'kw'
+  let scene = 'write';          // 'write'（文字）| 'look'（外观）
   let bgCat = '素净';           // 样式网格当前分组
   let imgMode = false;          // 图片调整模式
   let sheetOpen = false;        // 顶栏 ⋯「更多」面板开着没
@@ -246,12 +245,19 @@
     if (state && state.deckStyles) {
       const ok = D.restoreDeckStyles(deckId, state.deckStyles, cardId);
       if (!ok) UI.toast('部分牌组已变化，无法恢复全部样式');
+      /* ★ 2026-11-29：统一字号会连**当前卡的草稿**一起改（否则它就是唯一不一致的那张），
+         所以这类快照里还带着 fields —— 撤销时一起回滚。只改库的（「让整副都这样」）没有 fields。 */
+      if (state.fields) restore(state);
       return;
     }
     restore(state);
   }
   function historyState(state) {
-    if (state && state.deckStyles) return { deckStyles: D.takeDeckStyles(deckId, cardId) };
+    if (state && state.deckStyles) {
+      const o = { deckStyles: D.takeDeckStyles(deckId, cardId) };
+      if (state.fields) Object.assign(o, snap());
+      return o;
+    }
     return snap();
   }
   function undo() {
@@ -276,9 +282,12 @@
   }
   function syncUndoBtns() {
     if (!pageEl) return;
-    const b1 = pageEl.querySelector('#ed-undo'), b2 = pageEl.querySelector('#ed-redo');
-    if (b1) b1.disabled = !undoStack.length;
-    if (b2) b2.disabled = !redoStack.length;
+    ['#ed-undo', '#ed-undo2'].forEach(function (q) {
+      const b = pageEl.querySelector(q); if (b) b.disabled = !undoStack.length;
+    });
+    ['#ed-redo', '#ed-redo2'].forEach(function (q) {
+      const b = pageEl.querySelector(q); if (b) b.disabled = !redoStack.length;
+    });
   }
 
   /* 草稿自动保存：debounce 写 localStorage（剥离大图防 QuotaExceeded） */
@@ -357,22 +366,12 @@
     }
   }
   /* ★ 软键盘：WebView 调 adjustResize 后可视高会明显变矮。
-     ★ 2026-11-19：键盘**只改"可用高度"这一个输入**，不改坞的档位、也不直接压坞高 ——
-     坞高统一由 applyDock() 按 dockLevel + 可用高算出来，写进 --dock-h（唯一来源）。
+     ★ 键盘**只改"可用高度"这一个输入**，不直接压坞高 —— 坞高统一由 applyDock()
+     按可用高算出来，写进 --dock-h（唯一来源）。
      焦点被键盘挡住的那部分交给 .ed-scroll 自己滚（见 bindEvents 的 focusin）。 */
   let baseVH = 0;      // 打开编辑器时的整屏可视高：键盘弹出后 innerHeight 也会缩，不能拿它当基准
   let baseAvail = 0;   // 无键盘时的可用体高：半屏档按它算，键盘弹起时**不更新**
-  let dockLevel = 'half';   // 档位：half / full / dragging —— 坞高唯一真源
-  let dragH = 0;            // 拖动中的目标高（只在 dragging 档用）
-  let openCanvasFromDock = null;
-  let dockFullHold = false; // 半屏→铺满动画期间先不收画布（等坞盖上去，别提前露出被裁的牌）
   let revealTimer = null;   // 焦点滚动的合并定时器（键盘动画期间会连续 resize）
-  /* ★ 2026-11-19（抽屉缩放）：坞高算出来的那一刻就记下来 —— 画布缩放只认这一份。
-     缩放和坞高从此是**同一个输入**（可用高 − 坞高），不再有第二套 H0/H1 算术。 */
-  let dockPx = { avail: 0, h: 0 };
-  let snapTimer = null;     // 吸附收尾定时器
-  let snapSeq = 0;          // 吸附代号：抓手被重新抓住 / 又吸一次就 +1，旧 timer 看见代号不对直接作废
-  const SNAP_MS = 260;      // 与 v3.css 吸附曲线 .24s 同长再留 20ms 余量（坞和牌两条动画才同步）
 
   /* 可用体高 = 可视高 − 顶栏，再与 .ed-body 实测高取小：
      adjustResize 时 body 已缩；只缩视觉视口时 byVV 更可信。jsdom 无布局 → 走 byVV。 */
@@ -398,54 +397,11 @@
     const reserve = Math.min(150, Math.round(avail * .35));
     return Math.min(Math.max(halfTargetH(), 220), Math.max(0, avail - reserve));
   }
-  /* ============================================================
-   * ★ 2026-11-19（抽屉缩放）画布缩放：坞高之外不再有第二份"高度算术"
-   * ------------------------------------------------------------
-   * 用户原话「抽屉上拉的时候，画布的缩放也有 bug」。旧算法是
-   *   clamp((H1 − 坞高 − 12) / 牌高, 硬下限, 1)
-   * 三个病一起犯：① H0/H1 是绕开 --dock-h 另算的一套高度（坞高早就有唯一来源了）；
-   * ② 那个硬下限在坞接近铺满时让牌缩不下去，被 stage 的 overflow:hidden 裁成一条；
-   * ③ 松手吸附的目标写死成下限，和坞的终点（铺满）对不上 → 动画半路跳一下。
-   * 现在只剩一句话：**stage 剩多高，牌就缩到多高**。坞每高一像素 stage 就矮一像素，
-   * 所以缩放是坞高的线性函数，和坞走同一条曲线就不会错位。
-   * ============================================================ */
-  function stageScale(stageH, cardH) {
-    if (!isFinite(stageH) || !isFinite(cardH)) return 1;   // 量不到就别乱缩
-    if (!(stageH > 0)) return 0;                           // 铺满：牌子完全让开
-    if (!(cardH > 0)) return 1;
-    return Math.min(1, stageH / cardH);                    // 比牌高就原尺寸，只缩不放
-  }
-  /* 牌的实际高度：有布局就读 offsetHeight；jsdom 没布局 → 按 --card-w × 1.5 推（比例是红线里定死的） */
-  function cardBoxH() {
-    const card = pageEl && pageEl.querySelector('#ed-card');
-    if (card && card.offsetHeight) return card.offsetHeight;
-    const stage = pageEl && pageEl.querySelector('#ed-stage');
-    const w = parseFloat((stage && stage.style.getPropertyValue('--card-w')) || '') || 0;
-    return w > 0 ? w * 1.5 : 0;
-  }
-  /* 缩放唯一写入口：--dock-scale 只在这里写，别处不许再 setProperty / removeProperty。
-     输入只有 applyDock 刚算出的 {avail,h}（同源）+ 牌高 —— 这就是"坞缩到哪，牌缩到哪"。 */
-  function syncDockScale() {
-    const stage = pageEl && pageEl.querySelector('#ed-stage');
-    if (!stage) return 1;
-    const s = stageScale(Math.max(0, dockPx.avail - dockPx.h), cardBoxH());
-    stage.style.setProperty('--dock-scale', String(Math.round(s * 1000) / 1000));
-    return s;
-  }
-
-  /* 档位状态机 → 只写 --dock-h（顺手把缩放写成同一份数字）。CSS 只读它，不再自己写 height/max-height。 */
+  /* 坞高唯一来源：半屏档的像素 → --dock-h。CSS 只读它，不再自己写 height/max-height。 */
   function applyDock() {
     if (!pageEl) return 0;
-    const avail = availBodyH();
-    let h;
-    if (dockLevel === 'full') h = avail;
-    else if (dockLevel === 'dragging') h = Math.max(halfDockH(avail), Math.min(dragH || 0, avail));
-    else h = halfDockH(avail);
-    h = Math.round(h);
-    dockPx = { avail: avail, h: h };
-    syncDockScale();                     // 先在"写坞高"之前把牌高读掉（少一次强制回流）
+    const h = Math.round(halfDockH(availBodyH()));
     pageEl.style.setProperty('--dock-h', h + 'px');
-    pageEl.classList.toggle('is-dockfull', dockLevel === 'full' && !dockFullHold);
     return h;
   }
   function syncKb() {
@@ -492,7 +448,7 @@
     draftMuted = false;
     baseVH = window.innerHeight || baseVH;
     undoStack = []; redoStack = [];
-    sel = 'name'; bgCat = '素净'; imgMode = false;
+    sel = 'name'; scene = 'write'; bgCat = '素净'; imgMode = false;
     showHint = !cardId;      // 新卡才显示操作教程（旧卡已经会用了，别占一行）
     L._go('editor');
     render();
@@ -547,19 +503,10 @@
     const isNew = !cardId;
     /* ★ 2026-11-19：每次重画都从"半屏"档开始，清掉上一次可能留下的铺满/拖动类。
        #lib-editor 是常驻节点，类不会随 innerHTML 重建，不在这里清会带到下一张卡。 */
-    dockLevel = 'half';
-    dragH = 0;
-    dockFullHold = false;
     baseAvail = 0;
-    /* ★ 2026-11-19（抽屉缩放）：换了一张卡就把上一次的吸附收尾作废 ——
-       否则 260ms 后它还会对着新页面 applyDock / 收类，档位被它偷偷改掉。 */
-    if (snapTimer) { clearTimeout(snapTimer); snapTimer = null; }
-    snapSeq++;
     if (pointerFrame) cancelAnimationFrame(pointerFrame);
     pointerFrame = 0; latestPointerEvent = null;
     gPtr = {}; gDrag = gPinch = iDrag = iPinch = null;
-    pageEl.classList.remove('is-dockfull', 'is-dockdrag', 'is-docksnap');
-
     pageEl.innerHTML =
       '<div class="lib-head ed-head">' +
         /* ★ 2026-10-11：顶栏图标改成 **Lucide 线条 SVG**（与 App 其它图标同一套语言）——
@@ -567,11 +514,22 @@
         '<button type="button" class="btn-mini ed-ico" id="ed-back" aria-label="返回">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>' +
         '</button>' +
-        '<div class="lib-title">' + (isNew ? '新猫卡' : '编辑猫卡') + '</div>' +
+        '<div class="lib-title">' + (isNew ? '新猫卡' : '编辑猫卡') +
+          '<em class="ed-head-sub">' + UI.esc(deck.name || '') + ' · ' + (isNew ? ('第 ' + (deck.cards.length + 1) + ' 张') : (deck.cards.length + ' 张')) + '</em></div>' +
         '<button type="button" class="btn-mini ed-ico" id="ed-more" aria-label="更多操作" title="更多" aria-expanded="false">' +
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.4" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18.6" cy="12" r="1.35"/></svg>' +
         '</button>' +
         '<button type="button" class="btn-mini btn-done" id="ed-save">完成</button>' +
+      '</div>' +
+
+      /* ★ 2026-11-28（流程重设计 · 方案 A）：两个场景代替原来的三个页签。
+         文字 = 只管字与牌义，画布放大；外观 = 只管样子，工具一次开一组。 */
+      /* ★ 2026-11-28（用户定稿）：两条纯横线 —— 不出字、不带序号。
+         选中那条是墨色实线，另一条是浅灰细线；点哪儿都行（整条 44 高触控）。
+         视觉上只留"两段进度"，把高度和注意力都还给牌面。 */
+      '<div class="ed-scenes" id="ed-scenes" role="tablist" aria-label="编辑阶段：文字 / 外观">' +
+        '<button type="button" class="ed-scene is-on" role="tab" data-scene="write" aria-selected="true" aria-label="文字" title="文字"></button>' +
+        '<button type="button" class="ed-scene" role="tab" data-scene="look" aria-selected="false" aria-label="外观" title="外观"></button>' +
       '</div>' +
 
       '<div class="ed-body">' +
@@ -588,11 +546,48 @@
             '<span class="ed-yr-cur" id="ed-yr-cur" data-v="14" style="top:11%"></span>' +
           '</div>' +
           '<div class="cv-card cv-big" id="ed-card"></div>' +
+          /* ★ 2026-11-29（用户：「位置那个组件参考着画布上调整高度的那个组件，也坐在画布上，
+             正好做一个在牌面下方的横的，参数写在旁边」）：位置从工具面板搬到画布 ——
+             牌面下方一条横的，左边三档、右边读数 + 回到默认。 */
+          '<div class="ed-posbar" id="ed-posbar">' +
+            /* ★ 2026-11-29（用户：「位置的样件直接做成一个有 5 个刻度的横尺」）：
+               五道刻度 + 一根游标；点/拖尺子吸附到 左 / 中 / 右。 */
+            /* ★ 2026-11-29（用户：「在尺子的左边显示参数」）：连续的位置看不出"现在百分之几"，
+               所以在尺子左边挂一个读数（不占尺宽 —— 尺子仍与牌面等宽居中）。 */
+            '<b class="ed-pb-v" id="ed-pos-v">50%</b>' +
+            '<div class="ed-hr" id="ed-align" role="slider" tabindex="0" aria-label="左右位置（0 到 100，五道刻度是参考标记）"' +
+              ' aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">' +
+              '<span class="ed-hr-ln"></span>' +
+              /* ★ 2026-11-29（用户：「把三个位置增加到 5 个」）：位置从 3 档扩成 5 档，
+                 尺上 5 道刻度**每一道都是一个能停的位置**（0 / 25 / 50 / 75 / 100），
+                 不再是"只有左右中、另外两道是假的"。 */
+              '<i class="ed-hr-tick" style="left:0%"></i>' +
+              '<i class="ed-hr-tick" style="left:25%"></i>' +
+              '<i class="ed-hr-tick is-mid" style="left:50%"></i>' +
+              '<i class="ed-hr-tick" style="left:75%"></i>' +
+              '<i class="ed-hr-tick" style="left:100%"></i>' +
+              '<span class="ed-hr-cur" id="ed-hr-cur" style="left:50%"></span>' +
+            '</div>' +
+            '<button type="button" class="ed-pb-reset" id="ed-pos-reset" aria-label="回到默认位置" title="回到默认位置">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5A7.5 7.5 0 1 1 6 15.4"/><path d="M4 5.5v5h5"/></svg>' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+
+        /* —— 文字场景：牌义（折叠，默认收起，不抢画布） —— */
+        '<div class="ed-write" id="ed-write">' +
+          '<button type="button" class="ed-write-mz" id="ed-mz-toggle" aria-expanded="false" aria-controls="ed-mz-body">' +
+            '<span>牌义</span><em id="ed-mz-count">0 字</em>' +
+            '<svg class="ed-write-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+          '</button>' +
+          '<div class="ed-write-body" id="ed-mz-body" hidden>' +
+            '<textarea class="textarea" id="ed-meaning" rows="4" placeholder="这张卡的含义、想说的话…">' + UI.esc(draft.meaning || '') + '</textarea>' +
+          '</div>' +
         '</div>' +
 
         '<div class="ed-dock" id="ed-dock">' +
-          /* ★ 2026-11-14：抓手（上滑铺满 / 下滑看牌）。原来是 ::before 伪元素 —— 好看但点不了。 */
-          '<button type="button" class="ed-grab" id="ed-grab" aria-label="上滑铺满面板 / 下滑回去看牌" aria-expanded="false"><i></i><span>展开工具</span></button>' +
+          /* ★ 2026-11-28（方案 A）：抓手取消 —— 坞不再上下拉。
+             抽屉要两步（先拉、再找），工具只有四组，直接摆出来更快。 */
           /* ★ 图片调整条改为坞内固定行（P0-04）：不再插在画布与坞之间，画布尺寸保持 224 恒定 */
           '<div class="ed-imgbar" id="ed-imgbar">' +
             '<span>正在调整图片：拖动挪位置 · 双指缩放' +
@@ -601,6 +596,8 @@
           '</div>' +
           /* ★ P1：坞顶固定区「改字」—— 卡名/关键词目标 + 当前输入框 + 是否上牌面。
              永远不滚，解决「改字要滚 2.5–3 屏」。 */
+          /* ★ 2026-11-28：改成**一行** —— 目标分段 + 输入框 + 一个「上牌面」眼睛开关。
+             原来目标占一行、输入占一行、开关是个长文案按钮，光改字就吃掉 110px。 */
           '<div id="ed-quick" class="ed-quick">' +
             '<span class="seg ed-quick-tabs" id="ed-target">' +
               '<button type="button" class="seg-btn" data-target="name">卡名</button>' +
@@ -608,50 +605,63 @@
             '</span>' +
             '<input class="input ed-quick-in" id="ed-name" maxlength="12" placeholder="这张卡的名字" value="' + UI.esc(draft.name || '') + '" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off">' +
             '<input class="input ed-quick-in" id="ed-keyword" maxlength="8" placeholder="一个词或短语" value="' + UI.esc(draft.keyword || '') + '" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off" hidden>' +
-            '<button type="button" class="ed-mini ed-quick-on" id="ed-kw-toggle" aria-pressed="true">上牌面 开</button>' +
+            '<button type="button" class="ed-qon" id="ed-kw-toggle" aria-pressed="true" title="这块字上不上牌面" aria-label="这块字上不上牌面">' +
+              '<svg class="ed-qon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S5.8 5.8 12 5.8 21.5 12 21.5 12 18.2 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>' +
+              '<svg class="ed-qon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S5.8 5.8 12 5.8 21.5 12 21.5 12 18.2 18.2 12 18.2 2.5 12 2.5 12Z"/><path d="M4 4l16 16"/></svg>' +
+            '</button>' +
           '</div>' +
           '<div class="ed-scroll">' +
-            (showHint ? '<div class="et-tip ed-guide" id="ed-guide">起手三件事：① 上方改字 ② 画布拖位置 / 双指调字号 ③ 下方「底子」换风格' + ((isNew && deck.cards.length) ? '（已沿用上一张样式，可单独改）' : '') + '</div>' : '') +
+            (showHint ? '<div class="et-tip ed-guide" id="ed-guide">起手三件事：① 上方改字（双击牌面上的字也行） ② 画布拖位置 / 双指调字号 ③ 下方「底子」换风格' + ((isNew && deck.cards.length) ? '（已沿用上一张样式，可单独改）' : '') + '</div>' : '') +
 
-            
-            /* ★ 2026-11-14：三个页签代替九个折叠组 —— 文字（常改）/ 外观（偶尔）/ 内容 */
-            '<div class="ed-tabs" id="ed-tabs" role="tablist">' +
-                          '<button type="button" class="ed-tab is-on" role="tab" data-pane="text" aria-selected="true">文字</button>' +
-                          '<button type="button" class="ed-tab" role="tab" data-pane="look" aria-selected="false">外观</button>' +
-                          '<button type="button" class="ed-tab" role="tab" data-pane="content" aria-selected="false">内容</button>' +
-                        '</div>' +
-            '<div class="ed-pane" data-pane="text">' +
+            /* ★ 2026-11-28（方案 A）：四组工具，一次只开一组。
+               老版把所有组摊在一条长滚动里（最多 8 屏），找「质感」得先猜它在哪一页；
+               现在点哪个图标就只露那一组，画布永远在上头看得见。 */
+            '<div class="ed-groups" id="ed-tabs" role="tablist">' +
+              '<button type="button" class="ed-group is-on" role="tab" data-pane="theme" aria-selected="true">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M3.5 15.5l5-4.5 4 3.5 3-2.5 5 4"/></svg>' +
+                '底子</button>' +
+              '<button type="button" class="ed-group" role="tab" data-pane="text" aria-selected="false">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V6h7M8.5 19H14M12 6v13"/><path d="M16 6h4v5"/></svg>' +
+                '字体</button>' +
+              '<button type="button" class="ed-group" role="tab" data-pane="style" aria-selected="false">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M7.5 9.5h9M7.5 13.5h5.5"/></svg>' +
+                '样式</button>' +
+              '<button type="button" class="ed-group" role="tab" data-pane="face" aria-selected="false">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="12" cy="12" r="3.4"/></svg>' +
+                '牌面</button>' +
+              '<button type="button" class="ed-group" role="tab" data-pane="img" aria-selected="false">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l5-4 3.5 3 3-2.5 2.5 3"/></svg>' +
+                '图片</button>' +
+            '</div>' +
+            '<div class="ed-pane" data-pane="text" hidden>' +
             /* —— 字号（常显） —— */
             '<section class="ed-sec">' +
               '<div class="ed-sec-h"><span class="ed-sec-t">字号</span><b class="ed-sec-v" id="ed-fs-v"></b></div>' +
               '<div class="ed-sec-b">' +
-                '<input type="range" id="ed-fs" min="20" max="200" step="1" aria-label="字号">' +
-                '<span class="seg" id="ed-fit">' +
-                  '<button type="button" class="seg-btn" data-fit="auto">自动适配</button>' +
-                  '<button type="button" class="seg-btn" data-fit="manual">手动</button>' +
-                '</span>' +
-              '</div>' +
-            '</section>' +
-
-            
-            /* —— 位置（常显） —— */
-            '<section class="ed-sec">' +
-              '<div class="ed-sec-h"><span class="ed-sec-t">位置</span><b class="ed-sec-v" id="ed-pos-v"></b></div>' +
-              '<div class="ed-sec-b">' +
-                '<div class="ed-row">' +
-                  '<span class="seg" id="ed-align">' +
-                    '<button type="button" class="seg-btn" data-align="l">左</button>' +
-                    '<button type="button" class="seg-btn" data-align="c">中</button>' +
-                    '<button type="button" class="seg-btn" data-align="r">右</button>' +
+                /* ★ 2026-11-29（用户：「自动适配和手动整合成一个开关」）：
+                   两个 44 高的分段按钮换成一颗开关 —— 开 = 自动适配，关 = 手动。 */
+                '<div class="ed-row ed-fsrow">' +
+                  '<input type="range" id="ed-fs" min="20" max="200" step="1" aria-label="字号">' +
+                  /* ★ 2026-11-29（用户：「统一字号按钮又放的比较突兀」）：
+                     收进字号这一行 —— 它是"对这张卡做的动作"，不该另起一行飘在右边。 */
+                  /* ★ 2026-11-29（用户：「把自动的开关和统一做成一个组合样件」）：
+                     「统一」和「自动」合成一颗双段控件 —— 同一圈边、一条分隔线。 */
+                  '<span class="ed-fscombo">' +
+                    '<button type="button" class="ed-fsact" id="ed-unify-fs" title="整副统一字号" aria-label="整副统一字号">' +
+                      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="4" width="11" height="15.5" rx="2.2"/><path d="M5.5 7.5v10A2 2 0 0 0 7.5 20h7.5"/></svg>' +
+                      '统一</button>' +
+                    '<i class="ed-fscombo-sep" aria-hidden="true"></i>' +
+                    /* ★ 2026-11-29（用户：组合件很漂亮，但「自动」两个字可以删掉）：
+                       状态由组件上方那行小字反馈（「78% 自动」/「78% 手动」），开关自己不再写字。 */
+                    '<button type="button" class="ed-switch" id="ed-fit" role="switch" aria-checked="true"' +
+                      ' aria-label="自动适配字号" title="开：按字数自动缩字号；关：手动拖滑条">' +
+                      '<span class="ed-switch-track"><span class="ed-switch-knob"></span></span>' +
+                    '</button>' +
                   '</span>' +
-                  '<button type="button" class="ed-mini" id="ed-pos-reset">回到默认</button>' +
-                  /* ★ 2026-11-14：上下的位置不再用滑条 —— 直接拖画布上的字，右边有把尺 */
                 '</div>' +
-                  '<div class="et-tip">上下：直接拖牌面上的字，画布右边有尺 · 左右：用上面这排。</div>' +
               '</div>' +
             '</section>' +
 
-            
             /* —— 字体（常显 · 2026-11-14 第三轮去折叠） —— */
             '<section class="ed-sec" id="ed-sec-font">' +
               '<div class="ed-sec-h is-static"><span class="ed-sec-t">字体</span><b class="ed-sec-v" id="ed-font-v"></b></div>' +
@@ -671,26 +681,12 @@
               '</div>' +
             '</section>' +
 
-            
-            '</div>' +
+                        '</div>' +
 
-            '<div class="ed-pane" data-pane="look" hidden>' +
-            /* ★ 2026-11-14（第二轮）：外观页**摊平** —— 照预览稿 A2-完整-外观。
-               上一轮只是把四个折叠组塞进了「外观」页签，想换质感还得先点「牌面」展开；
-               现在四组常显（小标题 + 控件 + 当前值），找东西不用先猜在哪个折叠里。 */
-            /* —— 底子：起手式「挑底子」（17 个主题横滑，整卡实况预览） —— */
-            '<section class="ed-look" id="ed-look-theme">' +
-              '<div class="ed-look-h"><span class="ed-look-t">底子</span><b class="ed-look-v" id="ed-base-v"></b></div>' +
-              '<div class="ed-row ed-themes" id="ed-themes">' +
-                THEMES.map(function (t) {
-                  return '<button type="button" class="ed-theme" data-theme="' + t.id + '" title="' + t.name + '">' +
-                    '<span class="ed-theme-pv">' + themeMiniHTML(t) + '</span>' +
-                    '<em>' + t.name + '</em></button>';
-                }).join('') +
-              '</div>' +
-              '<button type="button" class="ed-mini ed-wide" id="ed-theme-all">让整副都这样</button>' +
-            '</section>' +
-
+            '<div class="ed-pane" data-pane="style" hidden>' +
+            /* ★ 2026-11-29（用户）：样式从「字」组拆出来单列一组 ——
+               39 款格子原来和字号/位置/字体挤在一条滚动里，找一款边框要翻很久。
+               现在「字」只管字号/位置/字体，「样式」只管这一块字长什么样。 */
             /* —— 样式：6 类 × 39 款实况预览（5 列网格，格子里就是牌面上的样子） —— */
             '<section class="ed-look" id="ed-look-style">' +
               '<div class="ed-look-h"><span class="ed-look-t">样式</span><b class="ed-look-v" id="ed-style-v"></b></div>' +
@@ -709,16 +705,53 @@
               '<div class="ed-row" id="ed-textrow">' +
                 '<span class="ed-lb">字色</span>' +
                 '<span class="ed-colors" id="ed-textcolor">' +
+                  /* ★ 2026-11-29（用户：「第一个禁用和最后一个调色 看不出来意义」）：
+                     「自动」不是一个颜色，画成色点谁也看不懂 → 改成一颗写着「自动」的小胶囊；
+                     末尾的自定义色块加一个「+」角标（未选时还铺彩虹），一眼知道那是"自己调"。 */
                   TEXT_COLORS.map(function (c) {
-                    const st = c.v ? ('--sw:' + c.v) : '--sw:linear-gradient(135deg,#fff 0 45%,#4a525e 45% 55%,#1b1f24 55% 100%)';
-                    return '<button type="button" class="ed-cbtn" data-tc="' + (c.v || '') + '" title="' + c.name + '" style="' + st + '"></button>';
+                    const st = c.v ? ('--sw:' + c.v) : '';
+                    return '<button type="button" class="ed-cbtn' + (c.v ? '' : ' is-auto') +
+                      '" data-tc="' + (c.v || '') + '" title="' + c.name + '"' +
+                      (st ? ' style="' + st + '"' : '') + '>' +
+                      (c.v ? '' : '<span class="ed-cbtn-lb">自动</span>') + '</button>';
                   }).join('') +
+                  /* ★ 2026-11-29（用户：「一行放不下就向下折叠」）：自定义色块放进色点容器里当最后一项 ——
+                     它是 .ed-row 的兄弟时不会跟着换行，360 屏上会被甩到整行最右边、孤立在那儿。 */
+                  '<span class="ed-custom-sw"><input type="color" class="ed-color" id="ed-tc-custom" aria-label="自定义字色" title="自定义"></span>' +
                 '</span>' +
-                '<span class="ed-custom-sw"><input type="color" class="ed-color" id="ed-tc-custom" aria-label="自定义字色" title="自定义"></span>' +
               '</div>' +
             '</section>' +
 
-            /* —— 牌面：底色 / 质感 / 纸边（每张卡独立） —— */
+            '</div>' +
+
+            '<div class="ed-pane" data-pane="theme">' +
+            /* ★ 2026-11-14（第二轮）：外观页**摊平** —— 照预览稿 A2-完整-外观。
+               上一轮只是把四个折叠组塞进了「外观」页签，想换质感还得先点「牌面」展开；
+               现在四组常显（小标题 + 控件 + 当前值），找东西不用先猜在哪个折叠里。 */
+            /* —— 底子：起手式「挑底子」（17 个主题横滑，整卡实况预览） —— */
+            '<section class="ed-look" id="ed-look-theme">' +
+              '<div class="ed-look-h"><span class="ed-look-t">底子</span><b class="ed-look-v" id="ed-base-v"></b></div>' +
+              /* ★ 2026-11-28：底子一键改 4 项（底色/质感/字色/字体），点了先出确认条再套用 */
+              '<div class="ed-apply" id="ed-apply" hidden>' +
+                '<span>将改动 <b>底色 · 质感 · 字色 · 字体</b></span>' +
+                '<button type="button" class="ed-apply-no" id="ed-apply-no">取消</button>' +
+                '<button type="button" class="ed-apply-yes" id="ed-apply-yes">套用</button>' +
+              '</div>' +
+              '<div class="ed-row ed-themes" id="ed-themes">' +
+                THEMES.map(function (t) {
+                  return '<button type="button" class="ed-theme" data-theme="' + t.id + '" title="' + t.name + '">' +
+                    themeMiniHTML(t) +
+                    '<em>' + t.name + '</em></button>';
+                }).join('') +
+              '</div>' +
+              '<button type="button" class="ed-mini" id="ed-theme-all">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="4" width="11" height="15.5" rx="2.2"/><path d="M5.5 7.5v10A2 2 0 0 0 7.5 20h7.5"/></svg>' +
+                '让整副都这样</button>' +
+            '</section>' +
+            '</div>' +
+
+            '<div class="ed-pane" data-pane="face" hidden>' +
+            /* —— 牌面：底色 / 质感（每张卡独立）。纸边已移到牌背设定页（牌组级） —— */
             '<section class="ed-look" id="ed-look-face">' +
               '<div class="ed-look-h"><span class="ed-look-t">牌面</span><b class="ed-look-v" id="ed-face-v"></b></div>' +
               '<div class="ed-row" id="ed-swatches">' +
@@ -747,16 +780,11 @@
                   }).join('') +
                 '</div>' +
               '</div>' +
-              '<div class="ed-row">' +
-                '<span class="ed-lb">纸边</span>' +
-                '<span class="seg is-mini" id="ed-edge">' +
-                  '<button type="button" class="seg-btn" data-edge="1">画</button>' +
-                  '<button type="button" class="seg-btn" data-edge="0">不画</button>' +
-                '</span>' +
-              '</div>' +
-              '<div class="et-tip">底色 / 质感 / 纸边每张卡独立；要整副统一，去「底子」点「让整副都这样」</div>' +
+              '<div class="et-tip">底色 / 质感每张卡独立；整副统一去「底子」。纸边在牌背设定页管。</div>' +
             '</section>' +
+            '</div>' +
 
+            '<div class="ed-pane" data-pane="img" hidden>' +
             /* —— 图片：选择 / 滤镜 / 调整（预览缩略图下线 —— 画布上的牌就是预览） —— */
             '<section class="ed-look" id="ed-look-img">' +
               '<div class="ed-look-h"><span class="ed-look-t">图片</span><b class="ed-look-v" id="ed-img-v"></b></div>' +
@@ -772,23 +800,30 @@
                   }).join('') +
                 '</span>' +
               '</div>' +
-              '<button type="button" class="ed-mini ed-wide" id="ed-img-adjust">调整图片位置与大小</button>' +
-              '<div class="et-tip">选图进入裁剪（2:3）作卡面底图；选完自动进入图片调整，拖动摆位置、双指缩放</div>' +
-            '</section>' +
-
-            '</div>' +
-
-            '<div class="ed-pane" data-pane="content" hidden>' +
-            /* —— 牌义（常显 · 2026-11-14 第三轮去折叠；↗ 内容页只剩它，再折叠就是空页） —— */
-            '<section class="ed-sec" id="ed-sec-meaning">' +
-              '<div class="ed-sec-h is-static"><span class="ed-sec-t">牌义</span><b class="ed-sec-v" id="ed-meaning-v"></b></div>' +
-              '<div class="ed-sec-b">' +
-                '<div class="field"><label>牌义「说明」</label>' +
-                  '<textarea class="textarea" id="ed-meaning" rows="7" placeholder="这张卡的含义、想说的话…">' + UI.esc(draft.meaning || '') + '</textarea></div>' +
+              /* ★ 2026-11-29（用户：「图片界面左下角的小字位置不对」）：
+                 提示和按钮并成一行 —— 左边一句、右边那颗按钮。 */
+              '<div class="ed-tiprow">' +
+                '<span class="et-tip">有图后直接拖 / 捏合调整</span>' +
+                '<button type="button" class="ed-mini" id="ed-img-adjust">' +
+                  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/><path d="M9 7.5L12 4.5l3 3M9 16.5l3 3 3-3M7.5 9l-3 3 3 3M16.5 9l3 3-3 3"/></svg>' +
+                  '调整图片位置与大小</button>' +
               '</div>' +
             '</section>' +
             '</div>' +
           '</div>' +
+        '</div>' +
+
+        /* ★ 2026-11-28（方案 A）：底部动作条 —— 撤销/重做常驻，右侧是场景前进/后退。
+           撤销/重做在 ⋯ 里也还有一份（老版放那儿是怕 360 宽顶栏挤，现在底栏有位置了）。 */
+        '<div class="ed-foot" id="ed-foot">' +
+          '<button type="button" class="ed-fico" id="ed-undo2" aria-label="撤销">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>' +
+          '</button>' +
+          '<button type="button" class="ed-fico" id="ed-redo2" aria-label="重做">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>' +
+          '</button>' +
+          '<span class="ed-foot-grow"></span>' +
+          '<button type="button" class="btn-mini btn-done ed-foot-next" id="ed-scene-next">下一步：外观</button>' +
         '</div>' +
 
         /* ★ 2026-11-14（第三轮）：顶栏 ⋯ 打开的「更多」底部面板。
@@ -826,6 +861,7 @@
     dockSync();
     syncUndoBtns();
     setImgMode(false);
+    setScene(scene, true);
     syncKb();
     /* ★ 首帧校正 + 自动收敛：工具坞内容（底子横条 / 展开的组）会把画布挤矮，
        必须等这一帧布局落定后再算一次，并让 ResizeObserver 接管后续变化。 */
@@ -853,16 +889,19 @@
     }).join('');
   }
 
-  function themeCard(patch) {
-    return Object.assign({}, D.withCardStyle(draft), patch);
-  }
+  /* ★ 2026-11-28：主题缩略图从「整张小牌」改成**色卡** ——
+     56×85 的整卡把「底子」这行的标题挤出了屏幕（实测），而且缩略图里的字小到看不清。
+     现在只交代三件事：底色、质感、这主题的字色（用主题名第一个字示意）。 */
+  /* ★ 2026-11-29（用户：「直接用他下面的小字名字来表示」）：
+     微缩牌里**什么都不放** —— 只有底色 + 质感 + 一圈纸边高光，
+     主题名只出现在牌下面那行小字里。牌面不叠字，比色卡多一点"牌"的形状而已。 */
   function themeMiniHTML(t) {
-    const p = themeCard(t.patch);
-    if (!p.name) p.name = '卡名';
-    if (!p.keyword) p.keyword = '关键词';
-    p.nameOn = true;
-    p.kwOn = true;
-    return '<div class="cv-card" style="--card-w:56px">' + UI.faceHTML(p, {}) + '</div>';
+    const p = t.patch || {};
+    const bg = (p.faceBg != null ? p.faceBg : '#ffffff');
+    const tex = p.faceTex ? ('background-image:url(assets/tex/' + p.faceTex + '.png);background-size:cover;') : '';
+    return '<span class="ed-theme-pv" style="background:' + bg + '">' +
+      '<span class="ed-theme-tex" style="' + tex + '"></span>' +
+    '</span>';
   }
   function themeIsActive(t) {
     return Object.keys(t.patch).every(function (k) { return draft[k] === t.patch[k]; });
@@ -874,6 +913,10 @@
     if (!pageEl) return;
     const node = pageEl.querySelector('#ed-card');
     if (!node) return;
+    /* 纸边只有牌组级一个开关（牌背设定页）→ 画布必须跟着它画，不然编辑时看到的
+       和台面 / 导出对不上。 */
+    const dk0 = D.findDeck(deckId);
+    const edgeOpt = { edge: !dk0 || dk0.faceEdge !== false };
     const p = Object.assign({}, D.withCardStyle(draft));
     if (!p.name) p.name = '卡名';
     if (!p.keyword) p.keyword = '关键词';
@@ -881,7 +924,7 @@
        关没关只体现为压暗（.is-off，样式在 v3.css）。台面/导出仍走 faceHTML 的真值。 */
     p.nameOn = true;
     p.kwOn = true;
-    node.innerHTML = UI.faceHTML(p, {});
+    node.innerHTML = UI.faceHTML(p, edgeOpt);
     if (!draft.name) { const c = node.querySelector('.fc-chip.fc-name'); if (c) c.classList.add('is-ph'); }
     if (!draft.keyword) { const c = node.querySelector('.fc-chip.fc-keyword'); if (c) c.classList.add('is-ph'); }
     applySel();
@@ -917,10 +960,13 @@
     const vy0 = (kind === 'name') ? UI.effNameVy(draft, draft) : draft.kwVy;
     const PS = UI.wrapPosStyle(kind, vy0, fit0.wrap, fit0.pin);
     wrap.style.top = PS.top; wrap.style.bottom = PS.bottom; wrap.style.transform = PS.transform;
-    const h = draft[Pk + 'H'];
-    wrap.style.justifyContent = h === 'l' ? 'flex-start' : (h === 'r' ? 'flex-end' : 'center');
+    const hs = UI.hStyle(draft[Pk + 'H']);
+    wrap.style.justifyContent = hs.jc;
+    wrap.style.paddingLeft = hs.side === 'left' ? (hs.pad + '%') : '';
+    wrap.style.paddingRight = hs.side === 'right' ? (hs.pad + '%') : '';
     const chip = wrap.querySelector('.fc-chip');
     if (chip) {
+      chip.style.transform = hs.shift ? ('translateX(' + hs.shift + '%)') : '';
       chip.style.fontSize = 'calc(var(--card-w, 90px) * ' + (FS_RATIO[Pk] * (fit0.fs / 100)).toFixed(5) + ')';
       chip.style.whiteSpace = fit0.wrap ? 'normal' : 'nowrap';
       chip.style.wordBreak = fit0.wrap ? 'break-word' : '';
@@ -945,20 +991,25 @@
      另外留 14px 余量（原来是 18px 除以 1.5 之后只剩几像素，容易贴着边）。 */
   function fitBigCard() {
     if (!pageEl) return;
-    /* ★ 2026-11-14（第五轮）：铺满时画布是收起的（flex-basis 0 / opacity 0）。
-       这期间 ResizeObserver 会每帧回调一次，原来每帧都重算牌宽 + 写 CSS 变量 ——
-       在手机上就是"面板一开一卡一卡"的主因。收起态直接不重算，收回时（class 已摘）立刻恢复。 */
-    if (pageEl.classList.contains('is-dockfull') ||
-        pageEl.classList.contains('is-dockdrag') ||
-        pageEl.classList.contains('is-docksnap')) return;
     const stage = pageEl.querySelector('#ed-stage');
     if (!stage) return;
     const h = stage.clientHeight || Math.round((window.innerHeight || 600) * 0.36);
     /* ★ 键盘态：画布只剩 ~92px，84 的下限会让牌 84×127 被裁掉上下两头。
        这时允许缩到 56（约 56×85，完整装进画布）；键盘收起立即回到 224。 */
     const kb = pageEl.classList.contains('is-kb');
-    const avail = Math.max(1, h - (kb ? 8 : 14));
-    const w = Math.max(1, Math.floor(Math.min(224, (window.innerWidth || 360) * 0.66, avail / 1.5)));
+    /* 牌面下方那条「位置」横条的高度 + 缝隙（键盘态它藏起来，不占） */
+    const posGap = (kb || scene !== 'look') ? 0 : 44;
+    const avail = Math.max(1, h - posGap - (kb ? 8 : (scene === 'write' ? 8 : 14)));
+    /* ★ 2026-11-28（方案 A）：文字场景的牌是**主角**，让它吃到屏幕宽度的 3/4；
+       外观场景要让位给工具，仍旧回到 224 的克制尺寸。
+       牌面所有字号都按 --card-w 等比算（红线），所以放大不会让字走形。 */
+    /* ★ 2026-11-29（用户：「牌再放大点。你看放多大比较好」）：文字场景的牌从 330/0.86
+       放到「屏宽 88%、上限 460」—— 412 屏 330→362、360 屏 310→316，上下留白仍对称
+       （412 屏 71px），比原来饱满一档；再往上就该左右贴边了，留这点呼吸它才像张牌。
+       牌面所有字号都按 --card-w 等比算（红线），放大不会走形。 */
+    const cap = (scene === 'write' && !kb) ? 470 : 224;
+    const ratio = (scene === 'write' && !kb) ? 0.92 : 0.66;
+    const w = Math.max(1, Math.floor(Math.min(cap, (window.innerWidth || 360) * ratio, avail / 1.5)));
     /* ⚠ 必须写在大牌**自己**的行内 style 上（行内优先级最高）——
        只写 stage 上的话会被 .cv-big 的元素自身声明压掉（这就是小屏溢出的根因）。
        stage 上再写一份是为了参考线/将来的子元素也能拿到。 */
@@ -1008,6 +1059,18 @@
     if (ruler) ruler.setAttribute('aria-valuenow', v);
   }
 
+  /* 横尺游标：H 三档 → 0% / 50% / 100%（和竖尺同一套「一个函数管位置」） */
+  function syncHRuler(h) {
+    const cur = pageEl && pageEl.querySelector('#ed-hr-cur');
+    const rl = pageEl && pageEl.querySelector('#ed-align');
+    const val = pageEl && pageEl.querySelector('#ed-pos-v');
+    if (!cur) return;
+    const pct = UI.hPct(h);
+    cur.style.left = pct + '%';
+    if (rl) rl.setAttribute('aria-valuenow', String(pct));
+    if (val) val.textContent = Math.round(pct) + '%';
+  }
+
   /* ★ 2026-11-17：字号滑条 + 标签的**唯一**口径（dockSync 与「文字块捏合」共用）。
      手动模式下滑条绑**草稿值**，不再被拽回实际值 —— 实际画出来的字号可能被
      UI.fitFs 的宽度上限压住（这是故意的，别放开），压住时标签两个数都给：
@@ -1055,10 +1118,10 @@
       const isName = sel === 'name';
       const onNow = (isName ? draft.nameOn : draft.kwOn) !== false;
       const label = isName ? '卡名' : '关键词';
-      kwTog.textContent = label + '上牌面 ' + (onNow ? '开' : '关');
-      kwTog.classList.toggle('is-on', onNow);
+      /* ★ 2026-11-28：按钮不再写文字（写了会把输入框挤出去），只切眼睛图标与状态 */
       kwTog.setAttribute('aria-pressed', onNow ? 'true' : 'false');
-      kwTog.setAttribute('aria-label', label + '是否显示在牌面上');
+      kwTog.setAttribute('aria-label', label + (onNow ? '显示在牌面上，点一下关掉' : '不在牌面上，点一下打开'));
+      kwTog.setAttribute('title', label + (onNow ? '：上牌面' : '：不上牌面'));
     }
 
     /* 底子：主题选中态 + 摘要 */
@@ -1070,29 +1133,28 @@
     });
 
     /* 摘要值 */
-    setTxt('#ed-pos-v', Math.round(draft[Pk + 'Vy']) + '% · ' + ({ l: '左', c: '中', r: '右' }[draft[Pk + 'H']] || '中'));
     syncFsDock();                     /* ★ 滑条 + 字号标签统一口径（手动模式绑草稿值） */
     setTxt('#ed-font-v', (FONT_NAME[String(draft[Pk + 'Font'] || 'sys')] || '系统') + ' · ' +
       ({ 400: '常规', 600: '中', 700: '粗' }[draft[Pk + 'Weight'] || 700]));
     setTxt('#ed-style-v', BGSTYLE_NAMES[String(draft[Pk + 'BgStyle'] || 'soft')] || '柔光');
     const texObj = TEX_LIST.filter(function (t) { return t.id === (draft.faceTex || null); })[0];
-    setTxt('#ed-face-v', faceBgName(draft.faceBg) + ' · ' + (texObj ? texObj.name : '平色') +
-      ' · ' + (draft.faceEdge === false ? '无纸边' : '纸边'));
+    setTxt('#ed-face-v', faceBgName(draft.faceBg) + ' · ' + (texObj ? texObj.name : '平色'));
     setTxt('#ed-img-v', draft.image ? ('有图 · ' + (IMG_FILTER_NAMES[draft.imgFilter] || '原图')) : '无图');
-    setTxt('#ed-meaning-v', (draft.meaning || '') ? ((draft.meaning || '').length + ' 字') : '未填');
+    setTxt('#ed-mz-count', (draft.meaning || '') ? ((draft.meaning || '').length + ' 字') : '未填');
 
     /* 位置 */
     syncYRuler(draft[Pk + 'Vy']);
-    pageEl.querySelectorAll('#ed-align .seg-btn').forEach(function (b) {
-      b.classList.toggle('is-sel', b.dataset.align === draft[Pk + 'H']);
-    });
+    syncHRuler(draft[Pk + 'H']);
 
     /* 字号 */
     /* ★ P0-03：滑条永远可拖；自动适配时第一次拖动会自己转手动（见 bindEvents） */
     /* ★ 2026-11-17：滑条的值已由上面的 syncFsDock() 写好（手动模式 = 草稿值），这里别再覆盖 */
-    pageEl.querySelectorAll('#ed-fit .seg-btn').forEach(function (b) {
-      b.classList.toggle('is-sel', (b.dataset.fit === 'auto') === auto);
-    });
+    const fitSw = pageEl.querySelector('#ed-fit');
+    if (fitSw) {
+      fitSw.setAttribute('aria-checked', auto ? 'true' : 'false');
+      fitSw.setAttribute('aria-label', auto ? '自动适配字号：已开，点一下转手动' : '自动适配字号：已关（手动），点一下转自动');
+
+    }
 
     /* 字体 */
     const curFont = String(draft[Pk + 'Font'] || 'sys');
@@ -1124,7 +1186,8 @@
                 ? '这种样式不画底色 ——「颜色 / 深浅」不起作用，文字固定白字 + 光晕。'
                 : '「颜色 / 深浅」决定底块的颜色与透明度。'));
     }
-    const bg = pageEl.querySelector('#ed-bg'); if (bg) bg.value = draft[Pk + 'Bg'] || '#ffffff';
+    const bg = pageEl.querySelector('#ed-bg');
+    if (bg) { bg.value = draft[Pk + 'Bg'] || '#ffffff'; setCustomSw(bg, bg.value); }
     const bga = pageEl.querySelector('#ed-bga'); if (bga) bga.value = draft[Pk + 'BgA'];
     setTxt('#ed-bga-v', Math.round(draft[Pk + 'BgA']) + '%');
 
@@ -1133,17 +1196,22 @@
       b.classList.toggle('is-sel', (b.dataset.facebg || null) === (draft.faceBg || null));
     });
     const fbc = pageEl.querySelector('#ed-facebg-custom');
-    if (fbc) fbc.value = (draft.faceBg && draft.faceBg.charAt(0) === '#') ? draft.faceBg : '#ffffff';
-    pageEl.querySelectorAll('#ed-edge .seg-btn').forEach(function (b) {
-      b.classList.toggle('is-sel', (b.dataset.edge === '0') === (draft.faceEdge === false));
-    });
+    if (fbc) {
+      fbc.value = (draft.faceBg && draft.faceBg.charAt(0) === '#') ? draft.faceBg : '#ffffff';
+      setCustomSw(fbc, fbc.value);
+    }
     /* 字色：当前字块的强制色（null = 自动） */
     const curTc = (Pk === 'kw' ? draft.kwColor : draft.nameColor) || null;
     pageEl.querySelectorAll('#ed-textcolor .ed-cbtn').forEach(function (b) {
       b.classList.toggle('is-sel', (b.dataset.tc || null) === curTc);
     });
     const tcc = pageEl.querySelector('#ed-tc-custom');
-    if (tcc) tcc.value = (curTc && curTc.charAt(0) === '#') ? curTc : '#ffffff';
+    if (tcc) {
+      tcc.value = (curTc && curTc.charAt(0) === '#') ? curTc : '#ffffff';
+      const isPreset = !curTc || TEXT_COLORS.some(function (c) { return c.v === curTc; });
+      if (tcc.parentElement) tcc.parentElement.classList.toggle('is-rainbow', isPreset);
+      setCustomSw(tcc, isPreset ? null : tcc.value);
+    }
     /* 质感（缩略图底色跟着牌面底色走 → 在底色上预览纹理） */
     pageEl.querySelectorAll('#ed-texes .ed-tex').forEach(function (b) {
       b.classList.toggle('is-sel', (b.dataset.tex || null) === (draft.faceTex || null));
@@ -1193,11 +1261,17 @@
     face.style.setProperty('--fc-plain-ink', UI.textOn(draft.faceBg));
   }
 
+  /* 自定义色输入框的"外观"：原生控件整个透明，颜色画在外层那个圆点上（见 v3.css） */
+  function setCustomSw(input, color) {
+    const w = input && input.parentElement;
+    if (w && w.classList.contains('ed-custom-sw')) w.style.setProperty('--sw', color || '#ffffff');
+  }
   function bindLiveColor(input, apply, paint) {
     let before = null;
     function update() {
       if (!before) before = snap();
       apply(input.value);
+      setCustomSw(input, input.value);
       paint();
     }
     input.addEventListener('input', update);
@@ -1216,8 +1290,16 @@
     if (!pageEl) return;
     pageEl.querySelectorAll('#ed-themes .ed-theme').forEach(function (b) {
       const t = THEMES.filter(function (x) { return x.id === b.dataset.theme; })[0];
-      const pv = b.querySelector('.ed-theme-pv');
-      if (t && pv) pv.innerHTML = themeMiniHTML(t);
+      if (t) {
+        const pv = b.querySelector('.ed-theme-pv');
+        if (pv) {
+          /* themeMiniHTML 现在返回的就是 .ed-theme-pv 本身：整块换掉 */
+          const tmp = document.createElement('div');
+          tmp.innerHTML = themeMiniHTML(t);
+          const next = tmp.firstElementChild;
+          if (next) pv.replaceWith(next);
+        }
+      }
     });
   }
 
@@ -1227,129 +1309,6 @@
   function bindEvents() {
     /* ★ 2026-11-14（第三轮）：面板铺满 —— 点击 / **上滑铺满** / **下滑收回** 都行。
        用户实测「上滑铺满没生效」：上一版只绑了 click，手势一个都没接。 */
-    const grabEl = pageEl.querySelector('#ed-grab');
-    openCanvasFromDock = null;
-    if (grabEl) {
-      /* ★ 2026-11-14（第六轮）：工具坞做成**真抽屉** ——
-         按住抓手上下拖，坞顶跟手走；两档（半屏 / 铺满），松手按位置 + 速度吸附；轻点快捷切换。
-         ★ 2026-11-19：高度不再各写各的（CSS 一条、JS 行内一条、键盘 postscript 一条）——
-         这里只改 dockLevel / dragH，真正的像素只由 applyDock() 写进 --dock-h。 */
-      const dockEl = pageEl.querySelector('#ed-dock');
-      let dockDrag = null;
-      let dockFrame = 0;
-      let gsuppress = false;
-      const flushDock = function () {
-        dockFrame = 0;
-        if (dockLevel === 'dragging') applyDock();
-      };
-      const fullH = availBodyH;
-      const halfH = function () { return halfDockH(fullH()); };
-      const nowH = function () { return dockEl ? dockEl.offsetHeight : 0; };
-      const setDockH = function (h) {
-        dragH = h;
-        if (!dockFrame) dockFrame = requestAnimationFrame(flushDock);
-      };
-      /* ★ 2026-11-19（抽屉缩放）：这里不再有第二套缩放算法 —— 唯一入口是模块级
-         syncDockScale()，由 applyDock() 顺手写，输入就是刚算出来的那个坞高（同源）。 */
-
-      /* 吸附到某一档（点击和松手共用）—— 只改档位，高度和缩放都交给 applyDock。
-         ★ 2026-11-19（抽屉缩放）：收尾定时器带代号（snapSeq）——
-         旧版没有 token：吸附还没走完又抓手时，260ms 后那个旧 timer 会照样
-         摘 is-docksnap、删 --dock-scale，拖动中的牌当场跳一下。 */
-      const snapDock = function (toFull) {
-        const wasFull = (dockLevel === 'full');
-        const seq = ++snapSeq;
-        if (snapTimer) { clearTimeout(snapTimer); snapTimer = null; }
-        dockLevel = toFull ? 'full' : 'half';
-        /* 半屏→铺满：坞先长上去，动画结束再收画布；否则画布提前收，会露出被裁的牌 */
-        dockFullHold = toFull && !wasFull;
-        dragH = 0;
-        pageEl.classList.remove('is-dockdrag');
-        pageEl.classList.add('is-docksnap');
-        applyDock();
-        grabEl.setAttribute('aria-expanded', toFull ? 'true' : 'false');
-        grabEl.querySelector('span').textContent = toFull ? '返回画布' : '展开工具';
-        grabEl.setAttribute('aria-label', toFull ? '返回画布' : '展开工具');
-        snapTimer = setTimeout(function () {
-          snapTimer = null;
-          if (!pageEl || seq !== snapSeq) return;   // 已经又抓起来了 → 这次收尾作废，什么都不碰
-          pageEl.classList.remove('is-docksnap');
-          dockFullHold = false;
-          applyDock();
-          if (!toFull) { fitBigCard(); syncDockScale(); }   // 半屏回来按新画布重排牌宽，再重算缩放
-        }, SNAP_MS);
-      };
-
-      openCanvasFromDock = function () { if (dockLevel === 'full') snapDock(false); };
-      grabEl.addEventListener('pointerdown', function (e) {
-        if (dockDrag) return;
-        /* ★ 2026-11-19（抽屉缩放）：这一抓接管抽屉 ——
-           ① 作废还没到点的吸附收尾（旧 timer 不许再改状态）；
-           ② 从**视觉上的当前高**起步（动画半路抓住也不弹）；
-           ③ 立刻按这个高度把 --dock-scale 算出来（从铺满起手，第一帧就是 0，
-              不会先闪一张满尺寸的牌被裁在画布上）。 */
-        snapSeq++;
-        if (snapTimer) { clearTimeout(snapTimer); snapTimer = null; }
-        const H1 = fullH(), H0 = halfH();
-        const wasFull = (dockLevel === 'full');
-        const H = Math.max(H0, Math.min(H1, nowH() || dockPx.h || H0));
-        dockFullHold = false;
-        dockLevel = 'dragging';
-        dragH = H;
-        pageEl.classList.remove('is-docksnap');   // 吸附的过渡类不能带进拖动（否则坞和牌都慢半拍）
-        pageEl.classList.add('is-dockdrag');
-        applyDock();
-        dockDrag = { id: e.pointerId, y0: e.clientY, H0: H0, H1: H1, Hstart: dragH, H: dragH,
-                     moved: false, wasFull: wasFull, vy: 0, prevY: e.clientY, prevT: performance.now() };
-        gsuppress = false;
-        try { grabEl.setPointerCapture(e.pointerId); } catch (err) {}
-        e.preventDefault();
-      });
-      grabEl.addEventListener('pointermove', function (e) {
-        const d = dockDrag;
-        if (!d || d.id !== e.pointerId) return;
-        const H = Math.max(d.H0, Math.min(d.H1, d.Hstart - (e.clientY - d.y0)));
-        if (!d.moved && Math.abs(e.clientY - d.y0) > 4) d.moved = true;
-        d.H = H;
-        setDockH(H);        // 坞高 + 画布缩放都在 applyDock 里（同一个输入，不再各算一套）
-        const now = performance.now();
-        d.vy = (e.clientY - d.prevY) / Math.max(1, now - d.prevT);
-        d.prevY = e.clientY; d.prevT = now;
-        e.preventDefault();
-      });
-      const grabEnd = function (e) {
-        const d = dockDrag;
-        if (!d || d.id !== e.pointerId) return;
-        dockDrag = null;
-        if (dockFrame) { cancelAnimationFrame(dockFrame); flushDock(); }
-        if (e.type === 'pointercancel') { snapDock(d.wasFull); return; }
-        if (!d.moved) {
-          /* 轻点：原样退回（交给 click 去切换） */
-          pageEl.classList.remove('is-dockdrag');
-          dockLevel = d.wasFull ? 'full' : 'half';
-          dragH = 0;
-          applyDock();
-          return;
-        }
-        /* 松手：位置 + 速度决定吸附到哪一档 */
-        const k = (d.H - d.H0) / Math.max(1, d.H1 - d.H0);
-        let toFull;
-        if (d.vy < -0.4) toFull = true;
-        else if (d.vy > 0.4) toFull = false;
-        else toFull = k > 0.45;
-        /* pointerup 后浏览器会补一个 click，用 gsuppress 吃掉；
-           pointercancel 之后**不会**补 click —— 别让 gsuppress 吃掉下一次轻点。 */
-        gsuppress = (e.type !== 'pointercancel');
-        snapDock(toFull);
-      };
-      grabEl.addEventListener('pointerup', grabEnd);
-      grabEl.addEventListener('pointercancel', grabEnd);
-      grabEl.addEventListener('click', function () {
-        if (gsuppress) { gsuppress = false; return; }        // 手势已经处理过，别再 toggle 一次
-        snapDock(dockLevel !== 'full');
-      });
-    }
-
     /* ★ 2026-11-14（第三轮）：位置尺本身也能拖 —— 上下拖它 = 调当前文字块的上下位置
        （和直接拖牌面上的字等价）。用户原话：「画布的那个尺子理论上应该也能滑动操作」。 */
     const yrEl = pageEl.querySelector('#ed-yruler');
@@ -1364,7 +1323,6 @@
         draft[P() + 'Vy'] = vy;
         paintBlock(sel);
         syncYRuler(vy);
-        setTxtNow('#ed-pos-v', vy + '% · ' + ({ l: '左', c: '中', r: '右' }[draft[P() + 'H']] || '中'));
       };
       yrEl.addEventListener('pointerdown', function (e) {
         if (imgMode) return;
@@ -1409,13 +1367,13 @@
       const offsets = Object.create(null);
       const sc = pageEl.querySelector('.ed-scroll');
       tabsEl.addEventListener('click', function (e) {
-        const b = e.target.closest('.ed-tab');
+        const b = e.target.closest('.ed-group');
         if (!b) return;
         const want = b.dataset.pane;
         const previous = tabsEl.querySelector('.is-on');
         if (previous === b) return;
         if (sc && previous) offsets[previous.dataset.pane] = sc.scrollTop;
-        pageEl.querySelectorAll('#ed-tabs .ed-tab').forEach(function (t) {
+        pageEl.querySelectorAll('#ed-tabs .ed-group').forEach(function (t) {
           const on = t === b;
           t.classList.toggle('is-on', on);
           t.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -1427,7 +1385,38 @@
       });
     }
 
+    /* ★ 2026-11-28（方案 A）：场景条 + 底部「下一步」 */
+    pageEl.querySelectorAll('#ed-scenes .ed-scene').forEach(function (b) {
+      b.addEventListener('click', function () {
+        commitActiveText();
+        if (b.dataset.scene === scene) return;
+        setScene(b.dataset.scene);
+      });
+    });
+    const sceneNext = pageEl.querySelector('#ed-scene-next');
+    if (sceneNext) sceneNext.addEventListener('click', function () {
+      commitActiveText();
+      setScene(scene === 'write' ? 'look' : 'write');
+    });
+    /* 牌义折叠：文字场景里默认收起，点开才占画布 */
+    const mzBtn = pageEl.querySelector('#ed-mz-toggle');
+    if (mzBtn) mzBtn.addEventListener('click', function () {
+      const bod = pageEl.querySelector('#ed-mz-body');
+      const open = bod.hidden;
+      bod.hidden = !open;
+      mzBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      mzBtn.classList.toggle('is-open', open);
+      requestAnimationFrame(function () { fitBigCard(); watchStage(); });
+      if (open) {
+        const ta = pageEl.querySelector('#ed-meaning');
+        if (ta) { try { ta.focus({ preventScroll: true }); } catch (e) {} }
+      }
+    });
+
     pageEl.querySelector('#ed-back').addEventListener('click', function () { back(); });
+    const u2 = pageEl.querySelector('#ed-undo2'), r2 = pageEl.querySelector('#ed-redo2');
+    if (u2) u2.addEventListener('click', undo);
+    if (r2) r2.addEventListener('click', redo);
     pageEl.querySelector('#ed-undo').addEventListener('click', undo);
     pageEl.querySelector('#ed-redo').addEventListener('click', redo);
     pageEl.querySelector('#ed-save').addEventListener('click', function () {
@@ -1458,15 +1447,40 @@
       paintFace(); dockSync(); commit(before);
     });
 
-    /* —— 底子：主题 —— */
+    /* —— 底子：主题 ——
+       ★ 2026-11-28（方案 A）：点一下先**预览高亮 + 出确认条**，点「套用」才真改。
+       底子会一次改 4 项（底色 / 质感 / 字色 / 字体），原来一点就静默改掉，改错了只能靠撤销。 */
+    const applyBar = pageEl.querySelector('#ed-apply');
+    let pendingTheme = null;
+    const clearPendingTheme = function () {
+      pendingTheme = null;
+      if (applyBar) applyBar.hidden = true;
+      pageEl.querySelectorAll('#ed-themes .ed-theme').forEach(function (x) { x.classList.remove('is-pending'); });
+    };
     pageEl.querySelectorAll('#ed-themes .ed-theme').forEach(function (b) {
       b.addEventListener('click', function () {
-        const before = snap();
         const t = THEMES.filter(function (x) { return x.id === b.dataset.theme; })[0];
-        if (t) Object.keys(t.patch).forEach(function (k) { draft[k] = t.patch[k]; });
-        repaintAll(); commit(before);
+        if (!t) return;
+        /* 再点同一个 = 取消待套用 */
+        if (pendingTheme && pendingTheme.id === t.id) { clearPendingTheme(); return; }
+        pendingTheme = t;
+        pageEl.querySelectorAll('#ed-themes .ed-theme').forEach(function (x) {
+          x.classList.toggle('is-pending', x === b);
+        });
+        if (applyBar) applyBar.hidden = false;
       });
     });
+    const applyYes = pageEl.querySelector('#ed-apply-yes');
+    if (applyYes) applyYes.addEventListener('click', function () {
+      if (!pendingTheme) return;
+      const before = snap();
+      Object.keys(pendingTheme.patch).forEach(function (k) { draft[k] = pendingTheme.patch[k]; });
+      clearPendingTheme();
+      repaintAll(); commit(before);
+      UI.toast('底子已套用 · 改了 4 项');
+    });
+    const applyNo = pageEl.querySelector('#ed-apply-no');
+    if (applyNo) applyNo.addEventListener('click', clearPendingTheme);
     pageEl.querySelector('#ed-theme-all').addEventListener('click', async function () {
       commitActiveText();
       const ok = await UI.confirmDialog({
@@ -1488,21 +1502,63 @@
       UI.toast(n ? ('已应用到 ' + n + ' 张') : '这副牌还没有别的卡');
     });
 
-    /* —— 位置 —— */
-    pageEl.querySelectorAll('#ed-align .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
+    /* —— 位置：横尺点 / 拖 / ←→ —— */
+    const hrEl = pageEl.querySelector('#ed-align');
+    if (hrEl) {
+      /* ★ 2026-11-29（用户：「严格来说每一个位置都能停。只不过那 5 个位置进行了再次标记而已」）：
+         尺子是**连续**的 —— 拖到哪儿停哪儿（存 0–100 的百分比）；
+         那 5 道刻度只是"左 / 左中 / 中 / 右中 / 右"的参考标记，不是五个档位。
+         旧的 'l' / 'c' / 'r' 仍然认（hPct 里映射成 0 / 50 / 100）。 */
+      let hrId = null, hrBefore = null;
+      const applyH = function (clientX) {
+        const r = hrEl.getBoundingClientRect();
+        if (!r.width) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+        const h = Math.round(ratio * 100);
+        if (UI.hPct(draft[P() + 'H']) === h) return;
+        draft[P() + 'H'] = h;
+        paintBlock(sel);
+        syncHRuler(h);
+      };
+      hrEl.addEventListener('pointerdown', function (e) {
+        if (imgMode) return;
+        hrId = e.pointerId; hrBefore = snap();
+        try { hrEl.setPointerCapture(e.pointerId); } catch (err) {}
+        applyH(e.clientX);
+        e.preventDefault(); e.stopPropagation();
+      });
+      hrEl.addEventListener('pointermove', function (e) {
+        if (hrId !== e.pointerId) return;
+        applyH(e.clientX);
+        e.preventDefault();
+      });
+      const hrEnd = function (e) {
+        if (hrId !== e.pointerId) return;
+        hrId = null;
+        if (hrBefore) { commit(hrBefore); hrBefore = null; }
+      };
+      hrEl.addEventListener('pointerup', hrEnd);
+      hrEl.addEventListener('pointercancel', hrEnd);
+      hrEl.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
         const before = snap();
-        draft[P() + 'H'] = b.dataset.align;
+        const cur = UI.hPct(draft[P() + 'H']);
+        draft[P() + 'H'] = Math.max(0, Math.min(100, cur + (e.key === 'ArrowRight' ? 5 : -5)));
         paintBlock(sel); dockSync();
         commit(before);
       });
-    });
-    pageEl.querySelector('#ed-pos-reset').addEventListener('click', function () {
+    }
+    const posResetEl = pageEl.querySelector('#ed-pos-reset');
+    posResetEl.addEventListener('click', function () {
+      /* ★ 2026-11-29 二轮（用户：「点击那个回到默认的按钮再加一个回到默认的反馈」
+         →「就弹出字说 已回到默认 即可」）：只弹一行提示，不加动效。 */
       const before = snap();
       draft[P() + 'Vy'] = (sel === 'kw') ? 84 : 14;
       draft[P() + 'H'] = 'c';
       paintBlock(sel); dockSync();
       commit(before);
+      UI.toast('已回到默认');
     });
 
     /* —— 字号 —— */
@@ -1523,11 +1579,12 @@
       /* ★ 2026-11-17：标签已由 dockSync → syncFsDock 统一写（手动模式带「实际 xx%」），别在这儿覆盖 */
     });
     fsEl.addEventListener('change', function () { commit(fsBefore); fsBefore = null; });
-    pageEl.querySelectorAll('#ed-fit .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
+    const fitSwEl = pageEl.querySelector('#ed-fit');
+    if (fitSwEl) {
+      fitSwEl.addEventListener('click', function () {
         const before = snap();
-        const goingManual = (b.dataset.fit === 'manual');
-        if (goingManual && draft.autoFit !== false) {
+        const goingManual = draft.autoFit !== false;   // 现在自动 → 点一下转手动
+        if (goingManual) {
           /* 切手动：把"当前实际字号"接过来当基准 —— 画面不跳 */
           draft.nameFs = Math.round(UI.fitFs('name', draft.name, draft.nameFs, true).fs);
           draft.kwFs = Math.round(UI.fitFs('kw', draft.keyword, draft.kwFs, true).fs);
@@ -1537,7 +1594,48 @@
         dockSync();
         commit(before);
       });
-    });
+    }
+    /* ★ 统一字号：只动 nameFs / kwFs / autoFit，字体、字色、位置、底色一概不碰 */
+    const unifyBtn = pageEl.querySelector('#ed-unify-fs');
+    if (unifyBtn) {
+      unifyBtn.addEventListener('click', async function () {
+        commitActiveText();
+        const nDeck = D.findDeck(deckId);
+        if (!nDeck) return;
+        const others = nDeck.cards.filter(function (c) { return c && c.id !== cardId; }).length;
+        if (!others) { UI.toast('这副牌只有这一张卡，不用统一'); return; }
+        /* ★ 2026-11-29（用户：「统一按钮 你就按照当前牌字体的字号来改」）：
+           取**这张牌实际画出来的字号**（fitFs 的结果，也就是滑条旁边那个「78% 自动」在说的值），
+           原样写进整副的 nameFs / kwFs，autoFit 跟着当前状态走。不做任何"按最长卡名收窄"的推算。
+           ⚠ 长名字的卡仍会被 fitFs 的宽度上限压小一点（不然会冲出牌面），那是渲染层的保护，
+           不是这儿在改它的字号 —— 确认框里写了这句。 */
+        /* ★ 2026-11-29（用户：「统一按钮确认 默认把自动适配给关掉 不然跟没效果似的」）：
+           统一 = 固定字号。自动适配必须一起关掉 —— 留着它，每张卡还是会按自己的字数再缩一次，
+           整副看着就跟没统一一样。所以这里一律写 autoFit: false，当前卡也切手动。 */
+        const fsN = Math.max(20, Math.round(UI.fitFs('name', draft.name, draft.nameFs,
+                                                   draft.autoFit !== false).fs));
+        const fsK = Math.max(20, Math.round(UI.fitFs('kw', draft.keyword, draft.kwFs,
+                                                   draft.autoFit !== false, draft.kwWrap2 === true).fs));
+        const ok = await UI.confirmDialog({
+          icon: '⇄', title: '整副统一字号？',
+          sub: '把其它 ' + others + ' 张卡的卡名 / 关键词字号，统一成这张牌当前的 ' +
+               fsN + '% / ' + fsK + '%，并把「自动适配」关掉（否则每张卡还会按字数各缩一遍，看着没统一）。' +
+               '字体、字色、位置都不动；特别长的卡名仍会被宽度上限压一点，免得冲出牌面。',
+          okText: '统一', cancelText: '再想想'
+        });
+        if (!ok) return;
+        const beforeDraft = snap();
+        const beforeDeckStyles = D.takeDeckStyles(deckId, cardId);
+        draft.autoFit = false;          // 当前这张也跟着切手动（开关立刻变灰）
+        const n = D.applyStylePatchToDeck(deckId, { nameFs: fsN, kwFs: fsK, autoFit: false }, cardId);
+        repaintAll(); dockSync();
+        undoStack.push(Object.assign({ deckStyles: beforeDeckStyles }, beforeDraft));
+        if (undoStack.length > MAX_UNDO) undoStack.shift();
+        redoStack.length = 0;
+        refreshDirty(); syncUndoBtns();
+        UI.toast(n ? ('已统一 ' + n + ' 张卡的字号 · ' + fsN + '%') : '没有可统一的卡');
+      });
+    }
 
     /* —— 字体 —— */
     pageEl.querySelectorAll('#ed-font .ed-font').forEach(function (b) {
@@ -1571,7 +1669,7 @@
       setTxtNow('#ed-bga-v', Math.round(amount) + '%');
     }, paintChipColors);
 
-    /* —— 牌面：底色色板 / 自定义 / 纸边 —— */
+    /* —— 牌面：底色色板 / 自定义（纸边已移到牌背设定页） —— */
     pageEl.querySelectorAll('#ed-swatches .ed-swatch').forEach(function (b) {
       b.addEventListener('click', function () {
         const before = snap();
@@ -1580,13 +1678,6 @@
       });
     });
     bindLiveColor(pageEl.querySelector('#ed-facebg-custom'), function (value) { draft.faceBg = value; }, paintFaceColor);
-    pageEl.querySelectorAll('#ed-edge .seg-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
-        const before = snap();
-        draft.faceEdge = (b.dataset.edge !== '0');
-        repaintAll(); commit(before);
-      });
-    });
     /* —— 字色（当前字块的强制色；空 = 自动） —— */
     pageEl.querySelectorAll('#ed-textcolor .ed-cbtn').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1685,6 +1776,13 @@
     });
     function armTxt() { if (!txtBefore) txtBefore = snap(); }
     function disarmTxt() { if (txtBefore) { commit(txtBefore); txtBefore = null; } }
+    /* ★ 2026-11-29：不管是从牌面上双击进来的，还是直接点输入条，
+       只要焦点落在卡名/关键词上，就算「正在改字」——
+       牌上那块打编辑框、键盘态收起牌义行（见 v3.css 的 is-kb.is-editing）。 */
+    [nameEl, kwEl].forEach(function (el) {
+      el.addEventListener('focus', function () { if (pageEl) pageEl.classList.add('is-editing'); });
+      el.addEventListener('blur', function () { if (pageEl) pageEl.classList.remove('is-editing'); });
+    });
     nameEl.addEventListener('focus', armTxt);
     nameEl.addEventListener('input', function () {
       draft.name = this.value;
@@ -1702,7 +1800,11 @@
     });
     kwEl.addEventListener('blur', disarmTxt);
     meEl.addEventListener('focus', armTxt);
-    meEl.addEventListener('input', function () { draft.meaning = this.value; persistSoon(); setTxtNow('#ed-meaning-v', this.value ? this.value.length + ' 字' : '未填'); });
+    /* ★ 2026-11-29：写牌义时键盘态收起画布、把高度全给输入框；
+   改卡名/关键词时反过来 —— 牌留着，牌义行让位（见 v3.css 的 is-kb 一组规则） */
+    meEl.addEventListener('focus', function () { if (pageEl) pageEl.classList.add('is-kb-mz'); });
+    meEl.addEventListener('blur', function () { if (pageEl) pageEl.classList.remove('is-kb-mz'); });
+    meEl.addEventListener('input', function () { draft.meaning = this.value; persistSoon(); setTxtNow('#ed-mz-count', this.value ? this.value.length + ' 字' : '未填'); });
     meEl.addEventListener('blur', disarmTxt);
 
     /* —— 更多（顶栏 ⋯ → 底部动作面板） —— */
@@ -1854,10 +1956,38 @@
     if (more) more.setAttribute('aria-expanded', sheetOpen ? 'true' : 'false');
   }
 
+  /* ============================================================
+   * ★ 2026-11-28（流程重设计 · 方案 A）：两个场景
+   * ------------------------------------------------------------
+   * 文字：只露「输入条 + 牌义」，画布放大给到眼睛，工具坞退成一条输入条。
+   * 外观：只露「工具坞 + 输入条」，牌义收起，画布让位给工具。
+   * 两个场景里输入条都常驻 —— 换场景不用回去找「改字在哪」。
+   * ============================================================ */
+  function setScene(next, silent) {
+    scene = (next === 'look') ? 'look' : 'write';
+    if (!pageEl) return;
+    pageEl.classList.toggle('is-write', scene === 'write');
+    pageEl.classList.toggle('is-look', scene === 'look');
+    pageEl.querySelectorAll('#ed-scenes .ed-scene').forEach(function (b) {
+      const on = b.dataset.scene === scene;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const nx = pageEl.querySelector('#ed-scene-next');
+    if (nx) nx.textContent = scene === 'write' ? '下一步：外观' : '返回：文字';
+    const wr = pageEl.querySelector('#ed-write');
+    if (wr) wr.hidden = scene !== 'write';
+    pageEl.classList.remove('is-editing', 'is-kb-mz');   /* 换场景时别把"正在编辑"带过去 */
+    /* 场景切换会改变可用高度 —— 坞高与画布缩放都得按新布局重算一次，
+       否则从「外观」回到「文字」时牌面还是上次缩过的那个尺寸。 */
+    applyDock();
+    requestAnimationFrame(function () { fitBigCard(); watchStage(); });
+    if (!silent) dockSync();
+  }
+
   function setImgMode(on) {
     imgMode = !!on;
     if (!pageEl) return;
-    if (imgMode && openCanvasFromDock) openCanvasFromDock();
     const stage = pageEl.querySelector('#ed-stage');
     if (stage) stage.classList.toggle('is-imgmode', imgMode);
     const bar = pageEl.querySelector('#ed-imgbar');
@@ -1895,14 +2025,19 @@
     const wrap = e.currentTarget;
     const kind = wrap.dataset.kind;
     e.stopPropagation();
+    /* ★ 2026-11-29 真机 bug：不加这句，浏览器在 touchend 之后会把焦点从输入框抢回 body
+       （点的是不可聚焦的 div），聚焦刚生效就被 blur —— 键盘一闪不弹，正是用户报的
+       「点牌名唤不起键盘」。取消 pointerdown 的默认行为就不会再合成那套鼠标/焦点处理。 */
+    e.preventDefault();
 
-    /* 双击检测（同块、320ms 内、位移 < 12px）→ 改字 */
+    /* 双击检测（同块、420ms 内、位移 < 12px）→ 改字 */
     const now = Date.now();
-    if (lastTap.kind === kind && (now - lastTap.t) < 320 &&
+    if (lastTap.kind === kind && (now - lastTap.t) < 420 &&
         Math.abs(e.clientX - lastTap.x) < 12 && Math.abs(e.clientY - lastTap.y) < 12) {
       lastTap = { t: 0, x: 0, y: 0, kind: null };
       gDrag = null; gPinch = null; gPtr = {};
-      editText(kind);
+      if (scene === 'write') editText(kind);
+      else select(kind);
       return;
     }
     lastTap = { t: now, x: e.clientX, y: e.clientY, kind: kind };
@@ -2056,7 +2191,6 @@
       draft[Pk + 'Vy'] = Math.round(vy);
       draft[Pk + 'H'] = h;
       paintBlock(gDrag.kind);
-      setTxtNow('#ed-pos-v', Math.round(vy) + '% · ' + ({ l: '左', c: '中', r: '右' }[h] || '中'));
       syncYRuler(vy);
       guideOn(snapY, h);
       return;
@@ -2127,6 +2261,7 @@
     if (gDrag && gDrag.pointerId === e.pointerId) {
       const before = gDrag.before;
       const wasDragging = gDrag.dragging;
+      const tapKind = gDrag.kind;
       gDrag = null;
       if (stage) stage.classList.remove('is-dragging');
       guideOff();
@@ -2134,6 +2269,14 @@
         dockSync();
         refreshThemePreviews();
         if (before) commit(before);
+      } else if (scene === 'write' && (tapKind === 'name' || tapKind === 'kw')) {
+        /* ★ 2026-11-29（用户要：点一下就唤起键盘）
+           点牌名 / 关键词 = 选中它并直接把光标放进输入条。
+           到 pointerup 才聚焦：手指要是拖动了（>4px）上面 already 走拖动分支，
+           不会「想拖字却弹出键盘」。
+           只在「文字」页这么做 ——「外观」页的输入条整条收掉了（#ed-quick 隐藏），
+           那里点字就是选中，改字回文字页。 */
+        focusInput(tapKind);
       }
       return;
     }
@@ -2179,23 +2322,52 @@
     dockSync();
   }
 
-  /* 双击文字块 → 改字（与"内容与牌义"组的输入框等效，两处互通） */
-  async function editText(kind) {
-    const isKw = kind === 'kw';
-    const v = await UI.promptDialog({
-      title: isKw ? '关键词' : '卡名',
-      value: isKw ? (draft.keyword || '') : (draft.name || ''),
-      maxlength: isKw ? 8 : 12,
-      placeholder: isKw ? '一个词或短语' : '这张卡的名字',
-      okText: '好'
-    });
-    if (v == null) return;
-    const before = snap();
-    if (isKw) draft.keyword = v; else draft.name = v;
-    const inp = pageEl.querySelector(isKw ? '#ed-keyword' : '#ed-name');
-    if (inp) inp.value = v;
-    repaintAll();
-    commit(before);
+  /* ============================================================
+   * ★ 2026-11-29（用户定：就地改，牌面必须一直看得见）
+   * ------------------------------------------------------------
+   * 原来双击牌面上的字会弹 `UI.promptDialog` —— 一个盖在牌上的输入弹窗，
+   * 键盘一弹整张牌就被挡掉了，打完才知道长什么样。
+   *
+   * 现在**单击**牌名 / 关键词（双击等同）就直接聚焦**坞里那条常驻输入条**：
+   *   · 不弹窗、不遮牌；
+   *   · 键盘弹起时牌面缩到键盘上方、仍然完整可见（见 v3.css 的 is-kb 规则）；
+   *   · 光标落在原文末尾，接着改就行。
+   * 真在牌面上打字是不行的：中文输入法组字阶段会把拼音字母（ni hao）画进牌里，
+   * 业界（Canva / 黄油相机这类）也都是「牌上选中 + 底部一行输入」。
+   * ============================================================ */
+  function editText(kind) {
+    focusInput(kind);
+  }
+
+  /* 把光标放进坞里那条常驻输入条（牌面不动、不弹窗）。
+     ★ 2026-11-29 真机修：点牌面后的聚焦会被浏览器在 touchend 抢走 → 这里
+       ①先 select 让输入框显现；②立即 focus；③下一帧再兜一次（若焦点又被抢）。 */
+  function focusInput(kind) {
+    if (!pageEl || !draft) return;
+    select(kind);                       // 选中该块（牌面会打 is-sel 框），并让对应输入框显现
+    const inp = pageEl.querySelector(kind === 'kw' ? '#ed-keyword' : '#ed-name');
+    if (!inp) return;
+    pageEl.classList.add('is-editing');
+    const put = function () {
+      if (!pageEl || document.activeElement === inp) return;
+      /* 已经点到别的可聚焦元素上了就别抢（只兜「被浏览器退回 body」这一种） */
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae !== document.documentElement) return;
+      try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) {} }
+      const n = (inp.value || '').length;
+      try { inp.setSelectionRange(n, n); } catch (e) {}
+    };
+    put();
+    /* 兜底：真机上有浏览器会在 pointerup/click 后把焦点移回 body，下一帧补一次 */
+    requestAnimationFrame(put);
+    /* 收键盘 / 失焦就把"正在编辑"的标记摘掉 */
+    const off = function () {
+      if (!pageEl) return;
+      if (document.activeElement === inp) return;
+      pageEl.classList.remove('is-editing');
+      inp.removeEventListener('blur', off);
+    };
+    inp.addEventListener('blur', off);
   }
 
   /* ============================================================
@@ -2210,7 +2382,6 @@
     return typeof window.CatCard !== 'undefined' && typeof window.CatCard.capturePNG === 'function';
   }
   async function captureCardRegion(fileName) {
-    if (dockLevel !== 'half' || pageEl.classList.contains('is-docksnap')) return '导出失败：请先返回画布，再导出';
     const dock = pageEl.querySelector('.ed-dock');
     const bar = pageEl.querySelector('#ed-imgbar');
     [dock, bar].forEach(function (n) { if (n) n.classList.add('is-export-hide'); });
@@ -2237,7 +2408,10 @@
        直接截屏会把「已关掉」的那块也带进 PNG。这里临时按真值重渲染，截完再 paintFace() 复原。 */
     const cardEl = pageEl.querySelector('#ed-card');
     const saved = cardEl ? cardEl.innerHTML : '';
-    if (cardEl) cardEl.innerHTML = UI.faceHTML(D.withCardStyle(draft), {});
+    if (cardEl) {
+      const dkE = D.findDeck(deckId);
+      cardEl.innerHTML = UI.faceHTML(D.withCardStyle(draft), { edge: !dkE || dkE.faceEdge !== false });
+    }
     let res = '导出失败';
     try {
       res = await captureCardRegion('猫卡-' + (draft.name || '未命名') + '-牌面.png');
@@ -2277,6 +2451,20 @@
       return;
     }
     const nm0 = (draft.name || '').trim();
+    /* ★ 2026-11-28（方案 A）：卡名空着就不许「完成」——
+       不是弹框问，而是直接把你送回「文字」并聚焦卡名框（空卡在这副牌里没有意义）。 */
+    if (!nm0) {
+      setScene('write');
+      select('name');
+      const inp = pageEl && pageEl.querySelector('#ed-name');
+      if (inp) {
+        try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) {} }
+        inp.classList.add('is-warn');
+        setTimeout(function () { inp.classList.remove('is-warn'); }, 1600);
+      }
+      UI.toast('先给这张卡起个名字');
+      return;
+    }
     /* 新卡可能沿用上一张的图片：那种「有图但一个字没填、也没动过」也算空白卡 */
     if (!cardId && !nm0 && !(draft.keyword || '').trim() && !(draft.meaning || '').trim() && (!draft.image || !dirty)) {
       savingCard = true;
@@ -2292,7 +2480,7 @@
     try {
     /* ★ 手写白名单（红线：卡片字段漏一处 = 保存后丢字段，历史上漏过 6 次）：
        id/name/keyword/symbol/symbolImg/faceText/meaning/color/image/imageHi/art/band
-       + 全部样式字段 + faceBg/faceEdge/imgScale/imgX/imgY/imgFilter（2026-10-11） */
+       + 全部样式字段 + faceBg/faceTex/faceTexA/imgScale/imgX/imgY/imgFilter（2026-10-11） */
     const fields = {
       name: (draft.name || '').trim(),
       keyword: (draft.keyword || '').trim(),
@@ -2318,7 +2506,6 @@
       art: draft.art || null,
       band: draft.band || null,
       faceBg: draft.faceBg || null,
-      faceEdge: draft.faceEdge !== false,
       faceTex: draft.faceTex || null,
       faceTexA: (draft.faceTexA == null ? 45 : draft.faceTexA),
       nameColor: draft.nameColor || null,
@@ -2356,21 +2543,6 @@
     // 自跑测试用
     _draft: function () { return draft; },
     _sel: function () { return sel; },
-    /* 自跑测试用：坞档位 + 当前高度 + 可用高（断言"键盘只改可用高、不改档位"） */
-    _dock: function () {
-      const stage = pageEl && pageEl.querySelector('#ed-stage');
-      const raw = parseFloat((stage && stage.style.getPropertyValue('--dock-scale')) || '');
-      return {
-        level: dockLevel,
-        h: Math.round(parseFloat(pageEl && pageEl.style.getPropertyValue('--dock-h')) || 0),
-        avail: Math.round(availBodyH()),
-        half: halfDockH(availBodyH()),
-        /* ★ 2026-11-19（抽屉缩放）：画布缩放也挂到自跑钩子上（--dock-scale 没写 = 1） */
-        scale: isNaN(raw) ? 1 : Math.round(raw * 1000) / 1000
-      };
-    },
-    /* 自跑测试用：缩放纯函数（stage 剩多高 / 牌多高 → 目标 scale） */
-    _stageScale: stageScale,
     _undo: function () { return undoStack.length; },
     _redo: function () { return redoStack.length; },
     _dirty: function () { return dirty; },

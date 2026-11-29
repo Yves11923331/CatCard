@@ -9,7 +9,7 @@ const path = require('path');
 const { JSDOM } = require('/tmp/jt/node_modules/jsdom');
 
 /* 前端目录：默认按**脚本自身位置**推导（app/test/../www = app/www），不再写死某个绝对路径 ——
-   2026-11-05：原来写的是 `app/www`，项目搬到「A1项目-归档」后该目录已不存在，
+   2026-11-05：原来写的是 `/sdcard/魔门有仙气/猫卡/app/www`，项目搬到「A1项目-归档」后该目录已不存在，
    本套走查在 `tools/验证.py 全部` 里恒定红一条（ENOENT），把真红假红一起淹掉。
    要验「解包后的包内那份」时照旧用环境变量覆盖：WWW=/tmp/pkg/assets node … */
 const WWW = process.env.WWW || path.join(__dirname, '..', 'www');
@@ -2284,7 +2284,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     eq(doc.querySelectorAll('#ed-font .ed-font').length, 11, '★ 字体 11 款（每个按钮用自己字形渲染）');
     eq(doc.querySelectorAll('#ed-texes .ed-tex').length, 11, '★ 质感 11 项（10 张程序生成纹理 + 无）');
     ok(!!doc.querySelector('#ed-textcolor'), '★ 字色行在（朱砂/烫金/墨绿…）');
-    ok(!!doc.querySelector('#ed-themes .ed-theme .tcard-face'), '★ 主题预览是整卡渲染（不是色块）');
+    ok(!!doc.querySelector('#ed-themes .ed-theme .ed-theme-pv'),
+       '★ 主题预览是实况色块（底色 + 质感 + 一个字；2026-11-28 起不再塞整张卡）');
     ok(!!doc.querySelector('#ed-theme-all'), '★ 「让整副都这样」就在底子组');
 
     /* ★ 2026-11-14（第二轮）：外观页摊平 —— 四组不再折叠，改成小标题 + 控件 + 右侧当前值。
@@ -2303,8 +2304,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     /* ★ 2026-11-14（第三轮）：用户原话「我不明白你为什么要搞那么多折叠？字体那玩意不需要折叠」
        —— 整个编辑器**一个折叠组都不留**了，三层页签里全是常显内容。 */
     eq(doc.querySelectorAll('#lib-editor details').length, 0, '★ 编辑器里没有任何折叠组（第三轮全平铺）');
-    ok(!!doc.querySelector('#ed-sec-font #ed-font') && !!doc.querySelector('#ed-sec-meaning #ed-meaning'),
-       '★ 字体 / 牌义是常显 section（不再是 details）');
+    ok(!!doc.querySelector('#ed-sec-font #ed-font') && !!doc.querySelector('#ed-write #ed-meaning'),
+       '★ 字体是常显 section；牌义在「文字」页顶部的折叠条里（2026-11-28 方案 A）');
     ok(!!doc.querySelector('#ed-yruler[role="slider"]') && doc.querySelector('#ed-yruler').getAttribute('aria-valuemax') === '96',
        '★ 位置尺是 slider（可操作），不再是纯展示');
     ok(!!doc.querySelector('#ed-more') && !!doc.querySelector('#ed-sheet') && doc.querySelector('#ed-sheet').hidden,
@@ -2362,7 +2363,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
     /* ★ 2026-11-19 问题1：上牌面开关跟当前目标走（nameOn / kwOn 两个字段，一个按钮） */
     const nameTog = doc.querySelector('#ed-kw-toggle');
-    ok(/卡名/.test(nameTog.textContent), '★ 问题1：目标=卡名 → 开关文案跟到卡名');
+    ok(/卡名/.test(nameTog.getAttribute('aria-label') || ''), '★ 问题1：目标=卡名 → 开关 aria-label 跟到卡名（按钮不写字，只换图标）');
     const kwBeforeQ1 = ED._draft().kwOn !== false;
     const nameBeforeQ1 = ED._draft().nameOn !== false;
     nameTog.click();
@@ -2383,8 +2384,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(20);
     doc.querySelector('#ed-target [data-target="kw"]').click();
     await wait(20);
-    ok(/关键词/.test(doc.querySelector('#ed-kw-toggle').textContent),
-       '★ 问题1：目标=关键词 → 开关文案跟到关键词');
+    ok(/关键词/.test(doc.querySelector('#ed-kw-toggle').getAttribute('aria-label') || ''),
+       '★ 问题1：目标=关键词 → 开关 aria-label 跟到关键词');
     doc.querySelector('#ed-target [data-target="name"]').click();
     await wait(20);
 
@@ -2393,187 +2394,100 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     while (ED._undo() > 0 && _g++ < 40) doc.querySelector('#ed-undo').click();
     await wait(20);
 
-    /* —— 三个页签：只切 hidden，不重建 DOM（切完字不丢、滚动回顶部） ——
-       ★ 2026-11-14（第二轮）：外观页摊平后这条更关键 —— 四个分区的控件都是常驻节点，
-         切页若走"重建 innerHTML"会把滚动位置、正在输入的焦点全弄丢（交接里第 5 条坑）。 */
+    /* —— 方案 A（2026-11-28 用户定）：顶部两页签 → 两条线；工具抽屉的抓手拆掉 ——
+       这一段原来测「三个页签 / 上下拉抽屉 / --dock-h 档位 / --dock-scale」，
+       那些控件已经整批下线（#ed-grab 节点都没了），保留断言等于每天红一片。
+       现在钉的是替代它们的**现状**：两条线、五组、固定坞高、切场景不重建 DOM。 */
+    eq(doc.querySelectorAll('#ed-scenes .ed-scene').length, 2, '★ 顶部正好两条场景线');
+    eq(doc.querySelector('#ed-scenes .ed-scene').textContent.trim(), '', '★ 场景线里没有文字（极简：只有线）');
+    ok(!!doc.querySelector('#ed-scenes .ed-scene[data-scene="write"]') &&
+       !!doc.querySelector('#ed-scenes .ed-scene[data-scene="look"]'), '★ 两条线 = 文字 / 外观');
+    ok(!doc.querySelector('#ed-grab'), '★ 工具抽屉的抓手已拆（不再上下拉）');
+    eq(doc.querySelectorAll('#ed-tabs .ed-group').length, 5, '★ 工具五组：底子 / 字 / 样式 / 牌面 / 图片');
+    ['theme', 'text', 'style', 'face', 'img'].forEach(function (pane) {
+      ok(!!doc.querySelector('#ed-tabs .ed-group[data-pane="' + pane + '"]'), '★ 分组在：' + pane);
+    });
+    ok(!!doc.querySelector('#ed-foot #ed-undo2') && !!doc.querySelector('#ed-foot #ed-redo2'),
+       '★ 底栏常驻撤销 / 重做');
+    ok(doc.querySelector('#ed-scene-next').textContent.indexOf('外观') >= 0, '★ 底栏「下一步：外观」');
+    ok(/#lib-editor \.ed-dock \{[^}]*height:\s*auto/.test(cssNoCmt), '★ 坞高 auto（不再有抽屉档位）');
+    ok(/#lib-editor \.ed-scroll \{[^}]*height:\s*clamp\(220px, 36vh, 340px\)/.test(cssNoCmt),
+       '★ 工具区固定高度（五组一样高，画布不跳）');
+    ok(/#lib-editor\.is-look \.ed-quick \{ display: none; \}/.test(cssNoCmt),
+       '★ 外观页不显示「卡名 / 关键词」那一栏（2026-11-29 用户要求）');
+    /* ★ 2026-11-29（用户）：第二组叫「字体」（原来叫「字」）—— 位置收成一行细条后，
+       这一组只剩字号 / 位置一条 / 字体 / 字重，"字体"才名副其实。 */
+    eq(doc.querySelector('#ed-tabs .ed-group[data-pane="text"]').textContent.trim(), '字体',
+       '★ 第二组叫「字体」（不是「字」）');
+    /* ★ 2026-11-29（用户：「位置组件参考画布上那把竖尺，也坐在画布上，牌面下方一条横的」） */
+    ok(!!doc.querySelector('#ed-posbar #ed-align') && !!doc.querySelector('#ed-posbar #ed-pos-reset'),
+       '★ 位置条在（横尺 + 回到默认）');
+    /* ★ 2026-11-29（用户：「位置的样件直接做成一个有 5 个刻度的横尺」） */
+    const hrEl = doc.querySelector('#ed-align');
+    ok(hrEl.getAttribute('role') === 'slider' && !!doc.querySelector('#ed-hr-cur'),
+       '★ 位置是一条横尺（role=slider + 游标）');
+    /* ★ 2026-11-29（用户：「严格来说每一个位置都能停。只不过那 5 位进行了再次标记而已」
+       +「在尺子的左边显示参数」）：
+       尺子是**连续**的（0–100 存百分比），那 5 道刻度只是参考标记；
+       左边挂一个读数，拖到哪儿显示到哪儿。 */
+    eq(doc.querySelectorAll('#ed-align .ed-hr-tick').length, 5, '★ 横尺正好 5 个参考刻度');
+    eq(['0%', '25%', '50%', '75%', '100%'].every(function (p) {
+      return !!doc.querySelector('#ed-align .ed-hr-tick[style*="left:' + p + '"]');
+    }), true, '★ 五道标记落在 0 / 25 / 50 / 75 / 100');
+    eq(doc.querySelector('#ed-align').getAttribute('aria-valuemax'), '100',
+       '★ 连续尺：aria-valuemax=100（不再是 4 档）');
+    eq(window.MoKa.ui.hPct('l') + '/' + window.MoKa.ui.hPct('c') + '/' + window.MoKa.ui.hPct('r') + '/' +
+       window.MoKa.ui.hPct(37), '0/50/100/37', '★ 旧的三档 / 任意百分比都能换算');
+    ok(!!doc.querySelector('#ed-posbar #ed-pos-v'), '★ 尺子左边有参数读数（#ed-pos-v）');
+    eq(doc.querySelector('#ed-pos-v').textContent, String(Math.round(window.MoKa.ui.hPct(ED._draft().nameH))) + '%',
+       '★ 读数 = 当前左右位置');
+    ok(!doc.querySelector('#ed-align .seg-btn'), '★ 不再是「左/中/右」三颗分段按钮');
+    ok(/#lib-editor\.is-write \.ed-posbar \{ display: none; \}/.test(cssNoCmt.replace(/\s+/g, ' ')),
+       '★ 文字页不显示位置条（用户：文字界面不需要）');
+    const hBefore = window.MoKa.ui.hPct(ED._draft().nameH);
+    hrEl.focus();
+    hrEl.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await wait(20);
+    eq(window.MoKa.ui.hPct(ED._draft().nameH), Math.min(100, hBefore + 5), '★ 横尺 ← 键每次走 +5%');
+    hrEl.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await wait(20);
+    eq(window.MoKa.ui.hPct(ED._draft().nameH), hBefore, '★ → 键退回 5%');
+    ok(!doc.querySelector('#ed-posline') && !doc.querySelector('#ed-posbar').closest('.ed-dock'),
+       '★ 工具面板里没有位置控件了');
+
+    /* 切场景：只切 class，不重建 DOM（正在输入的字不能丢） */
     const tabNameEl = doc.querySelector('#ed-name');
     tabNameEl.focus();
     tabNameEl.value = '页签切换测试';
     tabNameEl.dispatchEvent(new window.Event('input', { bubbles: true }));
     tabNameEl.blur();
     await wait(20);
-    const scTab = doc.querySelector('.ed-scroll');
-    scTab.scrollTop = 120;
-    doc.querySelector('#ed-tabs .ed-tab[data-pane="look"]').click();
-    await wait(10);
-    ok(!doc.querySelector('.ed-pane[data-pane="look"]').hidden, '★ 页签：点「外观」→ 外观面板显示');
-    ok(doc.querySelector('.ed-pane[data-pane="text"]').hidden, '★ 页签：文字面板收起（hidden，不是删掉）');
-    eq(scTab.scrollTop, 0, '★ 页签：切完滚动回顶部');
-    eq(doc.querySelector('#ed-name').value, '页签切换测试', '★ 页签：输入框里的字没丢（DOM 没重建）');
-    ok(!!doc.querySelector('#ed-look-theme .ed-themes'), '★ 页签：外观面板的 DOM 一直在（只是 hidden）');
-    doc.querySelector('#ed-tabs .ed-tab[data-pane="text"]').click();
-    await wait(10);
-    eq(scTab.scrollTop, 120, '★ 回到文字页恢复原滚动位置');
-    eq(doc.querySelector('#ed-name').value, '页签切换测试', '★ 页签：切回来字还在');
+    doc.querySelector('#ed-scenes .ed-scene[data-scene="look"]').click();
+    await wait(20);
+    ok(pageEl.classList.contains('is-look'), '★ 点第二条线 → 进入「外观」');
+    ok(!pageEl.classList.contains('is-write'), '★ 文字页收起（换 class，不删节点）');
+    eq(doc.querySelector('#ed-name').value, '页签切换测试', '★ 切场景：输入框里的字没丢（DOM 没重建）');
+    ok(!!doc.querySelector('#ed-look-theme .ed-themes'), '★ 外观面板的 DOM 一直在（只是被 class 收起来）');
+    /* ★ 2026-11-29 二轮（用户：「对横尺的位置或者长度进行调整，确保视觉上美观」）：
+       横尺 = 牌面等宽 + 居中 —— 两端刻度正好压在牌的左右边上（左端＝左齐、右端＝右齐）。 */
+    const cardBox = doc.querySelector('#ed-card').getBoundingClientRect();
+    const hrBox = doc.querySelector('#ed-align').getBoundingClientRect();
+    ok(Math.abs(hrBox.width - cardBox.width) <= 1, '★ 横尺与牌面等宽');
+    ok(Math.abs((hrBox.left + hrBox.right) / 2 - (cardBox.left + cardBox.right) / 2) <= 1,
+       '★ 横尺居中于牌面（回到默认按钮挂在右端外侧，不撑宽）');
+    /* ★ 2026-11-29 二轮（用户：「点击那个回到默认的按钮再加一个回到默认的反馈」→「就弹出字说 已回到默认」） */
+    doc.querySelector('#ed-pos-reset').click();
+    await wait(20);
+    eq((doc.getElementById('toast') || {}).textContent, '已回到默认', '★ 点回到默认 → 弹「已回到默认」');
+    eq(ED._draft().nameH, 'c', '★ 回到默认：左右回到中');
+    doc.querySelector('#ed-undo').click();
+    await wait(20);
+    doc.querySelector('#ed-scenes .ed-scene[data-scene="write"]').click();
+    await wait(20);
+    eq(doc.querySelector('#ed-name').value, '页签切换测试', '★ 切回来字还在');
     doc.querySelector('#ed-undo').click();
     await wait(20);
     eq(ED._draft().name, card0.name, '★ 页签测试收尾：撤销回原名');
-
-    /* —— 第三轮：上滑铺满 / 位置尺可操作 / ⋯ 更多面板 ——
-       （尺子的**指针拖拽**在无头 Chromium 里测；jsdom 没布局，这里钉键盘与结构） */
-    const dockfull = function () { return doc.querySelector('#lib-editor').classList.contains('is-dockfull'); };
-    const grabEl = doc.querySelector('#ed-grab');
-    const pev = function (type, el, y) {
-      el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY: y }));
-    };
-    /* 上滑：pointerup 后浏览器会补一个 click —— 必须被吃掉，不能来回切 */
-    pev('pointerdown', grabEl, 600); pev('pointermove', grabEl, 540); pev('pointerup', grabEl, 540);
-    click(grabEl);
-    await wait(500);
-    ok(dockfull(), '★ 上滑抓手 → 面板铺满（补发的 click 被吃掉）');
-    pev('pointerdown', grabEl, 100); pev('pointermove', grabEl, 160); pev('pointerup', grabEl, 160);
-    click(grabEl);
-    await wait(20);
-    ok(!dockfull(), '★ 下滑抓手 → 面板收回');
-    click(grabEl); await wait(500);
-    ok(dockfull(), '★ 点抓手 → 铺满');
-    click(grabEl); await wait(20);
-    ok(!dockfull(), '★ 再点 → 收回');
-
-    /* ★ 2026-11-19 问题2：坞高单一来源；键盘只改可用高，不改档位、不压坞。
-       旧版 bug：.is-dockfull 的 height:100% 被后写的 .is-kb max-height 压成
-       「可视高 − 59 − 84 − 8」，看着就是抽屉自己掉下去。 */
-    const dockRuleQ2 = (cssNoCmt.match(/\.ed-dock\s*\{([^}]*)\}/) || [])[1] || '';
-    ok(/height:\s*var\(--dock-h/.test(dockRuleQ2) && /max-height:\s*none/.test(dockRuleQ2),
-       '★ 问题2 CSS：坞高只读 --dock-h（单一来源）');
-    ok(!/\.is-kb[^{}]*\.ed-dock\s*\{[^}]*max-height/.test(cssNoCmt),
-       '★ 问题2 CSS：键盘规则不再改坞高');
-    ok(!/\.is-dockfull[^{}]*\.ed-dock\s*\{[^}]*height/.test(cssNoCmt),
-       '★ 问题2 CSS：铺满档不再自己写坞高');
-
-    click(grabEl); await wait(500);                 // 铺满
-    ok(dockfull(), '问题2 前置：铺满');
-    const fullNoKbQ2 = ED._dock().h;
-    mockVV(500);
-    await wait(30);
-    ok(pageEl.classList.contains('is-dockfull'), '★ 问题2：键盘弹起不改铺满档位');
-    eq(ED._dock().level, 'full', '★ 问题2：内部档位仍是 full');
-    eq(ED._dock().h, 441, '★ 问题2：铺满 + 键盘 → --dock-h = 可视高 − 顶栏（不是再减 151）');
-    mockVV(window.innerHeight);
-    await wait(30);
-    eq(ED._dock().h, fullNoKbQ2, '★ 问题2：收起键盘 → 铺满高度回原值');
-
-    click(grabEl); await wait(500);                 // 半屏
-    ok(!dockfull(), '问题2 前置：半屏');
-    const halfNoKbQ2 = ED._dock().h;
-    mockVV(500);
-    await wait(30);
-    eq(ED._dock().level, 'half', '★ 问题2：半屏 + 键盘 → 档位不变');
-    ok(ED._dock().h > 0 && ED._dock().avail - ED._dock().h >= 120,
-       '★ 半屏 + 键盘 → 给牌面保留空间，工具坞不越出可视区');
-    mockVV(window.innerHeight);
-    await wait(30);
-    eq(ED._dock().h, halfNoKbQ2, '★ 问题2：键盘收起 → 半屏高度不变');
-
-    /* 拖动中弹键盘：档位仍是 dragging，不被键盘改档 */
-    pev('pointerdown', grabEl, 600); pev('pointermove', grabEl, 540);
-    await wait(10);
-    mockVV(500);
-    await wait(20);
-    eq(ED._dock().level, 'dragging', '★ 问题2：拖动中弹键盘 → 档位仍是 dragging');
-    pev('pointerup', grabEl, 540);
-    click(grabEl);                                  // 浏览器补发的 click：吃掉 gsuppress，别让它吃掉收尾那下
-    await wait(400);
-    mockVV(window.innerHeight);
-    await wait(400);
-    click(grabEl); await wait(500);                 // 收尾回半屏，别影响后面的尺子/样式测试
-    ok(!dockfull(), '问题2 收尾：回半屏');
-
-    /* ★ 2026-11-19（抽屉缩放）：用户原话「抽屉上拉的时候，画布的缩放也有bug」。
-       旧算法 clamp((H1 − 坞高 − 12) / 牌高, 硬下限, 1)：
-       ① H0/H1 是绕开 --dock-h 另算的一套高度；② 那个硬下限让牌在铺满前缩不下去，
-       被画布 overflow:hidden 裁成一条；③ 吸附目标写死成下限，和坞的终点对不上。
-       现在只有一条公式：stage 剩多高 / 牌多高 —— 纯函数，可断言。 */
-    const scaleFn = ED._stageScale;
-    ok(typeof scaleFn === 'function', '★ 缩放：算法是纯函数（MoKa.editor._stageScale）');
-    eq(scaleFn(336, 336), 1, '★ 缩放：stage 和牌一样高 → 原尺寸');
-    eq(scaleFn(500, 336), 1, '★ 缩放：stage 比牌高 → 也不放大（封顶 1）');
-    eq(scaleFn(168, 336), 0.5, '★ 缩放：stage 剩一半 → 正好缩一半');
-    eq(scaleFn(0, 336), 0, '★ 缩放：stage 收缩到 0（铺满）→ scale 0，不再留一条被裁的牌边');
-    ok(scaleFn(20, 336) < 0.15, '★ 缩放：只剩一窄条时允许 < .15（旧的硬下限就是裁切根因）');
-    eq(scaleFn(-40, 336), 0, '★ 缩放：量到负高也不出负数');
-    eq(scaleFn(120, 0), 1, '★ 缩放：拿不到牌高 → 不动（宁可不缩，也别把牌缩没）');
-
-    /* 结构：缩放只有一个写入口，旧的第二套高度算术必须绝迹 */
-    const edSrcDock = fs.readFileSync(path.join(WWW, 'js/scenes/editor.js'), 'utf8');
-    eq((edSrcDock.match(/setProperty\('--dock-scale'/g) || []).length, 1,
-       '★ 缩放：--dock-scale 只有 syncDockScale() 一个写入口');
-    ok(!/removeProperty\('--dock-scale'/.test(edSrcDock), '★ 缩放：别处不再"删掉缩放"（删一次牌就跳一下）');
-    ok(!/const scaleFor|setDockScale =/.test(edSrcDock), '★ 缩放：旧的 scaleFor(H0,H1) / setDockScale 已拆掉');
-    ok(!/0\.15/.test(edSrcDock), '★ 缩放：15% 的硬下限不在了');
-    ok(/const SNAP_MS = 260/.test(edSrcDock), '★ 缩放：吸附收尾 260ms = CSS 的 .24s + 余量');
-
-    /* CSS：只缩画布那张牌；坞高和缩放同一条曲线 */
-    ok(/#ed-card\s*\{[^{}]*transform:\s*scale\(var\(--dock-scale/.test(cssNoCmt),
-       '★ 缩放 CSS：缩放只作用在 #ed-card（坞里的主题缩略图不该跟着缩）');
-    ok(!/\.is-dockdrag \.cv-card|\.is-docksnap \.cv-card/.test(cssNoCmt),
-       '★ 缩放 CSS：不再拿 .cv-card 泛选（会连坞内缩略图一起缩）');
-    const dockSnapRule = (cssNoCmt.match(/\.ed-page\.is-docksnap \.ed-dock \{([^}]*)\}/) || [])[1] || '';
-    const cardSnapRule = (cssNoCmt.match(/\.ed-page\.is-docksnap #ed-card \{([^}]*transition[^}]*)\}/) || [])[1] || '';
-    ok(/height \.24s/.test(dockSnapRule) && /transform \.24s/.test(cardSnapRule),
-       '★ 缩放 CSS：坞高和牌缩放同一条 .24s 曲线（线性关系才不错位）');
-
-    /* 行为①：铺满 → 下拉 → 半屏 */
-    const scaleNow = function () { return ED._dock().scale; };
-    const grabEv = function (type, y) { pev(type, grabEl, y); };
-    click(grabEl); await wait(500);                       // 半屏 → 铺满
-    ok(dockfull(), '缩放 前置：铺满');
-    eq(scaleNow(), 0, '★ 缩放：铺满态 scale 正好 0（牌完全让开，不留一条）');
-    grabEv('pointerdown', 700);                           // 从铺满起手
-    eq(scaleNow(), 0, '★ 缩放：从铺满抓住手，第一帧不跳（scale 还是 0）');
-    ok(!pageEl.classList.contains('is-docksnap') && pageEl.classList.contains('is-dockdrag'),
-       '★ 缩放：这一抓接管了抽屉（吸附过渡类摘掉、拖动类挂上）');
-    grabEv('pointermove', 760);                           // 往下拖 60px
-    await new Promise(resolve => window.requestAnimationFrame(resolve));
-    const scDrag = scaleNow();
-    ok(scDrag > 0 && scDrag < 1, '★ 缩放：下拉途中牌跟着长（0 < scale < 1，实际 ' + scDrag + '）');
-    grabEv('pointerup', 760);
-    click(grabEl);                                        // 补发的 click 吃掉，别来回切
-    await wait(450);
-    eq(ED._dock().level, 'half', '★ 缩放：铺满 → 下拉 → 回到半屏');
-    eq(scaleNow(), 1, '★ 缩放：回半屏 scale 回到 1（fitBigCard 之后重算）');
-
-    /* 行为②：吸附还没结束又抓手 —— 旧 timer 不许再改任何状态 */
-    click(grabEl);                                        // 开始吸附铺满，260ms 没走完
-    ok(pageEl.classList.contains('is-docksnap'), '缩放 前置：正在吸附');
-    await wait(20);
-    grabEv('pointerdown', 700);                           // 半路又抓住手
-    await wait(300);                                      // 旧 timer 该到点了
-    eq(ED._dock().level, 'dragging', '★ 缩放：吸附未结束又抓 → 老 timer 不会偷改档位');
-    ok(pageEl.classList.contains('is-dockdrag') && !pageEl.classList.contains('is-docksnap'),
-       '★ 缩放：拖动类还在、吸附过渡类已摘（拖起来不"软"）');
-    eq(scaleNow(), 0, '★ 缩放：老 timer 也不会把 --dock-scale 删掉（仍是铺满的 0）');
-    grabEv('pointerup', 700);                             // 没位移 → 退回原档
-    click(grabEl);                                        // 这一下切回半屏
-    await wait(450);
-    eq(ED._dock().level, 'half', '缩放 收尾：回到半屏');
-    eq(scaleNow(), 1, '缩放 收尾：半屏 scale = 1');
-
-    /* 行为③：拖动中弹键盘 —— 可用高变小，缩放要跟着重算（不是一个死数） */
-    grabEv('pointerdown', 600); grabEv('pointermove', 500);   // 往上拖 100
-    const scNoKb = scaleNow();
-    mockVV(500);
-    await wait(30);
-    eq(ED._dock().level, 'dragging', '★ 缩放：拖动中弹键盘 → 档位仍是 dragging');
-    ok(ED._dock().scale < scNoKb, '★ 缩放：键盘把可用高变矮 → scale 跟着变小（同源，不是死数）');
-    grabEv('pointercancel', 500);                          // 手势被系统掐掉
-    await wait(450);
-    ok(!pageEl.classList.contains('is-dockdrag'), '★ 缩放：pointercancel 之后拖动类收干净');
-    ok(ED._dock().level === 'full' || ED._dock().level === 'half', '★ 缩放：pointercancel 也按松手吸附收尾');
-    mockVV(window.innerHeight);
-    await wait(30);
-    if (dockfull()) { click(grabEl); await wait(450); }
-    ok(!dockfull(), '★ 缩放 收尾：回到半屏（后面的尺子/样式断言要这个状态）');
 
     const yrEl2 = doc.querySelector('#ed-yruler');
     const vy0 = ED._draft().nameVy;
@@ -2603,7 +2517,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(/\.ed-bggrid[^{}]*\{[^{}]*grid-template-columns:\s*repeat\(5/.test(cssNoCmt),
        '★ CSS：样式网格 5 列（照预览稿 A2）');
     const themePvRule = (cssNoCmt.match(/\.ed-theme-pv\s*\{([^}]*)\}/) || [])[1] || '';
-    ok(!!themePvRule && !/box-shadow/.test(themePvRule), '★ CSS：主题缩略图不投阴影（靠 1px 边线分层）');
+    ok(!!themePvRule && !/box-shadow:\s*0\s+\d/.test(themePvRule),
+       '★ CSS：主题缩略图不投外阴影（只有 inset 纸边高光，靠 1px 边线分层）');
 
     const tmp = doc.createElement('div');
     const bad = [];
@@ -2672,7 +2587,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(liveChip.style.background !== '', '★ 颜色拖动仍即时更新主牌底色',
       '选中=' + ED._sel() + ' bg=' + liveChip.style.background + ' 草稿=' + ED._draft()[ED._sel() + 'Bg']);
     liveBg.dispatchEvent(new window.Event('change', { bubbles: true }));
-    eq(liveFacePaints, 17, '★★ 颜色提交时才刷新 17 张主题预览');
+    eq(liveFacePaints, 0, '★★ 颜色提交也不再重建主题缩略图（2026-11-29 起是色块，不依赖草稿）');
     eq(ED._undo(), colorUndo + 1, '★ 一次颜色拖动仍只占一步撤销');
     doc.querySelector('#ed-undo').click();
     doc.querySelector('#ed-undo').click();
@@ -2695,33 +2610,36 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       el.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: x, clientY: y, bubbles: true }));
       el.dispatchEvent(new window.MouseEvent('pointerup', { clientX: x, clientY: y, bubbles: true }));
     };
-    /* ★ 2026-11-06（修间歇性红）：双击判定读的是 `Date.now()`（editor.js onWrapDown 的
-       「同块 / 320ms 内 / 位移 <12px」）。这里原来两次 tap 之间是 `await wait(40)` —— 走查跑在
-       **墙上时钟**上，机器一忙（同机还跑着无头 Chromium / 别的走查）这两次 setTimeout 就可能
-       被拖到 320ms 之外，第二次 tap 被判成"又一次单击" → 弹窗根本没出现 → 下一行
-       `querySelector('.dialog .input').value` 在 null 上赋值，抛 TypeError 把整组断言带崩
-       （实测 3 次红 1 次；无头 Chromium 同样序列稳定成功）。
-       结论：**不是产品逻辑问题**（人手双击典型 80~250ms，320ms 窗口足够宽；产品不用改），
-       是测试把墙上时钟当输入。现在把编辑器看到的 Date.now() 钉死：两次 tap 只走 80ms 虚拟时间，
-       真实等待只留给弹窗渲染 —— 间隔是确定的，机器忙不忙都一样。
-       ★ 别退回 `await wait(40)`：那等于把这条断言重新交给调度器抽签。 */
+    /* ★ 2026-11-29（方案 A：就地改，不弹窗）：双击不再是 promptDialog，而是把光标
+       直接放进坞顶那条常驻输入框（牌面一直可见）。
+       双击判定仍读 `Date.now()`（onWrapDown 的「同块 / 420ms 内 / 位移 <12px」），
+       所以照旧把编辑器看到的时钟钉死 —— 别把这条断言交回给调度器抽签。 */
     const realNow = window.Date.now;
     const tTap0 = realNow();
     tapP(nameWrap(), 120, 150);
-    let fakeNow = tTap0 + 80;                 // 人手一次双击的典型间隔，远小于 320ms 窗口
+    const fakeNow = tTap0 + 80;               // 人手一次双击的典型间隔
     window.Date.now = function () { return fakeNow; };
     try {
       tapP(nameWrap(), 121, 151);             // 同块、位移 2px、间隔 80ms → 双击
     } finally {
       window.Date.now = realNow;              // 别把假时钟漏给后面的断言
     }
-    await wait(40);                            // 只等弹窗渲染（promptDialog 是同步插 DOM）
-    ok(!!doc.querySelector('#overlay-root .dialog .input'),
-       '★ 双击文字块弹出改字框（同块 / 位移 2px / 间隔 80ms < 320ms 窗口，虚拟时钟）');
-    doc.querySelector('#overlay-root .dialog .input').value = '改过的名';
-    doc.querySelector('#overlay-root .dialog .btn-ok').click();
+    await wait(40);
+    ok(!doc.querySelector('#overlay-root .dialog .input'),
+       '★ 双击不再弹盖在牌上的改字框（牌面一直看得见）');
+    ok(doc.activeElement === doc.querySelector('#ed-name'),
+       '★ 双击文字块 → 光标直接进坞顶输入框（同块 / 位移 2px / 间隔 80ms）');
+    ok(doc.querySelector('#ed-card .fc-wrap[data-kind="name"]').classList.contains('is-sel'),
+       '★ 双击的块被选中（牌面打 is-sel 框）');
+    ok(doc.querySelector('#lib-editor').classList.contains('is-editing'),
+       '★ 编辑器进入「正在改字」态（is-editing）');
+    /* 在输入框里改 → 牌面同步 */
+    const dblInp = doc.querySelector('#ed-name');
+    dblInp.value = '改过的名';
+    dblInp.dispatchEvent(new window.Event('input', { bubbles: true }));
+    dblInp.blur();                      /* 一次焦点会话 = 一步撤销，得先失焦 */
     await wait(25);
-    eq(ED._draft().name, '改过的名', '★ 双击改的字进了草稿');
+    eq(ED._draft().name, '改过的名', '★ 输入框敲的字进了草稿');
     eq(doc.querySelector('#ed-name').value, '改过的名', '★ 坞顶固定区输入框同步');
     eq(doc.querySelector('#ed-card .fc-chip.fc-name').textContent, '改过的名', '★ 牌面上同步');
     doc.querySelector('#ed-undo').click();
@@ -2762,6 +2680,65 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     doc.querySelector('#ed-undo').click();
     await wait(20);
     ok(ED._draft().autoFit !== false, '★ 撤销回到自动适配');
+
+    /* ★ 2026-11-29（用户：「自动适配和手动整合成一个开关」+「统一字体=整副字号统一」） */
+    const fitSw2 = doc.querySelector('#ed-fit');
+    ok(!!fitSw2 && fitSw2.getAttribute('role') === 'switch', '★ 字号模式是一颗开关（role=switch）');
+    eq(doc.querySelectorAll('#ed-fit .seg-btn').length, 0, '★ 不再是「自动适配 / 手动」两颗分段按钮');
+    const autoA = ED._draft().autoFit !== false;
+    fitSw2.click();
+    await wait(20);
+    eq(ED._draft().autoFit !== false, !autoA, '★ 点开关：自动 ↔ 手动');
+    ok(!fitSw2.querySelector('.ed-switch-lb'),
+       '★ 开关上不写字（状态由上方「78% 自动 / 78% 手动」反馈）');
+    ok(!!doc.querySelector('.ed-fscombo') && doc.querySelector('.ed-fscombo').contains(fitSw2),
+       '★ 「统一」和「自动」在同一个组合件里（.ed-fscombo）');
+    eq(fitSw2.getAttribute('aria-checked'), autoA ? 'false' : 'true', '★ aria-checked 跟状态');
+    fitSw2.click();
+    await wait(20);
+    eq(ED._draft().autoFit !== false, autoA, '★ 再点一下回原状');
+
+    /* 统一字号：只写 nameFs / kwFs / autoFit；一次撤销整副回滚 */
+    const dkU = D.findDeck(deckId);
+    const otherU = dkU.cards.filter(function (c) { return c.id !== card0.id; })[0];
+    const fsKeep = { n: ED._draft().nameFs, k: ED._draft().kwFs };
+    const uBefore = { n: otherU.nameFs, k: otherU.kwFs };
+    const uSelf = D.findDeck(deckId).cards.filter(function (c) { return c.id === card0.id; })[0].nameFs;
+    ED._draft().nameFs = 92; ED._draft().kwFs = 72;
+    click(doc.querySelector('#ed-unify-fs'));
+    await wait(30);
+    ok(!!doc.querySelector('#overlay-root .dialog'), '★ 统一字号先确认（不静默改 60 张卡）');
+    click(doc.querySelector('#overlay-root .dialog .btn-ok'));
+    await wait(60);
+    const uAfter = D.findDeck(deckId).cards.filter(function (c) { return c.id !== card0.id; })[0];
+    /* ★ 2026-11-29 修（用户：「字体的统一似乎没有生效」）：渲染走 fitFs，自动档下每张卡会按自己的
+       字数再缩一次（6 个字的卡 60%、2 个字 78%），所以旧版"原样抄 92"看着跟没点一样。
+       现在按全副最长的卡名 / 关键词算出"谁都压不到"的上限，整副写死成手动档 + 这个字号。 */
+    /* ★ 2026-11-29（用户：「统一按钮 你就按照当前牌字体的字号来改」）：
+       整副写的就是**这张牌当前的实字号**（fitFs 的结果），不再按最长卡名推算收窄。 */
+    eq(uAfter.nameFs, 92, '★ 整副统一：其它卡卡名字号 = 当前这张牌的 92%');
+    eq(uAfter.kwFs, 72, '★ 整副统一：关键词字号 = 72%');
+    eq(uAfter.autoFit, false, '★ 整副统一：一律关掉自动适配（否则每张卡按字数各缩一遍，像没统一）');
+    const othersU = D.findDeck(deckId).cards.filter(function (c) { return c.id !== card0.id; });
+    eq(new Set(othersU.map(function (c) { return Math.round(c.nameFs); })).size, 1,
+       '★ 整副统一：所有其它卡的卡名字号是同一个值');
+    eq(ED._draft().nameFs, 92, '★ 统一不动当前卡自己的字号（它就是基准）');
+    eq(ED._draft().autoFit, false, '★ 当前卡的「自动适配」也跟着关掉');
+    eq(D.findDeck(deckId).cards.filter(function (c) { return c.id === card0.id; })[0].nameFs, uSelf,
+       '★ 当前卡没被写库（仍是草稿，保存时才落）');
+    doc.querySelector('#ed-undo').click();
+    await wait(40);
+    const uUndo = D.findDeck(deckId).cards.filter(function (c) { return c.id !== card0.id; })[0];
+    eq(uUndo.nameFs, uBefore.n, '★ 撤销：整副字号回滚');
+    eq(uUndo.kwFs, uBefore.k, '★ 撤销：关键词字号回滚');
+    eq(ED._draft().nameFs, 92, '★ 撤销：当前卡草稿的字号回到点统一前那一刻（92）');
+    eq(ED._draft().autoFit, true, '★ 撤销：当前卡草稿回到自动档');
+    ED._draft().nameFs = fsKeep.n; ED._draft().kwFs = fsKeep.k;   // 还原基线给后面的用例
+
+    /* 图片组：提示与「调整」按钮同一行（2026-11-29 用户：「左下角的小字位置不对」） */
+    const tipRow = doc.querySelector('.ed-tiprow');
+    ok(!!tipRow && !!tipRow.querySelector('#ed-img-adjust') && !!tipRow.querySelector('.et-tip'),
+       '★ 图片页提示与「调整图片位置与大小」在同一行');
 
     /* —— 字号滑条（2026-11-17 修）：手动模式绑**草稿值**，标签带「实际生效值」 ——
        bug 现场：滑条被拽回 fitFs 的实际字号，拖到 200 松手就弹回 179；
@@ -2835,7 +2812,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     /* —— 主题一键套用 + 牌面底色 + 纸边 —— */
     const themeSec = doc.querySelector('#ed-look-theme');
     ok(!!themeSec && !themeSec.closest('details'), '★ 底子分区平铺（不是折叠组，直接能点）');
+    /* ★ 2026-11-28：点主题先出确认条（「将改动 底色/质感/字色/字体」），点「套用」才真改 */
     click(doc.querySelector('#ed-themes .ed-theme[data-theme="xingye"]'));
+    ok(!doc.querySelector('#ed-apply').hidden, '★ 点主题 → 先出确认条（不立刻改草稿）');
+    eq(ED._draft().faceBg !== '#141a2e', true, '★ 确认条没点之前草稿不动');
+    click(doc.querySelector('#ed-apply-yes'));
+    await wait(30);
     eq(ED._draft().faceBg, '#141a2e', '★ 主题「星野」：牌面底色');
     eq(ED._draft().nameBgStyle, 'none', '★ 主题「星野」：文字样式');
     eq(ED._draft().faceTex, 'nebula', '★ 主题「星野」：质感层（星云）');
@@ -2868,9 +2850,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!ED._draft().nameColor, '★ 选「自动」→ 回到按样式取色');
     doc.querySelector('#ed-undo').click();
     doc.querySelector('#ed-undo').click();
-    click(doc.querySelector('#ed-edge .seg-btn[data-edge="0"]'));
-    ok(!doc.querySelector('#ed-card .tcard-face').classList.contains('is-edge'), '★ 关纸边：牌面没纸边');
-    doc.querySelector('#ed-undo').click();
+    /* ★ 2026-11-29（用户）：卡级纸边开关删掉 —— 冗余，没人用过。
+       现在纸边只有一个开关：牌背设定页的「牌面纸边」（牌组级 deck.faceEdge）。 */
+    ok(!doc.querySelector('#ed-edge'), '★ 「牌面」组里不再有纸边开关（删掉卡级）');
+    ok(!('faceEdge' in D.cardStyleDefaults()),
+       '★ 卡样式默认值里没有 faceEdge 了（不会再写回卡上的死字段）');
+    const edSrcEdge = fs.readFileSync(path.join(WWW, 'js/scenes/editor.js'), 'utf8');
+    ok(!/draft\.faceEdge|faceEdge:\s*draft\.faceEdge/.test(edSrcEdge),
+       '★ editor.js 里不再读写**卡级** faceEdge（只看牌组级 deck.faceEdge）');
+    ok(!/is-edge/.test(UI.faceHTML(D.withCardStyle({}), { edge: false })),
+       '★ 牌组级 faceEdge=false → 牌面不画纸边');
+    ok(/is-edge/.test(UI.faceHTML(D.withCardStyle({}), { edge: true })),
+       '★ 牌组级 faceEdge=true → 牌面画纸边');
 
     /* —— 图片图层：渲染 <img> + 保存白名单一次写全（新字段） —— */
     const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
@@ -2926,7 +2917,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     eq(savedCard.imgX, 10, '★ 保存白名单：imgX');
     eq(savedCard.imgY, -10, '★ 保存白名单：imgY');
     eq(savedCard.imgFilter, 'dim', '★ 保存白名单：imgFilter');
-    eq(savedCard.faceEdge, true, '★ 保存白名单：faceEdge');
+    eq(savedCard.faceEdge, undefined, '★ 保存不再往卡上写 faceEdge（卡级已删）');
     eq(savedCard.faceTex, 'grain', '★ 保存白名单：faceTex');
     eq(savedCard.nameColor, '#c8a45a', '★ 保存白名单：nameColor');
     eq(savedCard.kwColor, '#c8a45a', '★ 保存白名单：kwColor');
@@ -2984,15 +2975,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     L.goCard(deckId, null);
     await wait(40);
     doc.querySelector('#ed-save').click();
-    await wait(40);
-    const emptyDlg = doc.querySelector('#overlay-root .dialog');
-    ok(!!emptyDlg && /空白/.test((emptyDlg.querySelector('.dialog-title') || {}).textContent || ''),
-       '★ 空白新卡点「完成」→ 弹「这张卡还是空白」确认');
-    const cancelEmpty = emptyDlg && emptyDlg.querySelector('.btn-cancel');
-    if (cancelEmpty) cancelEmpty.click();
-    await wait(40);
-    eq(D.findDeck(deckId).cards.length, nBeforeEmpty, '★ 取消后不入库（不会静默多一张空卡）');
-    ok(!!doc.querySelector('#lib-editor.is-active'), '★ 取消后仍留在编辑页');
+    await wait(60);
+    /* ★ 2026-11-28（方案 A）：卡名空着不再弹「这张卡还是空白」—— 直接送回文字页、
+       聚焦卡名框并标红，比多问一句快。 */
+    ok(!doc.querySelector('#overlay-root .dialog'), '★ 空白新卡点「完成」→ 不弹框（直接送回改字）');
+    ok(doc.querySelector('#lib-editor').classList.contains('is-write'), '★ 回到「文字」页');
+    ok(doc.activeElement === doc.querySelector('#ed-name'), '★ 光标落在卡名框');
+    ok(doc.querySelector('#ed-name').classList.contains('is-warn'), '★ 卡名框标红（shake）');
+    eq(D.findDeck(deckId).cards.length, nBeforeEmpty, '★ 不入库（不会静默多一张空卡）');
+    ok(!!doc.querySelector('#lib-editor.is-active'), '★ 仍留在编辑页');
     L.goDeck(deckId);
     await wait(20);
 
