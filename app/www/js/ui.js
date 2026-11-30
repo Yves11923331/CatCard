@@ -327,10 +327,12 @@
         //   现在没有身份 = 没有徽记：牌面就是名字 / 关键词 / 图片，干净。
         // ★ 2026-09-27：**有整幅牌面图就不再画徽记**（整幅图优先，比如英雄之旅那副）——
         //   徽记是"居中叠上去"的，会正好压在画的正中央（用户要的是整幅画，不是画上加符号）。
-        //   `sym` 字段仍然留着 —— 它是星语符号的身份判据，也是图挂掉时的降级方案。
-        (!c.image && symSVG(symForCard(c))
+        //   `sym` 字段仍然留着 —— 它是星语符号的数据载体，也是图挂掉时的降级方案。
+        // ★ 2026-11-30：身份判据从"卡名"改成"整副牌是不是星语那副"（见 symForCard）——
+        //   卡名是用户可编辑的显示字段，单张改名不能再凭空长出徽记。
+        (!c.image && symSVG(symForCard(c, opts.deck))
           ? '<div class="fc-emblem" style="color:' + esc(palColor(c.color, '#6f7f9c')) + '">' +
-            symSVG(symForCard(c)) + '</div>'
+            symSVG(symForCard(c, opts.deck)) + '</div>'
           : '') +
         (bandOn
           ? '<div class="fc-band" style="background:' + esc(palColor(c.color, '#6f7f9c')) + '"></div>'
@@ -667,19 +669,20 @@
   }
 
   /* ★ 这张卡到底该画哪个符号 —— 渲染层的唯一入口。
-     规则一句话：**只有"有身份的卡"才配符号** ——
-       名字是星语那 12 个（启程/灯塔/…）→ 画星语自己的符号；其余一律**不画**
-       （用户自己建的卡、导入进来的卡都属于这一类，牌面上干干净净）。
-     为什么要有这道：早期版本给每张新建卡默认塞了 symbol:'✦'、迁移又把它变成 star4 图形，
-     于是用户所有"本来没有符号"的卡正中都凭空多出一颗星（截图里那颗紫星）；更早还盖过符文。
-     这里不看牌组、不看来源、也不认"数据里写了什么"，只认**名字有没有身份**。 */
-  function symForCard(card) {
+     ★★ 2026-11-30：判据从"卡名"改成"整副牌"：
+       · 只有**星语那副**（含克隆/导入后 ≥80% 卡名命中的那副）才画徽记；
+       · 用户自建 / 导入的牌组，哪怕某张卡改名成「种子」，也不画。
+     起因：用户把自建牌组里的「种」改名「种子」，重启后 migrateSymbolImgs 按名字
+     补上 seed.svg，牌面正中长出一枚粉色徽记（截图）。卡名不该是身份主键。
+     为什么还要看 symbolImg：星语副里用户新加的卡没有图 → 没身份，不画；
+     老装机的星语副用 repairBuiltinSymbols 补图。 */
+  function symForCard(card, deck) {
+    const DD = global.MoKa && global.MoKa.data;
+    if (!DD || !DD.isStarDeck || !DD.isStarDeck(deck)) return null;   // 不是星语那副 → 不画
     const src = card && card.symbolImg;
     const id = symId(src);
-    const DD = global.MoKa && global.MoKa.data;
-    if (!id || !DD || !DD.builtinSym(id)) return null;   // 没有图 / 认不出的图 → 不画
-    if (DD.isStarName && DD.isStarName(card.name)) return src;    // 星语那 12 张
-    return null;                                                  // 其余：没有徽记
+    if (!id || !DD.builtinSym(id)) return null;   // 没有图 / 认不出的图 → 不画
+    return src;
   }
 
   /* ---------- 通用遮罩容器 ---------- */

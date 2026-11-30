@@ -852,17 +852,19 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
      '★ 这 12 个星语符号也都画得出来');
   ok(starIds.every(function (id) { return UI2.symSVG('assets/sym/' + id + '.svg').indexOf('fill="currentColor"') < 0; }),
      '★ 星语保持自己的描边风格（没被别的表的填色轮廓带跑）');
-  const starFace = UI2.faceHTML(starDeck.cards[0]);
+  const starFace = UI2.faceHTML(starDeck.cards[0], { deck: starDeck });
   ok(starFace.indexOf('fc-emblem') > -1 && starFace.indexOf('<svg ') > -1, '星语牌面上是它自己的符号');
 
-  // 迁移（星语那 12 个：认得出就不动，认不出按名字/字形兜底）
-  eq(D2._migrateSymbolImgs([{ cards: [
+  // 迁移（只对**星语副**做，按名字补那 12 张；2026-11-30 起不再全库按名字扫）
+  eq(D2._migrateSymbolImgs([{ builtinKey: 'star', cards: [
     { name: '启程', symbolImg: 'assets/sym/star4.svg' },   // 已经有了 → 不动
     { name: '灯塔', symbolImg: '' },                        // 空 → 按名字补 beacon
     { name: '财富', symbolImg: 'assets/sym/fehu.svg' }      // 用户数据里可能还留着旧符文引用：更不许动
-  ] }]), 1, '★ 迁移只补"没有符号的星语卡"，已有的 / 用户数据里别的图一律不动');
-  eq(D2._migrateSymbolImgs([{ cards: [{ name: '启程' }, { name: '自己建的卡', symbol: '✦' }] }]), 1,
-     '★ 迁移只按**名字**补星语那 12 张；自己建的卡不再被塞一颗星（字形兜底已拆）');
+  ] }]), 1, '★ 迁移只补"星语副里没有符号的星语卡"，已有的 / 用户数据里别的图一律不动');
+  eq(D2._migrateSymbolImgs([{ builtinKey: 'star', cards: [{ name: '启程' }, { name: '自己建的卡', symbol: '✦' }] }]), 1,
+     '★ 星语副里也只按名字补那 12 张；自己建的卡不再被塞一颗星');
+  eq(D2._migrateSymbolImgs([{ cards: [{ name: '启程' }, { name: '财富' }] }]), 0,
+     '★★ 没有牌组身份（2/2 也不是 builtinKey）→ 不按名字补（改名撞名的根因）');
 
 
 
@@ -925,9 +927,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 符号只剩星语那 12 个（symbols:star），直接拿符号表验，不赌 listDecks()[0] 有没有带符号的牌组
   ok(Object.keys(D2._builtinSymTable()).length >= 12, '★ 符号表有星语 12 个（builtinSym 数据化）');
   const symCard = { name: '启程', symbolImg: 'assets/sym/beacon.svg', image: null, color: '#333' };
-  ok(UI2.faceHTML(symCard).indexOf('fc-emblem') > -1,
-     '★ 有身份的卡（启程）画符号图（无整幅图时走徽记）');
-  ok(UI2.faceHTML(Object.assign({}, symCard, { image: 'data:image/png;base64,AA==' })).indexOf('fc-emblem') === -1,
+  const symDeck = { builtinKey: 'star', cards: [symCard] };
+  ok(UI2.faceHTML(symCard, { deck: symDeck }).indexOf('fc-emblem') > -1,
+     '★ 星语副里的卡（启程）画符号图（无整幅图时走徽记）');
+  ok(UI2.faceHTML(Object.assign({}, symCard, { image: 'data:image/png;base64,AA==' }), { deck: symDeck }).indexOf('fc-emblem') === -1,
      '★ 有整幅图就不画徽记（.fc-img 在、.fc-emblem 不在）');
 
   console.log('\n【12f1】场景冒烟：四个页面点开都不能是空白');

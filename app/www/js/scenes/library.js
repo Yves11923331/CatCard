@@ -253,7 +253,7 @@
     const dk = D.findDeck(currentDeckId);
     return '<div class="grid-tile deck-card dc-face-tile" data-id="' + UI.esc(card.id) + '">' +
       '<div class="dc-facebox"><div class="tcard-inner">' +
-        UI.faceHTML(card, { edge: !dk || dk.faceEdge !== false }) + '</div></div>' +
+        UI.faceHTML(card, { edge: !dk || dk.faceEdge !== false, deck: dk }) + '</div></div>' +
       '<span class="dc-no">' + (i + 1) + '</span>' +
     '</div>';
   }

@@ -312,7 +312,7 @@
     var card = (dk.cards || []).filter(function (c) { return c && c.id === ref.cardId; })[0];
     if (!card) return '';
     var st = global.MoKa.data.withCardStyle ? global.MoKa.data.withCardStyle(card) : card;
-    return '<div class="ch-card" style="--card-w:104px">' + global.MoKa.ui.faceHTML(st) + '</div>';
+    return '<div class="ch-card" style="--card-w:104px">' + global.MoKa.ui.faceHTML(st, { deck: dk }) + '</div>';
   }
   function bodyHTML(m) {
     var t = m.text, ti = m.title;

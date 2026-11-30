@@ -869,11 +869,12 @@
     const isRev = useRev && RND.float() < 0.5;
     const tcard = {
       uid: D.uid('tc'), card: card, x: 0, y: 0, w: baseCardW(), h: baseCardH(),
-      flipped: false, moved: false, rev: isRev
+      flipped: false, moved: false, rev: isRev,
+      deckId: srcId || null,        // ★ 2026-11-30：牌面徽记按"这副牌"判身份，随牌记住来源
     };
     const el = document.createElement('div');
     el.className = 'tcard is-spawn' + (isRev ? ' rev' : '');
-    const faceOpt = { edge: srcDeck ? (srcDeck.faceEdge !== false) : true };   // 牌面纸边
+    const faceOpt = { edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
     tcard.el = el;
     el.dataset.uid = tcard.uid;
@@ -1049,12 +1050,13 @@
       tc.el.classList.add('flipped');
     } else {
       _pendingBackUid = tc.uid;
-      openMeaning(tc.card, tc.rev);
+      openMeaning(tc.card, tc.rev, tc.deckId);
     }
   }
   let _meaningOpenedAt = 0;
-  function openMeaning(card, rev) {
+  function openMeaning(card, rev, deckId) {
     const layer = els.meaningLayer;
+    const dk = deckId ? D.findDeck(deckId) : null;
     _meaningOpenedAt = Date.now();
     // 注意: 牌义是用户自由输入 / 可随牌组 ZIP 从外部导入的文本,
     // 必须 esc 后再入模板 —— 否则 <b> 之类会被当 HTML 解析(导入的牌组可以借此注入标签)。
@@ -1066,7 +1068,7 @@
           // 缩略图本身就是"这里能放大"的暗示，比只放一个图标更直白。
           // 逆位时加 is-rev —— 只倒置内层 .mv-inner，不动盒子本身。
           '<div class="mh-face" id="mh-face" role="button" tabindex="0" aria-label="放大查看牌面">' +
-            '<div class="cv-card' + (rev ? ' is-rev' : '') + '"><div class="mv-inner">' + UI.faceHTML(card) + '</div></div>' +
+            '<div class="cv-card' + (rev ? ' is-rev' : '') + '"><div class="mv-inner">' + UI.faceHTML(card, { deck: dk }) + '</div></div>' +
           '</div>' +
           '<div style="flex:1;min-width:0">' +
             '<div class="mh-name">' + UI.esc(card.name || card.keyword || '猫卡') + '</div>' +
@@ -1090,7 +1092,7 @@
       '</div>';
     layer.classList.remove('is-hidden');
     layer.querySelector('.btn-close').addEventListener('click', hideMeaning);
-    const openV = function () { openViewer(card, rev); };
+    const openV = function () { openViewer(card, rev, deckId); };
     layer.querySelector('#mh-face').addEventListener('click', openV);
     layer.querySelector('#mh-lens').addEventListener('click', openV);
   }
@@ -1102,8 +1104,9 @@
    *   · 逆位：只给 .mv-inner 加 rotate(180deg)，不碰外面的 .tcard（项目硬规则）
    * ============================================================ */
   let _viewerOpenedAt = 0;
-  function openViewer(card, rev) {
+  function openViewer(card, rev, deckId) {
     const layer = els.meaningLayer;
+    const dk = deckId ? D.findDeck(deckId) : null;
     if (!layer || layer.querySelector('.mv')) return;   // 已经开着
     // ★ 放大时优先用「高清大图」——只有牌组在设定页开了「高清牌面」、
     //   并且这张卡是开了之后新选/重裁过图，才会有 imageHi。
@@ -1124,7 +1127,7 @@
       '<div class="mv-stage" id="mv-stage">' +
         '<div class="mv-zoom" id="mv-zoom">' +
           '<div class="cv-card mv-face' + (rev ? ' is-rev' : '') + '">' +
-            '<div class="mv-inner">' + UI.faceHTML(vcard) + '</div>' +
+            '<div class="mv-inner">' + UI.faceHTML(vcard, { deck: dk }) + '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +

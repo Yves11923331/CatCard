@@ -916,7 +916,7 @@
     /* 纸边只有牌组级一个开关（牌背设定页）→ 画布必须跟着它画，不然编辑时看到的
        和台面 / 导出对不上。 */
     const dk0 = D.findDeck(deckId);
-    const edgeOpt = { edge: !dk0 || dk0.faceEdge !== false };
+    const edgeOpt = { edge: !dk0 || dk0.faceEdge !== false, deck: dk0 };   // ★ 徽记身份按这副牌判
     const p = Object.assign({}, D.withCardStyle(draft));
     if (!p.name) p.name = '卡名';
     if (!p.keyword) p.keyword = '关键词';
@@ -2410,7 +2410,7 @@
     const saved = cardEl ? cardEl.innerHTML : '';
     if (cardEl) {
       const dkE = D.findDeck(deckId);
-      cardEl.innerHTML = UI.faceHTML(D.withCardStyle(draft), { edge: !dkE || dkE.faceEdge !== false });
+      cardEl.innerHTML = UI.faceHTML(D.withCardStyle(draft), { edge: !dkE || dkE.faceEdge !== false, deck: dkE });
     }
     let res = '导出失败';
     try {

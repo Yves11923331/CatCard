@@ -380,26 +380,36 @@
      **带符号的**内置卡的名字（星语那 12 个）。其余的卡：`symbolImg` 与 `symbol`
      都清掉 → 牌面上不画任何徽记（干干净净，只有名字/关键词/图）。
      ★ 判据用 BUILTIN_BY_NAME（只收带 sym 的卡）：不带符号的内置牌组不参与"认身份"。 */
+  /* ★★ 2026-11-30：**符号的身份判据从"单张卡名"升级为"整副牌"**。
+     起因（用户截图）：在一副自建牌组里把「种」改名成「种子」，重启后那张卡被
+     migrateSymbolImgs 按名字补上 seed.svg，牌面正中长出一枚粉色徽记。
+     根因不是"重名冲突"，而是**用名字当身份**：卡名是用户随时可改的显示字段，
+     却同时被当成"这是星语那张卡"的主键。项目记录 §2 第 1 条早写过这条教训
+     （别拿数据长什么样当身份判据），只是这次发生在卡级，一直没修。
+     新判据 isStarDeck()：
+       · 有 builtinKey → 只认 'star'（我们发的/认领过的那副，最硬）；
+       · 没有 → 星语卡名（DEFAULT_SYM）覆盖 ≥ 80% 的卡才算 —— 克隆/导入的星语副会命中；
+         用户那副 18 张里只有 1 张叫「种子」→ 1/18 < 80% → 不是星语副。
+     这样"整副牌的身份"说了算，单张卡改什么名字都不再影响符号。 */
+  function isStarDeck(deck) {
+    if (!deck || !Array.isArray(deck.cards) || !deck.cards.length) return false;
+    if (deck.builtinKey) return deck.builtinKey === 'star';
+    var hit = 0;
+    deck.cards.forEach(function (c) { if (c && c.name && DEFAULT_SYM[c.name]) hit++; });
+    return hit >= Math.ceil(deck.cards.length * 0.8);
+  }
+
   /* ⚠ 2026-10-01 用户：「每个都有符号，是过时的规则」—— 内置牌组现在允许有"还没配符号的卡"（新加的卡）。
-     那种卡不在 BUILTIN_BY_NAME 里，cleanFakeSymbols 会把用户给它配的符号当"假符号"清掉。
-     ⚠ 但保护必须**只对本副内置牌组自己的卡**生效：用户克隆/导出的牌组里，就算卡名撞上内置卡，
-     那些"脏符号"**仍然要按老规矩清掉**（走查里有两条守卫正是盯这个 —— 放宽到"名字是内置卡就留"
-     会把它们弄红，实测就是这么翻车的）。 */
+     ⚠ 保护只对**星语那副**生效：用户自建 / 导入 / 克隆（非星语）的牌组里，任何符号都按"脏数据"清掉。
+     ★ 以前这里按卡名豁免（BUILTIN_BY_NAME），于是"改名撞上星语 12 个名字"的卡会被当成有身份 ——
+       那正是 2026-11-30 这个 bug 的另一半；名字已不再参与判定。 */
   function cleanFakeSymbols(decks) {
     var n = 0;
     (decks || []).forEach(function (dk) {
       if (!dk || !Array.isArray(dk.cards)) return;
-      /* 这副牌是不是"我们发的内置牌"？是的话，它自己的卡名（含还没配符号的新卡）都不清符号 */
-      var entry = null, ownNames = null;
-      (BUILTIN || []).forEach(function (e) { if (!entry && isSameBuiltin(dk, e)) entry = e; });
-      if (entry) {
-        ownNames = {};
-        (entry.cards || []).forEach(function (c) { if (c && c.name) ownNames[c.name] = 1; });
-      }
+      if (isStarDeck(dk)) return;          // 星语副：符号是身份，全部保留
       dk.cards.forEach(function (c) {
         if (!c) return;
-        if (c.name && BUILTIN_BY_NAME[c.name]) return;      // 有身份的卡（星语）：保留
-        if (ownNames && c.name && ownNames[c.name]) return; // 本副内置牌自己的卡：保留
         if (!c.symbolImg && !c.symbol) return;           // 本来就干净的：不动
         c.symbolImg = null;
         c.symbol = '';
@@ -421,7 +431,10 @@
     });
     var n = 0;
     (decks || []).forEach(function (dk) {
-      if (!dk || dk.name !== entry.name || !Array.isArray(dk.cards)) return;
+      if (!dk || !Array.isArray(dk.cards)) return;
+      // ★ 2026-11-30：判"是不是这一副"改用 isSameBuiltin（builtinKey / 名字+卡名 80%），
+      //   与 cleanFakeSymbols 的新判据一致；不再只看牌组名（用户改了名就补不上）。
+      if (!isSameBuiltin(dk, entry)) return;
       dk.cards.forEach(function (c) {
         if (!c) return;
         var r = byName[c.name];
@@ -1155,6 +1168,10 @@
     var n = 0;
     (decks || []).forEach(function (dk) {
       if (!dk || !Array.isArray(dk.cards)) return;
+      /* ★ 2026-11-30：只给**星语那副**补图。原来遍历所有牌组、按单张卡名补 ——
+         用户在自建牌组里把「种」改名「种子」就被补上 seed.svg（截图那个 bug）。
+         名字现在只在"整副牌 ≥80% 是星语卡名"时参与判身份，单张改名不会再触发。 */
+      if (!isStarDeck(dk)) return;
       dk.cards.forEach(function (c) {
         if (!c || c.symbolImg) return;
         // ★ 只按**名字**补（星语那 12 张）。这里原来还有一条 `|| SYM_BY_GLYPH[c.symbol]`，
@@ -1905,7 +1922,7 @@
     // ★ 走查用：直接调 hydrateImages（不经过 initImages 的 ensure 竞态 —— 那条 promise 在
     //   IDB 打开超时前不会 settled，走查 await 它会挂到进程退出，async 断言被整段丢掉）
     _hydrateImages: hydrateImages,
-    isStarName, builtinBackSvg, builtinSym,
+    isStarName, isStarDeck, builtinBackSvg, builtinSym,
     _builtinSymTable: function () { return BUILTIN_SYMS; },
     _cleanFakeSymbols: cleanFakeSymbols, _syncBuiltinCards: syncBuiltinCards,
     _syncBuiltinContent: syncBuiltinContent, _cardContentHash: cardContentHash,

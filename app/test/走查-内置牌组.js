@@ -337,12 +337,14 @@ function project(d) {
     const symNames = {};
     w4.MoKaBuiltinDecks.forEach(e => e.cards.forEach(c => { if (c.sym) symNames[c.name] = 1; }));
     ok(identity.every(n => symNames[n]), '表里每个名字都对应一张带符号的内置卡');
-    // 行为面：用户一张叫「焦虑」的卡（被早期版本盖了 sowilo）必须被清掉
+    // 行为面：用户自己牌组里的符号**一律清** —— 包括卡名撞上星语「启程」的那张。
+    // ★ 2026-11-30：以前这里按卡名豁免（启程会被留下），那正是「改名撞名 → 凭空长徽记」
+    //   的另一半；身份判据已改成"整副牌"，用户牌组里单张撞名不再算身份。
     const cleaned = D4._cleanFakeSymbols([{ id: 'd1', name: '用户自己的牌组', cards: [
       { id: 'c1', name: '焦虑', symbol: '✦', symbolImg: 'assets/sym/sowilo.png' },
       { id: 'c2', name: '启程', symbol: '✦', symbolImg: 'assets/sym/star4.svg' }
     ] }]);
-    ok(cleaned === 1, '同名但内置那副不带符号 → 照样清掉（清了 ' + cleaned + ' 张）');
+    ok(cleaned === 2, '用户牌组里的符号全清 —— 卡名撞星语也不再豁免（清了 ' + cleaned + ' 张）');
   }
 
   /* ============================================================
@@ -927,6 +929,57 @@ function project(d) {
     const hit = udk.cards.filter(c => B.some(e => e.cards.some(x => x.name === c.name))).length;
     ok(hit / udk.cards.length < 0.8,
       '命中率 ' + hit + '/' + udk.cards.length + '（= ' + Math.round(100 * hit / udk.cards.length) + '%）离 80% 的误判线还有余量');
+  }
+
+  /* ============================================================
+     3e. ★ 符号身份跟牌组（2026-11-30）：单张卡改名不再长出徽记
+     ------------------------------------------------------------
+     用户原话：把自建牌组里的「种」改名成「种子」，重启后牌面正中长出一枚
+     粉色 seed 徽记 —— 因为迁移只按卡名补图、渲染也只认卡名。
+     这一组把三条路全钉住：判据是"整副牌"、迁移只补星语副、渲染只画星语副。
+     ============================================================ */
+  group('3e. ★ 符号身份跟牌组：改名不再凭空长出徽记');
+  {
+    const w = boot();
+    const D = w.MoKa.data, UI = w.MoKa.ui;
+
+    const starDeck = D._defaultDeck();                       // 星语那副（带 builtinKey='star'）
+    ok(D.isStarDeck(starDeck) === true, '★ 星语副 isStarDeck = true');
+    ok(starDeck.cards.length === 12, '星语副仍是 12 张（实为 ' + starDeck.cards.length + '）');
+
+    // 用户那副：18 张里只有 1 张叫「种子」—— 1/18 远低于 80%，不是星语副
+    const mine = { id: 'deck-mine', name: '我的牌组', cards: [] };
+    for (let i = 0; i < 18; i++) {
+      mine.cards.push({ id: 'c' + i, name: i === 11 ? '种子' : '卡' + i,
+        symbol: '', symbolImg: null, color: i % 6 });
+    }
+    ok(D.isStarDeck(mine) === false, '★ 自建副里 1 张叫「种子」→ 不是星语副');
+
+    // 迁移：自建副不补图；星语副缺图才补
+    const before = D._migrateSymbolImgs([mine]);
+    ok(before === 0, '★ _migrateSymbolImgs 不再给自建副按卡名补图（补了 ' + before + ' 张）');
+    const stripped = JSON.parse(JSON.stringify(starDeck));
+    stripped.cards.forEach(c => { c.symbolImg = null; });
+    const filled = D._migrateSymbolImgs([stripped]);
+    ok(filled === 12, '星语副缺图的 12 张照旧补回来（补了 ' + filled + ' 张）');
+    ok(stripped.cards.every(c => /^assets\/sym\/[a-z0-9_-]+\.svg$/.test(c.symbolImg || '')),
+      '补回来的都是 assets/sym/<id>.svg');
+
+    // 清理：自建副里那张「种子」（带着脏 symbolImg）必须被清
+    mine.cards[11].symbol = '✳';
+    mine.cards[11].symbolImg = 'assets/sym/seed.svg';
+    const n = D._cleanFakeSymbols([mine]);
+    ok(n === 1 && !mine.cards[11].symbolImg && !mine.cards[11].symbol,
+      '★ 自建副里叫「种子」的脏符号被清掉（清了 ' + n + ' 张）');
+
+    // 渲染：同一张"种子"卡 —— 挂在星语副上画徽记，挂自建副上不画
+    const seedCard = (starDeck.cards.filter(c => c.name === '种子')[0]) || { name: '种子', symbol: '✳', symbolImg: 'assets/sym/seed.svg', color: 3 };
+    const inStar = UI.faceHTML(seedCard, { deck: starDeck });
+    const inMine = UI.faceHTML(seedCard, { deck: mine });
+    ok(inStar.indexOf('fc-emblem') >= 0, '★ 星语副里的「种子」照旧画徽记');
+    ok(inMine.indexOf('fc-emblem') < 0, '★ 同一张卡放进自建副 → 不画徽记（身份跟牌组，不跟卡名）');
+    const noDeck = UI.faceHTML(seedCard, {});
+    ok(noDeck.indexOf('fc-emblem') < 0, '没有牌组上下文 → 不画（聊天等兜底）');
   }
 
   /* ============================================================

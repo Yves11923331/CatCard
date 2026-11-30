@@ -112,17 +112,21 @@ function group(name) { console.log('\n== ' + name); }
       ok(afterSnap === beforeSnap, '★★ B 目标牌组原有的卡逐张原样（名字/符号/图形一个字都没动）');
 
       // ★★ 渲染层的最后一道兜底：**没有身份的卡永远不会画出一个符号**
+      // ★ 2026-11-30：身份判据改成"整副牌"，所以这里必须把 deck 传进去 ——
+      //   不传 deck 一律不画（聊天等兜底），正好也证明"卡名本身不再给身份"。
       const dirty = Dx.withCardStyle({ id: 'x1', name: '开拓', symbol: '✦',
         symbolImg: 'assets/sym/sowilo.png', color: '#5b7cfa' });
-      const fDirty = Ux.faceHTML(dirty);
+      const mineDeck = { id: 'd-x', name: '用户牌组', cards: [dirty] };
+      const fDirty = Ux.faceHTML(dirty, { deck: mineDeck });
       ok(fDirty.indexOf('8.2 16.5') < 0, '★★ 脏数据：非身份卡的牌面上不画那个符文（渲染层兜底）');
       ok(fDirty.indexOf('fc-emblem') < 0 && fDirty.indexOf('fc-symbol') < 0,
         '★★ 牌面上**什么都不画**（既没有符文，也没有那颗凭空来的星）');
       // 星语那 12 张是真身份，照旧画
+      const starDeck = Dx._defaultDeck();
       const starCard = Dx.withCardStyle({ id: 'x2', name: '启程', symbol: '✦', symbolImg: 'assets/sym/star4.svg' });
-      ok(Ux.faceHTML(starCard).indexOf('fc-emblem') > 0, '有身份的内置卡（星语）照常画它的符号（没被这道兜底误伤）');
-      ok(Ux.symSVG(Ux.symForCard(dirty)) === '' && Ux.symSVG(Ux.symForCard(starCard)) !== '',
-        'symForCard：非身份卡不给图形、身份卡给图形');
+      ok(Ux.faceHTML(starCard, { deck: starDeck }).indexOf('fc-emblem') > 0, '有身份的内置卡（星语）照常画它的符号（没被这道兜底误伤）');
+      ok(Ux.symSVG(Ux.symForCard(dirty, mineDeck)) === '' && Ux.symSVG(Ux.symForCard(starCard, starDeck)) !== '',
+        'symForCard：非星语副不给图形、星语副给图形');
     })();
   })();
 
@@ -138,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '346'/.test(setjs), '设置页显示构建号 BUILD = 346');
+    ok(/const BUILD = '347'/.test(setjs), '设置页显示构建号 BUILD = 347');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -152,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '2\.8\.2'/.test(setjs), '版本名 2.8.2（构建号只增不减）');
+    ok(/const VERSION = '2\.8\.3'/.test(setjs), '版本名 2.8.3（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
