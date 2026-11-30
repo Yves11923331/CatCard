@@ -1246,8 +1246,8 @@ function project(d) {
       ok(Z.hidden === true, '★ 仍是 hidden（不进牌库列表，只给周易功能用）');
       ok(Z.backEdge === false && Z.faceEdge === false,
         '★ 牌组级纸边：backEdge=false / faceEdge=false（用户导出包口径）');
-      ok(!!Z.cardStyle && Z.cardStyle.kwBgStyle === 'plain' && Z.cardStyle.nameBgStyle === 'plate',
-        '★ 出厂样式：关键词素字（kwBgStyle=plain）＋ 牌名胶囊（nameBgStyle=plate）');
+      ok(!!Z.cardStyle && Z.cardStyle.kwBgStyle === 'plain' && Z.cardStyle.nameBgStyle === 'plain',
+        '★ 出厂样式：卡名/关键词都是素字（2026-11-30 用户定；原来卡名是 plate 胶囊）');
       /* ② 64 张、与易经牌组同名同序 */
       ok(Z.cards.length === 64, '64 张（现在 ' + Z.cards.length + '）');
       ok(Z.cards.map(c => c.name).join('|') === G5.cards.map(c => c.name).join('|'),

@@ -665,7 +665,7 @@
   "nameBg": "#ffffff",
   "nameBgA": 62,
   "nameFont": "sys",
-  "nameBgStyle": "plate",
+  "nameBgStyle": "plain",
   "kwVy": 84,
   "kwH": "c",
   "kwFs": 76,

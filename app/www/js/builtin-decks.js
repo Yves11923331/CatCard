@@ -210,7 +210,7 @@
       faceEdge: false,
       symbols: "none",
       retiredNames: [],
-      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plate", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "kwOn": true, "faceEdge": true, "faceTexA": 45, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
+      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plain", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "kwOn": true, "faceEdge": true, "faceTexA": 45, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
       back: { template: "guax", color: "#46543f" },
       backSvg: "<svg viewBox=\"0 0 100 150\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">\n<path d=\"M26 47 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.42)\" stroke-width=\".8\" stroke-linecap=\"round\"/>\n<path d=\"M26 66 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 75 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 84 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 103 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.42)\" stroke-width=\".8\" stroke-linecap=\"round\"/>\n</svg>\n",
       cards: [
@@ -293,7 +293,7 @@
       faceEdge: false,
       symbols: "none",
       retiredNames: [],
-      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plate", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "kwOn": true, "faceEdge": true, "faceTexA": 45, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
+      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plain", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "kwOn": true, "faceEdge": true, "faceTexA": 45, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
       back: { template: "guax", color: "#46543f" },
       backSvg: "<svg viewBox=\"0 0 100 150\" preserveAspectRatio=\"xMidYMid meet\" aria-hidden=\"true\">\n<path d=\"M26 47 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.42)\" stroke-width=\".8\" stroke-linecap=\"round\"/>\n<path d=\"M26 66 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 75 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 84 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.95)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n<path d=\"M26 103 h48\" fill=\"none\" stroke=\"rgba(255,255,255,.42)\" stroke-width=\".8\" stroke-linecap=\"round\"/>\n</svg>\n",
       cards: [
