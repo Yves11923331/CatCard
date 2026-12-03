@@ -147,7 +147,7 @@
       faceEdge: false,
       symbols: "none",
       retiredNames: [],
-      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plain", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "nameOn": true, "kwOn": true, "faceBg": null, "faceTex": null, "faceTexA": 45, "nameColor": null, "kwColor": null, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
+      cardStyle: { "nameVy": 14, "nameH": "c", "nameFs": 100, "nameBg": "#ffffff", "nameBgA": 62, "nameFont": "sys", "nameBgStyle": "plain", "kwVy": 84, "kwH": "c", "kwFs": 76, "kwBg": "#ffffff", "kwBgA": 62, "kwFont": "sys", "kwBgStyle": "plain", "autoFit": true, "nameWeight": 700, "kwWeight": 700, "nameOn": true, "kwOn": true, "faceBg": "#ffffff", "faceTex": null, "faceTexA": 45, "nameColor": null, "kwColor": null, "imgScale": 100, "imgX": 0, "imgY": 0, "imgFilter": "none" },
       back: { template: "mingtu", color: "#e3d2d3" },
       backSvg: "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 100 150\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\">\n<rect x=\"0\" y=\"0\" width=\"100\" height=\"150\" fill=\"#e3d2d3\"/>\n<image xlink:href=\"assets/deckimg/mingtu/_back.jpg\" href=\"assets/deckimg/mingtu/_back.jpg\" x=\"0\" y=\"0\" width=\"100\" height=\"150\" preserveAspectRatio=\"xMidYMid slice\"/>\n</svg>\n",
       cards: [

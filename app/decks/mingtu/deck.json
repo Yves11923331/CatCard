@@ -35,7 +35,7 @@
     "kwWeight": 700,
     "nameOn": true,
     "kwOn": true,
-    "faceBg": null,
+    "faceBg": "#ffffff",
     "faceTex": null,
     "faceTexA": 45,
     "nameColor": null,
