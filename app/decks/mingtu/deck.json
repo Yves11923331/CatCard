@@ -1,0 +1,781 @@
+{
+  "format": 1,
+  "key": "mingtu",
+  "name": "命途牌组",
+  "oldNames": [],
+  "order": 3,
+  "onTable": true,
+  "addIfMissing": true,
+  "seed": true,
+  "symbols": "none",
+  "back": {
+    "template": "mingtu",
+    "color": "#e3d2d3"
+  },
+  "backEdge": false,
+  "faceEdge": false,
+  "note": "《崩坏：星穹铁道》十八条命途。卷首一张空白说明牌，随后每条命途 Ⅰ–Ⅳ 四张，共 73 张。牌面图为黑白命途符号，纯美为手绘镜子徽记。",
+  "cardStyle": {
+    "nameVy": 14,
+    "nameH": "c",
+    "nameFs": 100,
+    "nameBg": "#ffffff",
+    "nameBgA": 62,
+    "nameFont": "sys",
+    "nameBgStyle": "plain",
+    "kwVy": 84,
+    "kwH": "c",
+    "kwFs": 76,
+    "kwBg": "#ffffff",
+    "kwBgA": 62,
+    "kwFont": "sys",
+    "kwBgStyle": "plain",
+    "autoFit": true,
+    "nameWeight": 700,
+    "kwWeight": 700,
+    "nameOn": true,
+    "kwOn": true,
+    "faceBg": null,
+    "faceTex": null,
+    "faceTexA": 45,
+    "nameColor": null,
+    "kwColor": null,
+    "imgScale": 100,
+    "imgX": 0,
+    "imgY": 0,
+    "imgFilter": "none"
+  },
+  "cards": [
+    {
+      "name": "空白",
+      "keyword": "",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "《崩坏：星穹铁道》· 命途牌组\n\n十八条命途，每条四张，以罗马数字 Ⅰ—Ⅳ 标级。数字越大，践行越深。",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/00-blank.jpg",
+      "nameOn": false
+    },
+    {
+      "name": "开拓",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/01.jpg"
+    },
+    {
+      "name": "开拓",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/01.jpg"
+    },
+    {
+      "name": "开拓",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/01.jpg"
+    },
+    {
+      "name": "开拓",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/01.jpg"
+    },
+    {
+      "name": "存护",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/02.jpg"
+    },
+    {
+      "name": "存护",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/02.jpg"
+    },
+    {
+      "name": "存护",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/02.jpg"
+    },
+    {
+      "name": "存护",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/02.jpg"
+    },
+    {
+      "name": "巡猎",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/03.jpg"
+    },
+    {
+      "name": "巡猎",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/03.jpg"
+    },
+    {
+      "name": "巡猎",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/03.jpg"
+    },
+    {
+      "name": "巡猎",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/03.jpg"
+    },
+    {
+      "name": "毁灭",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/04.jpg"
+    },
+    {
+      "name": "毁灭",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/04.jpg"
+    },
+    {
+      "name": "毁灭",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/04.jpg"
+    },
+    {
+      "name": "毁灭",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/04.jpg"
+    },
+    {
+      "name": "丰饶",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/05.jpg"
+    },
+    {
+      "name": "丰饶",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/05.jpg"
+    },
+    {
+      "name": "丰饶",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/05.jpg"
+    },
+    {
+      "name": "丰饶",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/05.jpg"
+    },
+    {
+      "name": "智识",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/06.jpg"
+    },
+    {
+      "name": "智识",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/06.jpg"
+    },
+    {
+      "name": "智识",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/06.jpg"
+    },
+    {
+      "name": "智识",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/06.jpg"
+    },
+    {
+      "name": "虚无",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/07.jpg"
+    },
+    {
+      "name": "虚无",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/07.jpg"
+    },
+    {
+      "name": "虚无",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/07.jpg"
+    },
+    {
+      "name": "虚无",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/07.jpg"
+    },
+    {
+      "name": "同谐",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/08.jpg"
+    },
+    {
+      "name": "同谐",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/08.jpg"
+    },
+    {
+      "name": "同谐",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/08.jpg"
+    },
+    {
+      "name": "同谐",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/08.jpg"
+    },
+    {
+      "name": "记忆",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/09.jpg"
+    },
+    {
+      "name": "记忆",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/09.jpg"
+    },
+    {
+      "name": "记忆",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/09.jpg"
+    },
+    {
+      "name": "记忆",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/09.jpg"
+    },
+    {
+      "name": "欢愉",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/10.jpg"
+    },
+    {
+      "name": "欢愉",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/10.jpg"
+    },
+    {
+      "name": "欢愉",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/10.jpg"
+    },
+    {
+      "name": "欢愉",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/10.jpg"
+    },
+    {
+      "name": "繁育",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/11.jpg"
+    },
+    {
+      "name": "繁育",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/11.jpg"
+    },
+    {
+      "name": "繁育",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/11.jpg"
+    },
+    {
+      "name": "繁育",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 2,
+      "image": "assets/deckimg/mingtu/11.jpg"
+    },
+    {
+      "name": "秩序",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/12.jpg"
+    },
+    {
+      "name": "秩序",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/12.jpg"
+    },
+    {
+      "name": "秩序",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/12.jpg"
+    },
+    {
+      "name": "秩序",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 3,
+      "image": "assets/deckimg/mingtu/12.jpg"
+    },
+    {
+      "name": "神秘",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/13.jpg"
+    },
+    {
+      "name": "神秘",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/13.jpg"
+    },
+    {
+      "name": "神秘",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/13.jpg"
+    },
+    {
+      "name": "神秘",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 4,
+      "image": "assets/deckimg/mingtu/13.jpg"
+    },
+    {
+      "name": "贪饕",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/14.jpg"
+    },
+    {
+      "name": "贪饕",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/14.jpg"
+    },
+    {
+      "name": "贪饕",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/14.jpg"
+    },
+    {
+      "name": "贪饕",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 5,
+      "image": "assets/deckimg/mingtu/14.jpg"
+    },
+    {
+      "name": "均衡",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/15.jpg"
+    },
+    {
+      "name": "均衡",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/15.jpg"
+    },
+    {
+      "name": "均衡",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/15.jpg"
+    },
+    {
+      "name": "均衡",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 6,
+      "image": "assets/deckimg/mingtu/15.jpg"
+    },
+    {
+      "name": "不朽",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/16.jpg"
+    },
+    {
+      "name": "不朽",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/16.jpg"
+    },
+    {
+      "name": "不朽",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/16.jpg"
+    },
+    {
+      "name": "不朽",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 7,
+      "image": "assets/deckimg/mingtu/16.jpg"
+    },
+    {
+      "name": "纯美",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/17.jpg"
+    },
+    {
+      "name": "纯美",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/17.jpg"
+    },
+    {
+      "name": "纯美",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/17.jpg"
+    },
+    {
+      "name": "纯美",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 0,
+      "image": "assets/deckimg/mingtu/17.jpg"
+    },
+    {
+      "name": "终末",
+      "keyword": "-Ⅰ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/18.jpg"
+    },
+    {
+      "name": "终末",
+      "keyword": "-Ⅱ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/18.jpg"
+    },
+    {
+      "name": "终末",
+      "keyword": "-Ⅲ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/18.jpg"
+    },
+    {
+      "name": "终末",
+      "keyword": "-Ⅳ-",
+      "symbol": null,
+      "sym": null,
+      "faceText": "",
+      "meaning": "",
+      "color": 1,
+      "image": "assets/deckimg/mingtu/18.jpg"
+    }
+  ]
+}

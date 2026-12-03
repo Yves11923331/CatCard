@@ -101,7 +101,10 @@ function project(d) {
     // faceText 允许为空（牌面句跟正文重复 = 阻碍认知 → 删掉，见 3c3 组）
     /* ★ 2026-09-28：keyword 允许**整副为空**（用户："我没有加关键词，就是我觉得不要了"）——
        但"一半有一半没有"仍然算漏填（生成器那边也是同一条规矩，两边要对齐）。 */
-    ['name', 'meaning'].forEach(f => { if (!c[f]) badField.push(e.key + '/' + (c.name || '?') + '.' + f); });
+    /* ★ 2026-12-03：meaning 允许为空（命途牌组只留层级，牌义自己写）；
+       但不许「牌义和关键词都没有」的真·空卡。 */
+    if (!c.name) badField.push(e.key + '/?.name');
+    if (!c.meaning && !c.keyword) badField.push(e.key + '/' + (c.name || '?') + '.empty');
     if (typeof c.keyword !== 'string') badField.push(e.key + '/' + (c.name || '?') + '.keyword');
     if (!Number.isInteger(c.color) || c.color < 0 || c.color >= palette.length) badColor.push(e.name + '/' + c.name);
     if (c.sym) {
@@ -115,8 +118,11 @@ function project(d) {
        symbols:'none' 的牌组（现在只剩 Aegis）根本不进那两张表 → 它们的卡名可以随便撞。
        所以这里只管两件事：① 同一副牌内不许重名（任何牌组都要）；② 进符号表的卡跨牌组不许撞。 */
     const inSymTable = e.symbols === 'star' && !!c.sym;
-    if (sameDeck[c.name]) badDup.push(e.name + '/' + c.name);
-    sameDeck[c.name] = 1;
+    /* ★ 2026-12-03：同副牌内**允许重名**（命途牌组一条命途四张，只差关键词位的 Ⅰ—Ⅳ）。
+       老口径是"见重名就红"，会把这种设计判成错；现在只钉"重名卡的关键词必须各不相同"，
+       否则真出了"两张一模一样的卡"还是会被抓住。 */
+    if (sameDeck[c.name]) { if (sameDeck[c.name].indexOf(c.keyword) >= 0) badDup.push(e.name + '/' + c.name); else sameDeck[c.name] += '|' + c.keyword; }
+    else sameDeck[c.name] = c.keyword;
     if (inSymTable) {
       if (allNames[c.name]) badSym.push('卡名「' + c.name + '」在 ' + allNames[c.name] + ' 与 ' + e.name + ' 都出现');
       allNames[c.name] = e.name;
@@ -127,7 +133,7 @@ function project(d) {
   ok(badColor.length === 0, '每张卡的 color 都落在调色板里' + (badColor.length ? '：' + badColor.slice(0, 3) : ''));
   ok(badPath.length === 0, 'symbolImg 路径一律是 assets/sym/<id>.svg（不带图、不落文件）');
   ok(badSvg.length === 0, '每个符号 UI.symSVG 都画得出来（' + (badSvg[0] || '全过') + '）');
-  ok(badDup.length === 0, '同一副牌里没有重名' + (badDup.length ? '：' + badDup.slice(0, 3) : ''));
+  ok(badDup.length === 0, '同一副牌里重名卡的关键词互不相同（没有两张一模一样的卡）' + (badDup.length ? '：' + badDup.slice(0, 3) : ''));
   ok(badSym.length === 0, '★ 进"符号表"的卡跨牌组不重名（其余牌组的卡名可以重复 —— 2026-10-05 放宽）' + (badSym.length ? '：' + badSym.slice(0, 2) : ''));
   ok(!fs.existsSync(path.join(ROOT, 'assets', 'sym')), '包里没有 assets/sym 目录（符号是代码里的矢量，不是文件）');
 
@@ -1295,18 +1301,25 @@ function project(d) {
        但 decks/hero 的源文件与 19 张图必须原地留着，随时能「上架」搬回来。
        原来这 4 条钉的是"两副都在"，现在改成钉"下架后该在的还在、该不在的不在"。 */
     ok(!hero, '★ 英雄之旅 已下架（2026-11-19）：新装机不建、不进包');
-    ok(fs.existsSync(path.join(__dirname, '..', 'decks', 'hero', 'deck.json')) &&
-       fs.readdirSync(path.join(__dirname, '..', 'decks', 'hero', 'faces')).length === 19,
-      '★ 下架只是不进包：decks/hero 的 deck.json 与 19 张图都还在（能上架搬回来）');
-    ok(!!ov, '★ 新装机有「Overflow牌组」');
-    ok(!!ov && ov.cards.length === 16, '★ Overflow 16 张（' + (ov && ov.cards.length) + '）');
-    ok(!!ov && new Set(ov.cards.map(c => c.image)).size === 4 &&
-      ov.cards.every(c => fs.existsSync(path.join(ROOT, c.image))), '★★ 16 张共用 4 张图、文件都在');
-    ok(!!D.builtinBackSvg('overflow2') && !D.builtinBackSvg('hero'),
-      '★ 只有进包的 overflow2 注册了牌背模板（英雄之旅下架后不再注册，不是 ✦ 兜底）');
-    ok(fs.existsSync(path.join(ROOT, 'assets/deckimg/hero/_back-import.svg')) &&
-       fs.existsSync(path.join(ROOT, 'assets/deckimg/overflow2/_back-import.svg')),
-      '★ 下架那版留下的 _back-import.svg 还随包 —— 装过 2.4.2/2.4.3 的机器牌背不至于断');
+    /* ★ 2026-12-03（开源整理版）：本版仓库不收录未进包的牌组目录，
+       decks/hero 可能整个不存在 —— 那就没什么可"下架保留"的，判为通过。 */
+    const heroDir = path.join(__dirname, '..', 'decks', 'hero');
+    ok(!fs.existsSync(heroDir) ||
+       (fs.existsSync(path.join(heroDir, 'deck.json')) &&
+        fs.existsSync(path.join(heroDir, 'faces')) &&
+        fs.readdirSync(path.join(heroDir, 'faces')).length === 19),
+      '★ 下架只是不进包：若这一版收录了 decks/hero，它的 deck.json 与 19 张图都还在（能上架搬回来）');
+    /* ★ 2026-12-03：用户要求「下架 O 字头」，命途牌组顶它的位置（order 3）。
+       和英雄之旅同一套口径：下架≠删除 —— 注册表不带它，源文件与资源图原地留着。 */
+    ok(!ov, '★ Overflow牌组 已下架（2026-12-03）：新装机不建、不进包');
+    ok(fs.existsSync(path.join(__dirname, '..', 'decks', 'overflow2', 'deck.json')) &&
+       fs.existsSync(path.join(ROOT, 'assets/deckimg/overflow2')),
+      '★ 下架只是不进包：decks/overflow2 的 deck.json 与资源图都还在（能上架搬回来）');
+    ok(!D.builtinBackSvg('overflow2') && !D.builtinBackSvg('hero'),
+      '★ 下架的两副都不再注册牌背模板（不是 ✦ 兜底）；进包的命途牌组另有专属牌背');
+    ok(!fs.existsSync(path.join(ROOT, 'assets/deckimg/hero')) ||
+       fs.existsSync(path.join(ROOT, 'assets/deckimg/hero/_back-import.svg')),
+      '★ 下架那版若留下了 assets/deckimg/hero，_back-import.svg 必须还在 —— 装过 2.4.2/2.4.3 的机器牌背不至于断');
   }
 
 

@@ -723,12 +723,24 @@
           '<div class="field" style="margin:14px 0 16px">' +
             '<input class="input" type="text" maxlength="' + (opts.maxlength || 30) + '" value="' + esc(opts.value || '') + '" placeholder="' + esc(opts.placeholder || '') + '">' +
           '</div>' +
-          '<button type="button" class="btn btn-primary btn-ok">' + esc(opts.okText || '确定') + '</button>' +
+          (opts.extraText
+            /* ★ 2026-12-03：可选的并列动作（如「新建牌组」旁边放「导入」）。
+               两者同一行等宽，取消仍是下面一行纯文字 —— 不给三个实心块互相打架。 */
+            ? '<div class="dialog-row">' +
+                '<button type="button" class="btn btn-primary btn-ok">' + esc(opts.okText || '确定') + '</button>' +
+                '<button type="button" class="btn btn-extra">' + esc(opts.extraText) + '</button>' +
+              '</div>'
+            : '<button type="button" class="btn btn-primary btn-ok">' + esc(opts.okText || '确定') + '</button>') +
           '<button type="button" class="btn btn-ghost btn-cancel">取消</button>' +
         '</div>';
       const input = mask.querySelector('.input');
       function submit() { mask.remove(); resolve(input.value.trim()); }
       mask.querySelector('.btn-ok').addEventListener('click', submit);
+      const extraBtn = mask.querySelector('.btn-extra');
+      if (extraBtn) extraBtn.addEventListener('click', function () {
+        mask.remove();
+        resolve(opts.extraValue != null ? opts.extraValue : '\u0000extra');
+      });
       mask.querySelector('.btn-cancel').addEventListener('click', function () { mask.remove(); resolve(null); });
       mask.addEventListener('click', function (e) { if (e.target === mask) { mask.remove(); resolve(null); } });
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });

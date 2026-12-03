@@ -47,6 +47,7 @@ TEST_FILES = [
 ]
 FORMAT = 1
 FIELDS = ['name', 'keyword', 'symbol', 'sym', 'faceText', 'meaning', 'color', 'art', 'band', 'face',
+          'nameOn', 'kwOn',
           'kwWrap2', 'styleKey', 'image', 'oldNames']   # ★ 加卡片字段时这里也要加（红线第 6 条：字段要一次列全四处）
 # ★ 2026-11-06：新增卡级 oldNames —— 内置卡**原地改名**用（老装机位置不动），
 #   与「牌组级 oldNames」（整副改名）同名不同层，别混。
@@ -269,8 +270,10 @@ def validate():
                     err(fn, '%s 的 %s 要是字符串（现在是 %r）' % (at, f, c.get(f)))
             if not (c.get('name') or '').strip():
                 err(fn, '%s 的 name 不能为空' % at)
-            if not (c.get('meaning') or '').strip():
-                err(fn, '%s 的 meaning 不能为空' % at)
+            # ★ 2026-12-03：**允许空牌义**（命途牌组只留层级，牌义留给用户自己写）。
+            #   仍然拦「一张真·空卡」：没有牌义、也没有关键词，牌面上什么都不剩。
+            if not (c.get('meaning') or '').strip() and not (c.get('keyword') or '').strip():
+                err(fn, '%s 既没有牌义也没有关键词 —— 牌面上什么都不剩' % at)
             
             # faceText（牌面句）**可以没有**：它现在的作用是"当牌义的第一段索引"，
             # 要是它跟正文重复（阻碍认知），就应该删掉，而不是硬凑一句
@@ -278,9 +281,14 @@ def validate():
                 err(fn, '%s 的 faceText 要么是字符串、要么写 null' % at)
             cname = c.get('name')
             if isinstance(cname, str) and cname:
+                # ★ 2026-12-03：**同副牌内允许重名**（用户要「开拓 Ⅰ—Ⅳ」四张同名卡，
+                #   牌区别只在关键词位）。跨牌组的重名仍然拦（界面按名字认身份）。
+                #   data.js 的 syncBuiltinContent 已改成「同名按出现顺序逐张对齐」，
+                #   重名不会再被同步串成同一张。
                 if cname in seen_card:
-                    err(fn, '卡名「%s」在这副牌里出现了两次' % cname)
-                seen_card[cname] = 1
+                    seen_card[cname] += 1
+                else:
+                    seen_card[cname] = 1
                 prev = card_names.get(cname)
                 if prev is None:
                     card_names[cname] = (fn, setname)
@@ -451,6 +459,10 @@ def emit(decks=None):
             # ★ 牌面模板是**牌组级**的设定（deck JSON 里写一次 face.template），
             #   生成时展开到每张卡上 —— 这样 data.js / 编辑页 / 同步都跟 art、band 走同一条路。
             bits.append('face: %s' % ('null' if face_tpl is None else js(face_tpl)))
+            # ★ 2026-12-03：卡级可见性（空白牌要藏名字）。只在写了的时候输出，别的牌零影响。
+            for vk in ('nameOn', 'kwOn'):
+                if isinstance(c.get(vk), bool):
+                    bits.append('%s: %s' % (vk, 'true' if c[vk] else 'false'))
             bits.append('color: %s' % json.dumps(c.get('color')))
             # ★ 2026-11-06：这张内置卡**用过的旧名字**（data.js 拿它原地改名，不删不加、位置不动）。
             #   只在有值时才写，免得注册表里每张卡都多一个空数组。
@@ -778,11 +790,9 @@ DECK_PATCHES = {
          '删星语时这些引用自然降级为空，但「默认牌组」语义会变',
          [('www/js/data.js', ['STAR_ENTRY', 'STAR_DECK_NAME', 'isStarName', 'DEFAULT_SYM'])]),
     ],
-    'aegis': [
-        ('牌面图外置（decks/aegis/faces → www/assets/deckimg/aegis，gen_aegis.py --check）'
-         '＋ 牌背与样式已数据化（back.svg / style.css 跟目录走）；'
-         '★ 2026-10-24 起牌面不再是内嵌 data:image/svg+xml：老装机靠 restoreBuiltinImages 换图，'
-         '卡上 styleKey=aegis 已删（牌名改走文字层）。删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
+    'mingtu': [
+        ('牌背与牌面图都已数据化（back.svg + www/assets/deckimg/mingtu/，源图在 decks/mingtu/faces/）；'
+         '样式走 deck.json 的 cardStyle（素字），代码里没有按 key 的硬引用 —— 删除 = 删目录 + 资源图', []),
     ],
     'gua64': [
         ('牌背已数据化（back.svg 跟目录走），删除 = 删目录，代码无残留', []),
@@ -790,9 +800,6 @@ DECK_PATCHES = {
     'zy64': [
         ('⚠ 周易功能按 builtinKey 找它：zhouyi-table.js / zhouyi.js —— 删它周易功能会坏',
          [('www/js/scenes/zhouyi-table.js', ['zy64']), ('www/js/scenes/zhouyi.js', ['zy64'])]),
-    ],
-    'overflow': [
-        ('牌背已数据化（back.svg 跟目录走），删除 = 删目录，代码无残留', []),
     ],
     'overflow2': [
         ('★ 2026-10-25 重做 O 字头：牌面/牌名/牌义复用旧 overflow（16 张、4 张共用符号图），'
@@ -810,23 +817,12 @@ DECK_PATCHES = {
         ('牌背/牌面已数据化（back.svg 跟目录走，24 张图外置 decks/xiangchao/faces → www/assets/deckimg/xiangchao）；'
          '代码里没有按 key 的硬引用；删除 = 删目录 + 资源图', []),
     ],
-    'hero': [
-        ('牌背与样式已数据化（back.svg / style.css 跟目录走），删除 = 删目录，代码无残留', []),
-    ],
-    'love': [
-        ('牌面图外置（decks/love/faces → www/assets/deckimg/love）+ 牌背 back.svg 跟目录走；'
-         '这副是试验性牌组（纯 AI 制作），删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
-    ],
     'lovearmour': [
         ('★ 2026-10-24 新建：由 stories（爱情 25）＋ aegis（防御 35）合并成 60 张，'
          '牌面图外置 decks/lovearmour/faces → www/assets/deckimg/lovearmour（gen_lovearmour.py --check）；'
          '牌背沿用原 Amour 的深墨绿玫瑰心结盘（back.svg 跟目录走）；'
          '卡带 styleKey=lovearmour（v3.css 里那条素字光晕）；旧两副已进「不打包.txt」。'
          '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
-    ],
-    'stories': [
-        ('牌面图外置（decks/stories/faces → www/assets/deckimg/stories）+ 牌背 back.svg 跟目录走；'
-         '试验性牌组（纯 AI 制作，多数图复用恋爱牌组），删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
     ],
 }
 

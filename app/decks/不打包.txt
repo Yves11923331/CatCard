@@ -33,3 +33,7 @@
 #   （lovearmour / xiangchao / overflow2 / star / gua64 / zy64）。
 #   未进包的牌组（love / stories / aegis / overflow / hero）未纳入开源仓库，
 #   因此上面的有效排除行已清空；要重新加入某副牌，按 00-必读 的流程放回 decks/<key>/ 即可。
+
+# 2026-12-03（2.9.1）：O 字头（overflow2）下架 —— 用户把位置让给新内置的「命途牌组」（order 3）。
+#   只下架不删除：decks/overflow2/ 与资源图原地留着，要搬回来就删掉下面这行再「生成」。
+overflow2

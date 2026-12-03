@@ -900,6 +900,25 @@ input[type="color"] {
 }
 .dialog .btn + .btn { margin-top: 6px !important; }
 
+/* ★ 2026-12-03：`.dialog-row` —— 弹窗里两个并列的主按钮（新建牌组：创建 / 导入）。
+   三个按钮全实心会互相打架，所以「导入」用强调色浅底 + 强调色字，
+   比「取消」重、比「创建」轻；深色主题单独降亮度。 */
+.dialog-row { display: flex; gap: 8px; align-items: stretch; }
+.dialog-row .btn { flex: 1 1 0; min-width: 0; }
+.dialog-row .btn + .btn { margin-top: 0 !important; }
+.dialog .btn-extra {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border: 0 !important;
+  border-radius: var(--radius) !important;
+  padding: 13px 14px !important;
+  min-height: 44px !important;
+  font-weight: 700 !important;
+}
+.dialog .btn-extra:active { background: #e3e8fb !important; }
+html[data-ui-theme="dark"] .dialog .btn-extra { background: rgba(91, 124, 250, .18) !important; color: #aab7ff !important; }
+html[data-ui-theme="dark"] .dialog .btn-extra:active { background: rgba(91, 124, 250, .28) !important; }
+
 .toast {
   background: rgba(27, 31, 36, .93) !important;
   color: #fff !important;

@@ -245,7 +245,11 @@
       styleKey: c.styleKey || null,// ★ 牌面专属样式钩子（如 'hero' → .tcard-face.is-fc-hero 放大图形区）
       image: c.image || null,      // ★ 牌面图（英雄之旅那副：jpeg data URL，ui.js 的 .fc-img 铺满整张）
                                    //   这里原来是写死的 null —— 内置牌组永远拿不到图（2026-09-27 修的）
-      builtinImgHash: c.image ? imgHash(c.image) : null   // ★ "我们发的这张图"的指纹（见 imgHash 上面）
+      builtinImgHash: c.image ? imgHash(c.image) : null,  // ★ "我们发的这张图"的指纹（见 imgHash 上面）
+      /* ★ 2026-12-03：卡级可见性（命途牌组的空白说明牌要藏名字）。
+         不写 = 跟牌组 cardStyle 走；写了 false 就压过牌组默认。 */
+      nameOn: (typeof c.nameOn === 'boolean' ? c.nameOn : undefined),
+      kwOn: (typeof c.kwOn === 'boolean' ? c.kwOn : undefined)
     }, deckStyle);   // ★ 第二个参数 = 这副牌的出厂牌面样式（注册表 deck.cardStyle）
     card.builtinHash = cardContentHash(card);   // ★ 记下"我们发的这一版长什么样"（见 cardContentHash 上面的注释）
     return card;
@@ -625,11 +629,16 @@
        背景：构建 29 的 builtinCard() 手写字段时漏了 art → 老装机那副 Aegis 的 78 张全是空牌面；
        光修代码不会自己好（上面那一段只"追加缺的卡"，已有的一根手指都不碰），所以这里补一次。
        判据照旧落在"卡名是不是内置那张"上：用户改过名字的卡对不上 → 不动，不会误伤。 */
+    /* ★ 2026-12-03：和 syncBuiltinContent 同一口径 —— 同名卡按出现顺序取号，
+       不再"后者覆盖前者"（命途牌组一条命途四张同名卡）。 */
     var byName = {};
-    (entry.cards || []).forEach(function (c) { if (c && c.name) byName[c.name] = c; });
+    (entry.cards || []).forEach(function (c) {
+      if (!c || !c.name) return;
+      (byName[c.name] = byName[c.name] || []).push(c);
+    });
     dk.cards.forEach(function (c) {
       if (!c || !c.name) return;
-      var src = byName[c.name];
+      var src = byName[c.name] && byName[c.name].shift();
       if (!src) return;
       /* ★ 2026-10-02：art/band/styleKey 是内置字段（编辑器里用户改不动），跟注册表走，含「清空」这半边。
          原来只"有就补、没有不碰"，整副重做把 art/band 清掉时，老装机还留着旧的
@@ -660,20 +669,24 @@
     }
     if (!dk || !Array.isArray(dk.cards)) return 0;
     const palette = MoKa.data.pickPalette();
+    /* ★ 2026-12-03：同名卡不再"后者覆盖前者" —— 改成按出现顺序取号。
+       命途牌组一条命途四张、名字全相同（只有关键词位不同），
+       用 byName[name]=c 的老写法会让四张里最后一张的文案覆盖前三个。
+       现在 byName[name] = [该名字的所有源卡]，取用时按顺序 pop，第 n 张同名卡对齐第 n 个源。 */
     var byName = {};
     entry.cards.forEach(function (c) {
       if (!c || !c.name) return;
-      byName[c.name] = c;
+      (byName[c.name] = byName[c.name] || []).push(c);
       /* ★ 2026-11-06：卡级 oldNames 也指向这张 —— 老装机上它叫旧名（共治），
          这里认出来之后，下面的 want.name 会把它**原地**改成新名（政府），
          位置、id、抽牌进度都不动；指纹校验仍在改名之前做，用户改过的照样不碰。 */
-      (c.oldNames || []).forEach(function (nm) { if (nm) byName[nm] = c; });
+      (c.oldNames || []).forEach(function (nm) { if (nm) (byName[nm] = byName[nm] || []).push(c); });
     });
     var n = 0;
     dk.cards.forEach(function (card) {
       if (!card || !card.name) return;
-      var src = byName[card.name];
-      if (!src) return;                                     // 不是我们发的卡（或已被改名）→ 不碰
+      var src = byName[card.name] && byName[card.name].shift();
+      if (!src) return;                                     // 不是我们发的卡（或已被改名 / 同名已配完）→ 不碰
       if (card.builtinHash && card.builtinHash !== cardContentHash(card)) return;   // 用户改过 → 不碰
       var want = {
         name: src.name,

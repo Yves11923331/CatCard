@@ -221,8 +221,18 @@
   }
 
   async function onCreateDeck() {
-    const name = await UI.promptDialog({ title: '新建牌组', placeholder: '给牌组起个名字', okText: '创建' });
+    const name = await UI.promptDialog({
+      title: '新建牌组', placeholder: '给牌组起个名字', okText: '创建',
+      // ★ 2026-12-03：新建弹窗里并列一个「导入」—— 导入本来只有牌组页里那条
+      //   「追加到当前牌组」，想直接开一副新牌组只能先建空的再导。
+      extraText: '导入', extraValue: '\u0000import'
+    });
     if (name == null) return;
+    if (name === '\u0000import') {
+      // 不带目标牌组 = 文件里的牌组原样新建一副（牌背 / 纸边 / 牌义都跟着走）
+      if (global.MoKa.io) global.MoKa.io.importTo(null);
+      return;
+    }
     if (!name) { UI.toast('名字不能为空'); return; }
     const deck = D.createDeck(name);
     goDeck(deck.id);

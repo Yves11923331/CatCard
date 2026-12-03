@@ -533,20 +533,27 @@
           const hasBack = !!(deck.backImage);
           return UI.confirmDialog({
             icon: '↓', title: '导入到「' + cur.name + '」',
-            sub: '把文件中的 ' + cnt + ' 张猫卡追加到当前牌组末尾。' + (hasBack ? '文件自带的牌背也会一并应用到本牌组。' : '当前牌组的牌背保持不变。'),
+            sub: '把文件中的 ' + cnt + ' 张猫卡追加到当前牌组末尾。' + (hasBack ? '文件自带的牌背也会一并应用到本牌组。' : '当前牌组的牌背保持不变。') +
+                 '牌边开关按文件里的设定套用（牌背' + (deck.backEdge !== false ? '开' : '关') + ' / 牌面' + (deck.faceEdge !== false ? '开' : '关') + '）。已存在的卡片不会被改写。',
             okText: '追加'
           }).then(function (ok) {
             if (!ok) return;
             if (!D.appendCardsToDeck(cur.id, deck.cards || [])) { UI.toast('导入失败：找不到目标牌组'); return; }
             let extra = '';
+            /* ★ 2026-12-03：追加路径以前只搬卡、**不搬牌组级设定** —— 对方导出时关了纸边，
+               在这边「导入到当前牌组」之后就又变成开的（这正是一条静默回退）。
+               牌边按文件里的布尔值套；牌背只在文件确实带了图时才覆盖。 */
+            const cfg = { edge: deck.backEdge !== false, faceEdge: deck.faceEdge !== false };
             if (hasBack) {
-              const cfg = {
-                image: deck.backImage || null,
-                template: deck.backTemplate || null,
-                color: deck.backColor || '#8a7a3a'
-              };
-              try { if (D.setDeckBack(cur.id, cfg)) extra = '，已套用文件牌背'; } catch (e) {}
+              cfg.image = deck.backImage || null;
+              cfg.template = deck.backTemplate || null;
+              cfg.color = deck.backColor || '#8a7a3a';
             }
+            try {
+              if (D.setDeckBack(cur.id, cfg)) {
+                extra = hasBack ? '，已套用文件牌背与牌边设定' : '，已套用文件牌边设定';
+              }
+            } catch (e) {}
             return reportImport('已追加 ' + cnt + ' 张猫卡到「' + cur.name + '」' + extra);
           });
         } else {
