@@ -7,7 +7,7 @@
 离线优先的 Android 占卜卡应用：自由摆放的占卜桌、可自定义的牌库、单屏牌面编辑器「鲸造」，以及神签、骰子、对话与周易。
 
 ![Platform](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/version-2.9.4-4661E6)
+![Version](https://img.shields.io/badge/version-2.9.5-4661E6)
 ![Code License](https://img.shields.io/badge/code-MIT-blue)
 ![Offline](https://img.shields.io/badge/offline-100%25-8A7A3A)
 
@@ -268,8 +268,8 @@ python3 build_catcard.py
 `app/decks/mingtu/` 与 `app/www/assets/deckimg/mingtu/` 中的 **命途牌组**（73 张）用到的素材来源如下：
 
 - **牌面图形**：取自 **米哈游（miHoYo）《崩坏：星穹铁道》**的「命途」符号，属于对原作的**二次创作（二创）**；其中 **「纯美」一张为本项目重绘的镜子徽记**（同为二创）；
-- **牌背插图**：来自**网络**，人物是 **《明日方舟》的「浊心斯卡蒂」**，权利归鹰角网络（Hypergryph）及原权利人所有；
-- 相关角色、图案、名称与世界观元素的知识产权，**归米哈游、鹰角网络及各自原权利方所有**；
+- **牌背插图**：以 **米哈游《崩坏：星穹铁道》角色「三月七」** 为原型重绘的插画（AI 辅助绘制，2026-12-07 起随包），角色形象权利归米哈游所有；
+- 相关角色、图案、名称与世界观元素的知识产权，**归米哈游及各自原权利方所有**；
 - 本项目与上述公司**没有任何关联**，也**未获得任何官方授权或背书**；
 - 相关素材仅用于个人学习、研究与交流，**不得用于任何商业用途，也不构成任何形式的授权**；
 - **如有侵权，请联系 `yi1091080191@gmail.com` 删除**；也可在仓库开 Issue，确认后会**立即移除**相关素材。
