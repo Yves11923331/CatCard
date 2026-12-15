@@ -917,6 +917,32 @@
     }
   }
 
+  /* 双击撤回：把桌面上的这张牌收回，并把它放回来源牌堆的「已抽」之外。
+     牌堆栏 / 选牌台 / 顶栏数字一起刷新，之后还能再抽到它。 */
+  function withdrawCard(tc) {
+    if (!session || !tc) return false;
+    const idx = session.tableCards.indexOf(tc);
+    if (idx < 0) return false;
+    cancelCardMeaningTimer(tc);
+    const cardId = tc.card && tc.card.id;
+    let pile = null;
+    if (session.pilesById && tc.deckId) pile = session.pilesById.get(tc.deckId) || null;
+    if (!pile && tc.deckId) {
+      pile = session.piles.find(function (p) { return p.deckId === tc.deckId; }) || null;
+    }
+    if (!pile) pile = activePile();
+    if (pile && pile.drawn && cardId) pile.drawn.delete(cardId);
+    session.tableCards.splice(idx, 1);
+    if (tc.el && tc.el.parentNode) tc.el.parentNode.removeChild(tc.el);
+    if (_pendingBackUid === tc.uid) _pendingBackUid = null;
+    renderPileStrip();
+    renderTrayGrid();
+    updateTrayCount();
+    showFieldTip();
+    UI.toast('已撤回「' + ((tc.card && (tc.card.name || tc.card.keyword)) || '猫卡') + '」');
+    return true;
+  }
+
   /* ---------- 抽牌: 从当前激活堆 ---------- */
   function onDraw() {
     if (!session) return;
@@ -959,6 +985,14 @@
      牌已经跟着手指走了（还放大 1.06），抬手却走"点按"分支 → 弹回原位 + 自己翻面。
      用户按着想微调对齐一下，看到的就是"牌不听使唤、老是乱翻"。 */
   const TAP_SLOP = 10;
+  /* 快速双击同一张牌 = 撤回它。300ms 内、落点相近，才算同一组双击；
+     单击翻牌 / 看牌义保持不变。已翻开的牌单击时先等过这个窗口再弹牌义，
+     否则"翻牌 + 看牌义"两下快按会被当成撤回。 */
+  const DOUBLE_TAP_MS = 300, DOUBLE_TAP_SLOP = 18;
+  let cardTapSeq = 0;
+  function cancelCardMeaningTimer(tc) {
+    if (tc && tc._meaningTimer) { clearTimeout(tc._meaningTimer); tc._meaningTimer = 0; }
+  }
   function bindCardPointer(el, tc) {
     let sx = 0, sy = 0, ox = 0, oy = 0;
     let dragging = false, moved = false;
@@ -980,6 +1014,8 @@
       e.stopPropagation();
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
       cancelSettle();
+      /* 手指再次落下：先取消还没弹出来的牌义，给"第二下是双击"留出判断机会 */
+      cancelCardMeaningTimer(tc);
       /* ★ 2026-10-15：**手指一落下就接管 transform**。
          CSS 动画（Animation origin）在级联里高于内联 style，`is-spawn` 存续的 340ms 里
          .tcard 的 transform 归 spawn 动画所有 —— 实测：发牌后立刻写内联
@@ -1016,6 +1052,7 @@
          而只要真的移动过（moved），就**一律提交拖动**，不再拿屏幕位移二次判定。 */
       if (moved) {
         dragging = false;
+        tc._tapAt = 0;              // 拖过就不算点按，也别污染下一次双击
         tc.moved = true;
         const dx = (e.clientX - sx) / cam.scale;
         const dy = (e.clientY - sy) / cam.scale;
@@ -1032,7 +1069,7 @@
         return;
       }
       el.style.transform = '';
-      onCardTap(tc);
+      onCardTap(tc, e.clientX, e.clientY);
     });
     el.addEventListener('pointercancel', function (e) {
       if (e.pointerId !== activePid) return;
@@ -1044,13 +1081,36 @@
   }
 
   /* ---------- 点按翻面/牌义 ---------- */
-  function onCardTap(tc) {
+  function onCardTap(tc, x, y) {
+    if (!tc || !session) return;
+    const now = Date.now();
+    const hasPoint = typeof x === 'number' && typeof y === 'number';
+    const hasPriorPoint = typeof tc._tapX === 'number' && typeof tc._tapY === 'number';
+    const isDouble = !!tc._tapAt && (now - tc._tapAt) <= DOUBLE_TAP_MS &&
+      (!hasPoint || !hasPriorPoint ||
+        (Math.abs(x - tc._tapX) <= DOUBLE_TAP_SLOP &&
+         Math.abs(y - tc._tapY) <= DOUBLE_TAP_SLOP));
+    tc._tapAt = now;
+    if (hasPoint) { tc._tapX = x; tc._tapY = y; }
+    if (isDouble) {
+      tc._tapAt = 0;
+      withdrawCard(tc);
+      return;
+    }
     if (!tc.flipped) {
       tc.flipped = true;
       tc.el.classList.add('flipped');
     } else {
-      _pendingBackUid = tc.uid;
-      openMeaning(tc.card, tc.rev, tc.deckId);
+      /* 已翻开的牌：先等过双击窗口，确认不是撤回后再弹牌义 */
+      cancelCardMeaningTimer(tc);
+      const seq = ++cardTapSeq;
+      tc._meaningTimer = setTimeout(function () {
+        tc._meaningTimer = 0;
+        if (seq !== cardTapSeq) return;
+        if (!session || session.tableCards.indexOf(tc) < 0) return;
+        _pendingBackUid = tc.uid;
+        openMeaning(tc.card, tc.rev, tc.deckId);
+      }, DOUBLE_TAP_MS);
     }
   }
   let _meaningOpenedAt = 0;

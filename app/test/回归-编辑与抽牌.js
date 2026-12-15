@@ -181,6 +181,70 @@ async function editor({ w, D, E, a, choices, dialogs }) {
   assert.ok(stored(), '目标不存在时保留草稿');
   assert.ok(q('#lib-editor').classList.contains('is-active'), '保存失败仍留在编辑器');
   assert.ok(!dialogs.includes('这张卡还是空白'), '已有卡不能被误判成空白新卡');
+
+  // 牌义：短内容保持普通高度；长内容切到仿键盘满高；都不自动聚焦。
+  await E.open(a.id, 'a1');
+  const mz = q('#ed-meaning');
+  const edPage = q('#lib-editor');
+  let mzScroll = 80;
+  Object.defineProperty(mz, 'clientHeight', { configurable: true, get: () => 88 });
+  Object.defineProperty(mz, 'scrollHeight', { configurable: true, get: () => mzScroll });
+
+  click('#ed-mz-toggle');
+  await wait(40);
+  assert.ok(edPage.classList.contains('is-mz-open'), '牌义可以展开');
+  assert.notEqual(w.document.activeElement, q('#ed-meaning'), '★ 展开牌义不自动聚焦（不弹键盘）');
+  assert.ok(!q('#lib-editor').classList.contains('is-kb-mz'), '展开牌义不进入牌义键盘态');
+  assert.ok(!edPage.classList.contains('is-mz-full'), '★ 短牌义保持现在的普通展开高度');
+
+  click('#ed-mz-toggle');                       // 收起，换成「内容放不下」再展开
+  mz.value = '很长的牌义';
+  mzScroll = 300;
+  mz.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await wait(200);                              // 缓存测量（内容变化后重算）
+  click('#ed-mz-toggle');
+  await wait(40);
+  assert.ok(edPage.classList.contains('is-mz-full'), '★ 长牌义自动切到仿键盘满高布局');
+  assert.ok(!edPage.classList.contains('is-kb'), '★ 不真的召唤键盘（不挂 is-kb）');
+  assert.notEqual(w.document.activeElement, mz, '★ 满高布局同样不自动聚焦');
+
+  mz.focus();
+  assert.equal(w.document.activeElement, mz, '点进牌义正文仍然可以编辑');
+  mz.value = '短';
+  mzScroll = 80;
+  mz.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await wait(200);
+  assert.ok(edPage.classList.contains('is-mz-full'), '正在改牌义时不突然缩回（避免打字时跳动）');
+  mz.blur();
+  await wait(40);
+  assert.ok(!edPage.classList.contains('is-mz-full'), '★ 失焦且内容变短后恢复普通高度');
+
+  // 牌义展开只整体缩放牌面：--card-w / 字号不变，不重排卡名关键词
+  mzScroll = 80;
+  mz.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await wait(200);
+  if (edPage.classList.contains('is-mz-open')) click('#ed-mz-toggle');
+  await wait(20);
+  const stage = q('#ed-stage');
+  const card = q('#ed-card');
+  let stageH = 600;
+  Object.defineProperty(stage, 'clientHeight', { configurable: true, get: () => stageH });
+  w.dispatchEvent(new w.Event('resize'));
+  const baseW = card.style.getPropertyValue('--card-w');
+  click('#ed-mz-toggle');
+  await wait(20);
+  stageH = 400;
+  w.dispatchEvent(new w.Event('resize'));
+  assert.equal(card.style.getPropertyValue('--card-w'), baseW, '牌义展开：牌面排版宽度 --card-w 不变');
+  assert.ok(/scale\(/.test(card.style.transform), '牌义展开：只整体缩放牌面');
+  assert.ok(!edPage.classList.contains('is-mz-full'), '短牌义不进入满高');
+  stageH = 600;
+  w.dispatchEvent(new w.Event('resize'));
+  assert.ok(!/scale\(/.test(card.style.transform), '牌义区域尺寸恢复后牌面回到原尺寸');
+  click('#ed-mz-toggle');
+  await wait(20);
+  assert.ok(!edPage.classList.contains('is-mz-open'), '牌义可以收起');
+  delete stage.clientHeight;
 }
 
 async function table({ w, D, T, a, b, card, choices, dialogs }) {
@@ -242,6 +306,44 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
   assert.deepEqual(drawIds(a.id), []);
   D.setOnTable(b.id, true);
   assert.deepEqual(drawIds(b.id), [], '重来要清除暂时撤下的牌堆进度');
+
+  // 快速双击已发出的牌 = 撤回它，并从来源牌堆的已抽里移除。
+  T.resetSession(false);
+  T.openTable();
+  T.trayOpen_();
+  q('#tray-grid .tray-card').click();
+  T.trayClose();
+  const tapCard = el => {
+    el.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 60, clientY: 80, bubbles: true }));
+    el.dispatchEvent(new w.MouseEvent('pointerup', { clientX: 60, clientY: 80, bubbles: true }));
+  };
+  let tcard = q('#desk-canvas .tcard');
+  let pileId = T.snapshot_().activePileId;
+  let pulledId = T.snapshot_().tableCardIds[0];
+  assert.ok(drawIds(pileId).includes(pulledId), '双击前：牌记在来源牌堆已抽里');
+  tapCard(tcard);
+  assert.ok(tcard.classList.contains('flipped'), '第一下仍是翻牌');
+  tapCard(tcard);
+  assert.equal(T.snapshot_().tableCards, 0, '★ 快速双击 → 撤回已经发出的牌');
+  assert.ok(!drawIds(pileId).includes(pulledId), '★ 撤回后放回来源牌堆的未抽里');
+  assert.equal(q('#desk-canvas .tcard'), null, '桌面 DOM 已移除');
+
+  // 已翻开的牌：单击仍看牌义；两下快按则撤回。
+  T.resetSession(false);
+  T.openTable();
+  T.trayOpen_();
+  q('#tray-grid .tray-card').click();
+  T.trayClose();
+  tcard = q('#desk-canvas .tcard');
+  tapCard(tcard);
+  await wait(340);
+  tapCard(tcard);
+  await wait(340);
+  assert.ok(!q('#meaning-layer').classList.contains('is-hidden'), '单击已翻开的牌（等过双击窗口）仍能看牌义');
+  T.hideMeaning();
+  tapCard(tcard);
+  tapCard(tcard);
+  assert.equal(T.snapshot_().tableCards, 0, '★ 已翻开的牌快速双击也能撤回');
 }
 
 (async function main() {

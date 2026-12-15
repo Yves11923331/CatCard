@@ -2425,6 +2425,16 @@ html[data-ui-theme="dark"] #lib-editor {
    盖住顶栏的返回/撤销。现在尺寸**只由 fitBigCard() 决定**（写在该元素的行内 style 上，
    行内优先级最高），这里不再自声明。 */
 .cv-big { /* 只作"编辑页大牌"的标记；尺寸见 editor.js: fitBigCard() */ }
+/* 牌义展开时牌面只做合成层缩放（不改 --card-w / 字号），卡名关键词不重排 */
+#lib-editor #ed-card {
+  transform-origin: 50% 50%;
+  transition: transform .16s ease-out;
+  contain: layout paint;
+}
+#lib-editor.is-mz-open #ed-card { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  #lib-editor #ed-card { transition: none; }
+}
 
 /* 编辑舞台 + 参考线
    ★ 2026-10-11 实测修的坑（小屏 360×640 真机尺寸）：牌面曾**溢出画布、盖住顶栏的
@@ -2490,11 +2500,7 @@ html[data-ui-theme="dark"] #lib-editor {
   /* ★ 2026-11-14：不再用 0 -6px 24px 的重投影（脏灰边）；靠一条细边和圆角分层 */
   box-shadow: none;
   display: flex; flex-direction: column;
-  /* ★ 2026-11-14 第六轮：不再用 max-height 封顶 —— 半屏内容只有 627 高，底下留 158px 空。
-     ★ 2026-11-19：坞高**只有一个来源** —— editor.js 的档位状态机（half/full/dragging）
-     把算好的像素写进 --dock-h。CSS 不再自己写 46vh / 100%，键盘规则也不再来盖它。
-     46vh 只是 JS 首次同步前的首帧兜底。 */
-  height: var(--dock-h, 46vh);
+  /* 坞高跟内容走；旧的 --dock-h 半屏/铺满状态机已下线。 */
   max-height: none;
   overscroll-behavior: contain;
 }
@@ -2549,12 +2555,11 @@ html[data-ui-theme="dark"] #lib-editor {
 #lib-editor .ed-qon[aria-pressed="true"] { color: var(--ink); }
 #lib-editor .ed-qon:active { transform: scale(.96); }
 
-/* ---- 软键盘弹起（editor.js 在 visualViewport 变化时给 .ed-page 挂 .is-kb 并写 --ed-vh）----
-   ★ 2026-11-19：键盘**只改可用高度**，不再直接压坞高。坞高由 editor.js 的档位状态机
-   统一写 --dock-h（铺满 = 可用高、半屏 = 基准高封顶），所以这里不写任何 .ed-dock 的 height/max-height。
+/* ---- 软键盘弹起（editor.js 在 visualViewport 变化时给 #lib-editor 挂 .is-kb 并写 --ed-vh）----
+   ★ 2026-11-19：键盘**只改可用高度**，不再直接压坞高；坞高跟内容走。
    画布保底只给"非铺满"档：铺满时画布本来就要收起，再给 84 会把坞挤出可视区。 */
 .ed-page.is-kb .cv-stage { min-height: 0; }
-.ed-page.is-kb .ed-guide { display: none; }      /* 先让出高度，收完键盘再回来 */
+#lib-editor.is-kb .ed-guide { display: none; }      /* 先让出高度，收完键盘再回来 */
 /* 编辑器画布里的牌：别投阴影（牌自己那层 --card-shadow 也收掉） */
 #ed-card .tcard,
 #ed-card .tcard-back { box-shadow: none !important; }
@@ -2659,8 +2664,6 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
   padding: 0 12px;
   height: 34px;
 }
-#lib-editor .ed-mini.is-sel { background: var(--ink); color: #fff; border-color: var(--ink) }
-
 /* ★ 2026-11-29（用户）：「位置」搬到画布上 —— 牌面下方一条横的，读数写在旁边。
    参照右边那把竖尺的语言：无底色、不抢牌面，靠一条细边和一点间距浮在空白上。 */
 /* 牌面 + 位置条 = 一竖列（条紧贴牌底 12px，不是浮在画布底部） */
@@ -2802,27 +2805,6 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
 #lib-editor .ed-sec-t { font-size: 14px; color: var(--ink); font-weight: 600; letter-spacing: .02em; }
 #lib-editor .ed-sec-b { gap: 10px; padding: 4px 0 2px; }
 
-/* ---- 三个页签（2026-11-14）：吸在滚动区顶部，滚多远都在 ---- */
-.ed-tabs {
-  position: sticky; top: 0; z-index: 3;
-  display: flex; gap: 24px;
-  padding: 6px 0 0;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.ed-tab {
-  position: relative;
-  border: 0; background: transparent;
-  padding: 0 0 11px;
-  font: inherit; font-size: 13.5px; font-weight: 600;
-  letter-spacing: .04em; color: var(--ink-3);
-  -webkit-tap-highlight-color: transparent;
-}
-.ed-tab.is-on { color: var(--ink) }
-.ed-tab.is-on::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -1px;
-  height: 2px; border-radius: 2px; background: var(--ink);
-}
 .ed-pane[hidden] { display: none }
 /* ★ 2026-11-28（第二轮，用户要求）：撤销/重做已收进 ⋯ 面板（并排一行），
    顶栏只剩 返回 / 标题 / ⋯ / 完成 —— 360 宽标题 18px 也放得下，
@@ -2837,7 +2819,6 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
    控件整体缩小一档（分段条 32 / 色点 28 / 主题缩略 56），
    触摸区一律用 ::after 补到 44 —— 只向上下扩，横向不扩（相邻按钮会互吃点击）。
    ============================================================ */
-#lib-editor .ed-pane[data-pane="look"] { padding-top: 2px; }
 #lib-editor .ed-look { margin: 0 0 18px; }
 #lib-editor .ed-look:first-child { margin-top: 2px; }
 #lib-editor .ed-look:last-child { margin-bottom: 2px; }
@@ -2917,19 +2898,14 @@ html[data-ui-theme="dark"] #lib-editor .seg-btn.is-sel { color: #101317 !importa
   flex: 1 1 auto; min-height: 0;
 }
 
-/* 分组：常显组 = 平铺；折叠组 = details/summary（原生开合，零 JS 状态） */
+/* 分组：常显组 = 平铺（编辑器里已没有 details 折叠组） */
 .ed-sec { padding: 13px 0; border-top: 1px solid var(--line-soft); }   /* 留白多一点、线再淡一点 */
 .ed-sec:first-child { border-top: 0; }
 .ed-sec-h {
   display: flex; align-items: center; gap: 8px;
   min-height: 44px; margin: 0;   /* ★ 2026-11-06 44 下限：7 个折叠标题原来 38 */
   font: inherit; color: var(--ink-2);
-  list-style: none; cursor: pointer; user-select: none;
-  -webkit-tap-highlight-color: transparent;
 }
-.ed-sec-h::-webkit-details-marker { display: none; }
-/* ★ 第三轮：平铺标题（字体/牌义）不再可点，手型要去掉 */
-.ed-sec-h.is-static { cursor: default; }
 .ed-sec-t { font-size: 13.5px; font-weight: 700; color: var(--ink-2); letter-spacing: .3px; }
 .ed-sec-v { margin-left: auto; font-size: 12px; color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; max-width: 46%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* ★ 界面减法（2026-10-11）：摘要值只是"当前状态"不是"行动号召"，不该用强调蓝。
@@ -4276,7 +4252,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
 
 /* —— 写内容场景：牌义折叠块 —— */
 #lib-editor .ed-write {
-  flex: none; background: var(--panel);
+  position: relative; flex: none; background: var(--panel);
   border-top: 1px solid var(--line);
 }
 #lib-editor .ed-write[hidden] { display: none; }
@@ -4287,6 +4263,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
   color: var(--ink); font: 600 13px/1 inherit;
   -webkit-tap-highlight-color: transparent;
 }
+#lib-editor .ed-write > .ed-guide { padding: 8px 12px 0; }
 #lib-editor .ed-write-mz em {
   font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--ink-3);
   margin-left: auto;
@@ -4296,13 +4273,31 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
   transition: transform .18s ease;
 }
 #lib-editor .ed-write-mz.is-open .ed-write-caret { transform: rotate(180deg); }
-#lib-editor .ed-write-body { padding: 0 12px 12px; }
-#lib-editor .ed-write-body[hidden] { display: none; }
+#lib-editor .ed-write-body { display: none; padding: 0 12px 12px; }
+#lib-editor.is-mz-open .ed-write-body { display: block; animation: ed-mz-in .16s ease-out; }
+/* 隐藏探针：在正常宽度下量“内容放不放得下”，绝对定位不占画布高度，
+   也不触发卡面重排（点开/收起时不再同步读布局） */
+#lib-editor .ed-write-body.is-probe {
+  display: block !important;
+  position: absolute; left: 0; right: 0; top: 0;
+  visibility: hidden; pointer-events: none; z-index: -1;
+  flex: none !important; height: auto !important;
+}
+#lib-editor .ed-write-body.is-probe .textarea {
+  flex: none !important; height: auto !important; max-height: none; resize: none;
+}
 #lib-editor .ed-write-body .textarea { width: 100%; min-height: 88px; resize: none; }
+@keyframes ed-mz-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lib-editor.is-mz-open .ed-write-body { animation: none; }
+}
 
 /* —— 写场景：工具坞收成一条输入条 —— */
 #lib-editor.is-write .ed-dock {
-  height: auto;                     /* 覆盖 --dock-h：写场景不占半屏 */
+  height: auto;                     /* 写场景坞高跟内容走 */
   border-radius: 0;
   border-top: 1px solid var(--line);
 }
@@ -4388,7 +4383,6 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
 
 /* —— 窄屏 360：场景条与底栏收紧，别让「下一步」折行 —— */
 @media (max-width: 380px) {
-  #lib-editor .ed-scene { font-size: 12.5px; gap: 5px; }
   #lib-editor .ed-foot { padding-left: 6px; padding-right: 6px; }
   #lib-editor .ed-foot-next { padding: 0 14px; font-size: 13px; }
   #lib-editor .ed-apply { flex-wrap: wrap; }
@@ -4494,7 +4488,6 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
 /* ★ 2026-11-28：写内容场景不调位置 —— 尺子收起（它压在大牌上，且此刻用户只管字）。
    调样子里照常出现，拖动改上下位置。 */
 #lib-editor.is-write .ed-yruler { display: none; }
-#lib-editor.is-write .ed-guide { display: none; }
 /* 写场景：画布留白收一点，牌更顶天立地 */
 #lib-editor.is-write .cv-stage { padding-top: 10px; padding-bottom: 10px; }
 
@@ -4524,7 +4517,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
    不需要抓手、不需要半屏/铺满两档。画布吃剩下的高度，缩放到装得下为止。
    ============================================================ */
 #lib-editor .ed-dock {
-  height: auto !important;            /* 覆盖 var(--dock-h) */
+  height: auto !important;            /* 坞高跟内容走（旧 --dock-h 已下线） */
   max-height: 60vh;
   border-radius: 0;
   border-top: 1px solid var(--line);
@@ -4550,21 +4543,43 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink);
 
 /* 键盘态（详见下方 ★ 2026-11-29 一段，旧规则已合并） */
 #lib-editor.is-kb .ed-stage { display: flex; flex: 1 1 auto; min-height: 0; }
-#lib-editor.is-kb .ed-foot { display: none; }
 #lib-editor.is-kb.is-editing .ed-write { display: none; }
 #lib-editor.is-kb .ed-write { flex: 0 0 auto; }
-#lib-editor.is-kb.is-kb-mz .ed-stage { display: none; }
-#lib-editor.is-kb.is-kb-mz .ed-write {
+#lib-editor.is-kb .ed-write-body .textarea { min-height: 72px; }
+/* ============================================================
+   ★ 2026-12-15（用户：牌义一长就顶到顶部栏，像键盘弹起那样，
+     但不真的召唤键盘）
+   ------------------------------------------------------------
+   这是独立的「长牌义满高」版面，只切视觉、不碰焦点和键盘状态：
+     · 只在文字场景 + 牌义已展开时挂 is-mz-full；
+     · 排除 is-kb / is-editing，键盘真的弹起（或改卡名/关键词）时
+       仍由上面那组键盘规则接管，两套布局绝不叠加；
+     · 画布让位、底栏让位，牌义 textarea 吃满中间高度；
+     · 卡名/关键词输入条保留在最下（和键盘态一致），
+       底栏藏掉后由它自己接住底部安全区。
+   ============================================================ */
+/* 键盘态和长牌义满高共用同一套纵向布局（只在本段维护一处） */
+#lib-editor.is-kb.is-kb-mz .ed-stage,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-stage { display: none; }
+#lib-editor.is-kb .ed-foot,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-foot { display: none; }
+#lib-editor.is-kb.is-kb-mz .ed-write,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-write {
   display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column;
 }
-#lib-editor.is-kb.is-kb-mz .ed-write-body {
+#lib-editor.is-kb.is-kb-mz .ed-write-body,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-write-body {
   flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-bottom: 10px;
 }
-#lib-editor.is-kb .ed-write-body .textarea { min-height: 72px; }
-#lib-editor.is-kb.is-kb-mz .ed-write-body .textarea {
+#lib-editor.is-kb.is-kb-mz .ed-write-body .textarea,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-write-body .textarea {
   flex: 1 1 auto; min-height: 72px; max-height: none; resize: none;
 }
-#lib-editor.is-kb .ed-write-mz { height: 40px; }
+#lib-editor.is-kb .ed-write-mz,
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-write-mz { height: 40px; }
+#lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-dock {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
 
 /* ============================================================
    ★ 2026-11-29「就地改」（用户定：牌面必须一直看得见）

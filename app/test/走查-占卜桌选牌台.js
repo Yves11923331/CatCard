@@ -904,9 +904,27 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(!ce.classList.contains('flipped'), '发牌时是背面朝上');
   tapOn(ce);
   ok(ce.classList.contains('flipped'), '★ 轻点一下 → 加 .flipped（翻面这个状态真的发生了）');
+  /* 现在是「快速双击 = 撤回」；看牌义要等过双击窗口再点第二下。 */
+  await wait(340);
   tapOn(ce);
-  ok(!doc.getElementById('meaning-layer').classList.contains('is-hidden'), '再点一下 → 打开牌义层');
+  await wait(340);
+  ok(!doc.getElementById('meaning-layer').classList.contains('is-hidden'), '等过双击窗口再点 → 打开牌义层');
   window.MoKa.table.hideMeaning();
+
+  /* ★ 2026-12-15 用户：快速双击同一张牌 = 撤回已发出的牌，并放回来源牌堆。 */
+  T.resetSession(false);
+  T.trayOpen_();
+  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  T.trayClose();
+  const ce2 = doc.querySelector('#desk-canvas .tcard');
+  const pileId2 = T.snapshot_().activePileId;
+  const pulledId = T.snapshot_().tableCardIds[0];
+  const pulledPile = function () { return T.snapshot_().piles.find(p => p.deckId === pileId2); };
+  ok(!!ce2 && pulledPile().drawnIds.indexOf(pulledId) >= 0, '双击前：牌在桌上，也记在来源牌堆的已抽里');
+  tapOn(ce2); tapOn(ce2);
+  eq(T.snapshot_().tableCards, 0, '★ 快速双击同一张牌 → 撤回已经发出的牌');
+  ok(pulledPile().drawnIds.indexOf(pulledId) < 0, '★ 撤回后从来源牌堆的已抽里移除，还能再抽到');
+  ok(!doc.querySelector('#desk-canvas .tcard'), '桌面上已看不见这张牌');
 
   // CSS 翻牌链：任何一环断了都会"点了没反应"
   const mcss = fs.readFileSync(path.join(WWW, 'css/main.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -2280,6 +2298,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
     /* —— 单屏结构 —— */
     ok(!!doc.querySelector('#lib-editor.is-active'), '★ 单屏编辑页 #lib-editor 已激活');
+    ok(doc.getElementById('tabbar').style.display === 'none', '★★ 编辑页隐藏底栏');
     ok(!doc.querySelector('#lib-card') && !doc.querySelector('#lib-canvas'), '★ 旧「信息屏 / 画布屏」节点已下线');
     ok(!!doc.querySelector('#ed-card .tcard-face'), '★ 画布上真画着一张牌（faceHTML 直出）');
     ok(!!doc.querySelector('.ed-dock') && !!doc.querySelector('.ed-scroll'), '★ 工具坞在（限高 + 内部滚动）');
@@ -2421,6 +2440,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 工具区固定高度（五组一样高，画布不跳）');
     ok(/#lib-editor\.is-look \.ed-quick \{ display: none; \}/.test(cssNoCmt),
        '★ 外观页不显示「卡名 / 关键词」那一栏（2026-11-29 用户要求）');
+    /* ★ 2026-12-15：长牌义自动切「仿键盘满高」——牌面与底栏让位、textarea 吃满；
+       规则都带 :not(.is-kb):not(.is-editing)，键盘真的弹起时仍由键盘态接管。 */
+    ok(/#lib-editor\.is-write\.is-mz-full:not\(\.is-kb\):not\(\.is-editing\) \.ed-stage \{ display: none; \}/.test(cssNoCmt),
+       '★★ 长牌义满高：牌面预览让位');
+    ok(/#lib-editor\.is-write\.is-mz-full:not\(\.is-kb\):not\(\.is-editing\) \.ed-foot \{ display: none; \}/.test(cssNoCmt),
+       '★★ 长牌义满高：底栏让位（同键盘态）');
+    ok(/#lib-editor\.is-write\.is-mz-full:not\(\.is-kb\):not\(\.is-editing\) \.ed-write-body \{[\s\S]*?display: flex; flex-direction: column/.test(cssNoCmt),
+       '★★ 长牌义满高：牌义区纵向撑满');
+    ok(/#lib-editor\.is-write\.is-mz-full:not\(\.is-kb\):not\(\.is-editing\) \.ed-write-body \.textarea \{[\s\S]*?flex: 1 1 auto/.test(cssNoCmt),
+       '★★ 长牌义满高：输入框吃掉剩余高度');
+    ok(/#lib-editor \.ed-write-body \{ display: none;/.test(cssNoCmt) &&
+       /#lib-editor\.is-mz-open \.ed-write-body \{ display: block;/.test(cssNoCmt),
+       '★★ 牌义展开/收起改用 class 状态（不再 hidden 触发整页抖动）');
+    ok(/#lib-editor \.ed-write-body\.is-probe/.test(cssNoCmt) &&
+       !/\.ed-write-body\[hidden\]/.test(cssNoCmt),
+       '★★ 牌义长/短用隐藏探针测量，不再依赖 [hidden]');
     /* ★ 2026-11-29（用户）：第二组叫「字体」（原来叫「字」）—— 位置收成一行细条后，
        这一组只剩字号 / 位置一条 / 字体 / 字重，"字体"才名副其实。 */
     eq(doc.querySelector('#ed-tabs .ed-group[data-pane="text"]').textContent.trim(), '字体',
@@ -2768,6 +2803,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       return m ? parseFloat(m[1]) * 100 / ({ name: 13 / 90, kw: 10 / 90 }[kind]) : NaN;
     };
     const fsLab = function () { return doc.querySelector('#ed-fs-v').textContent; };
+    const fsWide = !!(ED._draft().nameFont && ED._draft().nameFont !== 'sys');
 
     /* ① 2 字：上限 ≈179% —— 拖到 200 后滑条必须停在 200 */
     setName2('师生');
@@ -2776,18 +2812,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     dragFs(200);
     await wait(20);
     eq(fsEl2.value, '200', '★ 手动模式滑条 = 草稿值：拖到 200 就停在 200（不再被拽回 179）');
-    ok(/200%/.test(fsLab()) && /实际 179%/.test(fsLab()),
-       '★ 被上限压住时标签两个数都给（草稿 200 / 实际 179）：' + fsLab());
-    ok(chipPct('name') <= UI.fitFs('name', '师生', 200, false).fs + 1e-6,
-       '★ 牌面字号仍被宽度上限钳住（≤179%，画布不溢出）');
+    const rawName2 = UI.fitFs('name', '师生', 200, false, false, fsWide).fs;
+    const limName2 = Math.round(rawName2);
+    ok(/200%/.test(fsLab()) && fsLab().indexOf('实际 ' + limName2 + '%') >= 0,
+       '★ 被上限压住时标签两个数都给（草稿 200 / 实际 ' + limName2 + '%）：' + fsLab());
+    ok(chipPct('name') <= rawName2 + 0.02,
+       '★ 牌面字号仍被宽度上限钳住（≤' + limName2 + '%，画布不溢出；实际 ' + chipPct('name') + ' / 限制 ' + rawName2 + '）');
 
     /* ② 7 字：上限 ≈51% —— 改名后滑条还是 200，标签换成「实际 51%」 */
     setName2('跨越归返的门槛');
     await wait(20);
     eq(fsEl2.value, '200', '★ 改名后滑条仍是草稿值 200（长名字不把滑条拽回去）');
-    ok(/200%/.test(fsLab()) && /实际 51%/.test(fsLab()),
-       '★ 改名后「实际」跟着字数更新（7 字 → 51%）：' + fsLab());
-    ok(chipPct('name') <= UI.fitFs('name', '跨越归返的门槛', 200, false).fs + 1e-6,
+    const rawName7 = UI.fitFs('name', '跨越归返的门槛', 200, false, false, fsWide).fs;
+    const limName7 = Math.round(rawName7);
+    ok(/200%/.test(fsLab()) && fsLab().indexOf('实际 ' + limName7 + '%') >= 0,
+       '★ 改名后「实际」跟着字数更新（7 字 → ' + limName7 + '%）：' + fsLab());
+    ok(chipPct('name') <= rawName7 + 0.02,
        '★ 7 字牌面字号仍 ≤ fitFs 上限');
 
     /* ③ 2 字拖到 120（没到上限）：滑条 120、标签只报一个数、牌面真变大 */
@@ -2928,6 +2968,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     eq(savedCard.nameColor, '#c8a45a', '★ 保存白名单：nameColor');
     eq(savedCard.kwColor, '#c8a45a', '★ 保存白名单：kwColor');
     eq(savedCard.symbolImg, origSym, '★ 保存白名单：symbolImg 前后一致（没被新白名单挤掉）');
+    ok(doc.getElementById('tabbar').style.display === '', '★★ 保存回到牌组页后底栏恢复（不再永久消失）');
 
     /* —— 草稿自动保存 / 保存后清掉 —— */
     L.goCard(deckId, card0.id);
@@ -2980,6 +3021,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const nBeforeEmpty = deckNow.cards.length;
     L.goCard(deckId, null);
     await wait(40);
+    ok(!!doc.querySelector('#ed-guide') && !doc.querySelector('#ed-guide').closest('.ed-scroll'),
+       '★★ 新卡引导在写场景可见区（不再藏在 display:none 的滚动区里）');
     doc.querySelector('#ed-save').click();
     await wait(60);
     /* ★ 2026-11-28（方案 A）：卡名空着不再弹「这张卡还是空白」—— 直接送回文字页、
@@ -2992,6 +3035,42 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!!doc.querySelector('#lib-editor.is-active'), '★ 仍留在编辑页');
     L.goDeck(deckId);
     await wait(20);
+
+    /* —— 牌义撤销：草稿回滚时输入框也要同步回滚 —— */
+    L.goCard(deckId, card0.id);
+    await wait(40);
+    doc.querySelector('#ed-mz-toggle').click();
+    await wait(10);
+    const me0 = doc.querySelector('#ed-meaning');
+    const oldMeaning = ED._draft().meaning;
+    me0.focus();
+    me0.value = '撤销回填测试';
+    me0.dispatchEvent(new window.Event('input', { bubbles: true }));
+    me0.blur();
+    await wait(20);
+    eq(ED._draft().meaning, '撤销回填测试', '★ 牌义输入已进草稿');
+    doc.querySelector('#ed-undo').click();
+    await wait(30);
+    eq(ED._draft().meaning, oldMeaning, '★ 撤销：牌义草稿回滚');
+    eq(me0.value, oldMeaning, '★★ 撤销：牌义输入框同步回滚');
+    L.goDeck(deckId);
+    await wait(20);
+
+    /* —— 新建卡保存：继承来的特殊字段不许丢 —— */
+    L.goCard(deckId, null);
+    await wait(40);
+    const nd = ED._draft();
+    nd.name = '继承字段测试';
+    nd.kwWrap2 = true; nd.styleKey = 'test-style'; nd.fx = 'test-fx'; nd.fxStamp = 7; nd.color = '#123456';
+    doc.querySelector('#ed-save').click();
+    await wait(160);
+    const added = D.findDeck(deckId).cards.filter(function (c) { return c.name === '继承字段测试'; })[0];
+    ok(!!added, '★ 新建卡已保存');
+    eq(added && added.kwWrap2, true, '★★ 新卡保存：kwWrap2');
+    eq(added && added.styleKey, 'test-style', '★★ 新卡保存：styleKey');
+    eq(added && added.fx, 'test-fx', '★★ 新卡保存：fx');
+    eq(added && added.fxStamp, 7, '★★ 新卡保存：fxStamp');
+    eq(added && added.color, '#123456', '★★ 新卡保存：color');
 
     L.goHome();
   }

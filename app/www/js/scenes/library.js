@@ -32,9 +32,15 @@
 
   /* ---------- 页面栈导航 ---------- */
   function go(name) {
+    /* 离开编辑页：收掉它的观察器/定时器，并把底栏交还给普通牌库页。
+       编辑页自己占满整屏所以隐藏底栏；以前只在进编辑页时隐藏、没有任何出口恢复，
+       保存/删除/返回后底栏会永久消失，直到切一次别的场景。 */
+    if (pages.editor && pages.editor.classList.contains('is-active') && name !== 'editor' &&
+        global.MoKa.editor && global.MoKa.editor.leave) global.MoKa.editor.leave();
     Object.keys(pages).forEach(function (k) {
       pages[k].classList.toggle('is-active', k === name);
     });
+    setTabbar(name !== 'editor');
   }
   /* 系统返回键：编辑页 → 牌组页 → 首页；已在首页返回 false（交给 app 回占卜桌） */
   function back() {
