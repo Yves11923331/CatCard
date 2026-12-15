@@ -302,8 +302,12 @@
     }
     // 牌面纸边：★ 2026-11-29 只剩**牌组级**一个开关（opts.edge ← deck.faceEdge，
     // 在牌背设定页里改）。卡级 st.faceEdge 已删 —— 那个开关没人用，还容易让人以为
-    // "编辑器里关了就等于牌背页也关了"。调用方不传 opts.edge 时按"画"处理。
-    const faceEdge = (opts.edge === false) ? '' : ' is-edge';
+    // "编辑器里关了就等于牌背页也关了"。
+    // ★ 2026-12-15：不传 opts.edge 时，有 deck 就跟随 deck.faceEdge；
+    // 之前一律默认画，牌义示意图/放大图就漏掉了牌组"关纸边"的设置。
+    const edgeOn = (typeof opts.edge === 'boolean') ? opts.edge
+      : !(opts.deck && opts.deck.faceEdge === false);
+    const faceEdge = edgeOn ? ' is-edge' : '';
     /* ★ 2026-10-11「鲸造」重构：牌面底色走 CSS 变量 --fc-face。
        v3.css 的 .tcard-face 用 `background: var(--fc-face, #fff) !important` 兜底，
        所以行内设 --fc-face 就能覆盖，不必和 !important 打架；faceBg 为 null 时沿用默认（纸白/深色主题深底）。 */

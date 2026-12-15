@@ -271,7 +271,7 @@
       backImage: null,
       backTemplate: (entry.back && entry.back.template) || null,
       backColor: (entry.back && entry.back.color) || '#8a7a3a',
-      useRev: false,
+      useRev: !!entry.useRev,
       hidden: !!entry.hidden,
       /* ★ 2026-11-17：**牌组级纸边**（导出包 deck.backEdge / deck.faceEdge）。
          缺省一律"开" —— 与 scenes/table.js、library.js 里的 `deck.backEdge !== false` 同一口径，

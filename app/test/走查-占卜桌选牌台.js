@@ -1319,8 +1319,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   //   现在两处共用 UI.backThumbInner()。
   (function () {
     const D3 = window.MoKa.data, LIB3 = window.MoKa.library;
-    // ★ 前面【14】组把第一副上桌牌（现为 Love & Armour）的牌背点成了「无边框」，这里恢复成它的内置牌背
-    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Love & Armour'; })[0];
+    // ★ 前面【14】组把第一副上桌牌（现为 Love & Self）的牌背点成了「无边框」，这里恢复成它的内置牌背
+    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
     if (_la0) { D3.setDeckBack(_la0.id, { image: null, template: 'lovearmour', color: '#2e5447' }); }
     LIB3.renderHome();
     const boxOf = function (nm) {
@@ -1329,9 +1329,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       })[0];
       return b ? b.querySelector('.deck-box-back') : null;
     };
-    const ag = boxOf('Love & Armour');
+    const ag = boxOf('Love & Self');
     ok(!!ag && ag.className.indexOf('has-tpl') >= 0 && ag.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-       '★ 牌库：Love & Armour 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
+       '★ 牌库：Love & Self 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
     const mine = D3.createDeck('走查-我的牌');
     LIB3.renderHome();
     const mb = boxOf('走查-我的牌');
@@ -1339,17 +1339,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 用户自己的牌组仍然是一颗 ✦（内置模板只属于那两副）');
     D3.deleteDeck(mine.id);
     // 选牌台：点 Aegis 那堆 → 小背也得是盾印
-    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Love & Armour'; })[0];
+    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
     const pileEl = [].slice.call(doc.querySelectorAll('#pile-strip .pile-item')).filter(function (x) {
       return x.dataset.id === agDeck.id;
     })[0];
-    ok(!!pileEl, '（占卜桌上有 Love & Armour 那一堆，才验得到小背）');
+    ok(!!pileEl, '（占卜桌上有 Love & Self 那一堆，才验得到小背）');
     if (pileEl) {
       pileEl.click();
       T.trayOpen_();
       const car = doc.querySelector('#tray-grid .tray-card');
       ok(!!car && car.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-         '★ 选牌台：Love & Armour 那一堆的小牌背画的是玫瑰心结盘');
+         '★ 选牌台：Love & Self 那一堆的小牌背画的是玫瑰心结盘');
       T.trayClose();
     }
     // ★ 用户自己放的牌背图：选牌台也要显示（2026-09-20 用户报：「我自己用图片做的牌背
@@ -1395,7 +1395,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
     ok(D4.getThumbBack && D4.setThumbBack, '★ 有 getThumbBack/setThumbBack 这个设置项');
     eq(D4.getThumbBack(), 'own', '★ 默认值是「个性图片」（own）—— 用户报的就是图不显示');
-    const agD = D4.listDecks().filter(function (d) { return d.name === 'Love & Armour'; })[0];
+    const agD = D4.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
     const cl = D4.cloneDeck(agD.id);
     D4.setDeckBack(cl.id, { image: IMG, template: 'lovearmour', color: '#2e5447' });
     const mine2 = D4.createDeck('走查-素背');   // 既没图也没模板 → 应该一直是 ✦
@@ -1476,11 +1476,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!/\.deck-card \.dc-(bar|band|emblem|img|name|kw|sym)\b/.test(v3s),
        '★★ v3.css 里那套自拼的 .dc-* 规则已删干净（不留第二个真源）');
 
-    // ② Love & Armour：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
-    const ag = D5.listDecks().filter(function (d) { return d.name === 'Love & Armour'; })[0];
+    // ② Love & Self：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
+    const ag = D5.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
     LIB5.goDeck(ag.id);
     const agTiles = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
-    ok(agTiles.length === 61, '（Love & Armour 61 格：爱情 26 + 防御 35）');
+    ok(agTiles.length === 42, '（Love & Self 42 格：爱情 26 + 自我与人格 16）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.tcard-side.tcard-face'); }),
        '★ 每格都是牌面（.tcard-face）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.fc-img'); }),
@@ -1505,7 +1505,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 整栏设了 --card-w/--card-h（量不到时兜底 104；真机上按实际格子宽度）');
 
     // ④ 整面牌面图：插画在、没有层级条
-    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Love & Armour'; })[0];
+    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
     LIB5.goDeck(agDeck5.id);
     const agTiles5 = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
     ok(agTiles5.length > 0 && agTiles5[0].querySelector('.fc-img') && !agTiles5[0].querySelector('.fc-band'),
@@ -1677,7 +1677,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       // 先正常起一次，拿一份真注册表 + 真实内置牌组数据
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();                 // 装机时建内置牌组（会异步落盘，这里只要内存那份）
-      const builtinName = 'Love & Armour';
+      const builtinName = 'Love & Self';
       const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === builtinName; });
       ok(!!inner, '（拿内置「' + builtinName + '」当对照，' + (inner ? inner.cards.length : 0) + ' 张）');
       // 造一副"用户自己写的、恰好同名"的牌组：没有身份标记、只有自己两张卡
@@ -1707,7 +1707,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     (function () {
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();
-      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Love & Armour'; });
+      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Love & Self'; });
       const old = JSON.parse(JSON.stringify(inner));
       delete old.builtinKey;                    // 老装机：那时候还没有这个字段
       const storage = {};

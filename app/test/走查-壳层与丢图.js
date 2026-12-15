@@ -142,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '359'/.test(setjs), '设置页显示构建号 BUILD = 359');
+    ok(/const BUILD = '367'/.test(setjs), '设置页显示构建号 BUILD = 367');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -156,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '2\.9\.6'/.test(setjs), '版本名 2.9.6（构建号只增不减）');
+    ok(/const VERSION = '2\.9\.9'/.test(setjs), '版本名 2.9.9（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
@@ -317,6 +317,11 @@ function group(name) { console.log('\n== ' + name); }
     const shell = /\.tcard-side\s*\{([^}]*)\}/.exec(css);
     ok(!!shell && /border-radius:\s*var\(--card-r/.test(shell[1]),
       '★★ 牌面外壳的圆角读 var(--card-r)（写死 9px 的话设置页就是个死开关）');
+    // ★★ 2026-12-15 用户实机报：牌义弹窗里的牌面示意图圆角不跟「牌面圆角」设置。
+    //   牌义缩略图/放大图/编辑预览都用 .cv-card，它原来按牌宽比例写死圆角。
+    const cv = /^\.cv-card\s*\{([^}]*)\}/m.exec(css);
+    ok(!!cv && /border-radius:\s*var\(--card-r/.test(cv[1]),
+      '★★ 牌义示意图/放大图/编辑预览的 .cv-card 也读 var(--card-r)');
     // 默认值可以是 8/9…，别写死（改默认真空过一次）；关键是"两张纸边都跟着变量减 1px"
     const edges = (css.match(/border-radius:\s*calc\(var\(--card-r,\s*\d+px\)\s*-\s*1px\)/g) || []).length;
     ok(edges === 2, '★★ 牌背 + 牌面两张纸边都跟着走（各减 1px 贴在描边里侧）—— 现在 ' + edges + ' 处');
@@ -369,6 +374,43 @@ function group(name) { console.log('\n== ' + name); }
     ok(/setTimeout\(\s*unboot\s*,\s*8000\s*\)/.test(rawHtml),
       '★★ 8s 总兜底在（init 挂起时唯一的出口 —— 没有它就永远白屏，2026-10-19 自查发现）');
     ok(/function\s+prewarmStrip/.test(appjs), '★ 牌堆栏背景图预热在（下半屏那几张牌背图）');
+  })();
+
+  /* 正逆位用独立的安全随机位：不经过浮点、没有固定种子或 Math.random 兜底。
+     这里钉住源码还走 crypto.getRandomValues，并且 bit() 真能返回 0 和 1。 */
+  group('14. 正逆位随机源：每次向 Web Crypto 取一位');
+  (function () {
+    const src = fs.readFileSync(path.join(ROOT, 'js/random.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    ok(/crypto\.getRandomValues/.test(src) && /getRandomValues\(/.test(src),
+      '★ 唯一随机源仍然调用 Web Crypto getRandomValues');
+    ok(!/Math\.random\s*\(/.test(src), '★ 没有 Math.random 兜底');
+    const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });
+    const w = dom.window;
+    w.eval(fs.readFileSync(path.join(ROOT, 'js/random.js'), 'utf8'));
+    const R = w.MoKa.random;
+    ok(typeof R.bit === 'function', '★★ 有 bit() 专供正逆位');
+    let zeros = 0, ones = 0, bad = 0;
+    for (let i = 0; i < 2000; i++) {
+      const b = R.bit();
+      if (b === 0) zeros++;
+      else if (b === 1) ones++;
+      else bad++;
+    }
+    ok(zeros > 0 && ones > 0 && bad === 0,
+      '★★ bit() 2000 次同时出现 0/1 且只有 0/1（0=' + zeros + '，1=' + ones + '，异常=' + bad + '）');
+  })();
+
+  group('15. 牌义示意图的纸边跟随牌组设置');
+  (function () {
+    const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });
+    const w = dom.window;
+    FILES.forEach(function (f) { w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n//# sourceURL=' + f); });
+    const U = w.MoKa.ui;
+    const card = { name: '测试牌', keyword: '', meaning: '', color: 0 };
+    const off = U.faceHTML(card, { deck: { faceEdge: false } });
+    const on = U.faceHTML(card, { deck: { faceEdge: true } });
+    ok(off.indexOf('tcard-face is-edge') < 0, '★★ 不传 edge 且牌组关纸边：牌面不画纸边');
+    ok(on.indexOf('tcard-face is-edge') >= 0, '★★ 不传 edge 且牌组开纸边：牌面画纸边');
   })();
 
   console.log('\n----------------------------------------');

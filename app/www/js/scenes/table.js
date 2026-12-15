@@ -866,7 +866,7 @@
       edge: srcDeck.backEdge !== false     // 纸边：默认开
     } : {};
     const useRev = srcDeck ? !!srcDeck.useRev : false;
-    const isRev = useRev && RND.float() < 0.5;
+    const isRev = useRev && RND.bit() === 1;
     const tcard = {
       uid: D.uid('tc'), card: card, x: 0, y: 0, w: baseCardW(), h: baseCardH(),
       flipped: false, moved: false, rev: isRev,
@@ -1062,7 +1062,7 @@
     // 必须 esc 后再入模板 —— 否则 <b> 之类会被当 HTML 解析(导入的牌组可以借此注入标签)。
     // 换行不用转 <br>: .meaning-body 有 white-space: pre-wrap, 原样保留。
     layer.innerHTML =
-      '<div class="meaning-panel">' +
+      '<div class="meaning-panel" role="dialog" aria-modal="true">' +
         '<div class="meaning-head">' +
           // 牌面缩略图：点它（或右边那个放大镜）进全屏查看器。
           // 缩略图本身就是"这里能放大"的暗示，比只放一个图标更直白。
@@ -1087,7 +1087,7 @@
           UI.esc(card.meaning || '（这张卡还没有「说明」，可以去牌库编辑补充。）') +
         '</div>' +
         '<div class="meaning-foot">' +
-          '<button type="button" class="btn btn-ghost btn-close" style="flex:1">收起</button>' +
+          '<button type="button" class="btn btn-ghost btn-close" style="flex:1">关闭</button>' +
         '</div>' +
       '</div>';
     layer.classList.remove('is-hidden');

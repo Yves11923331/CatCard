@@ -16,11 +16,14 @@
  *      小余数偏高的偏差（牌 78 张时尤其明显）；
  *   ② 浮点取 53 位（21 + 32），值域和精度与 Math.random 一致；
  *   ③ 不给 Math.random 兜底：目标环境（Android 10+ WebView）一直有
- *      Web Crypto，缺了就该当场报清楚，而不是悄悄退回一个弱随机源。
+ *      Web Crypto，缺了就该当场报清楚，而不是悄悄退回一个弱随机源；
+ *   ④ 每次调用现取随机字节，不复用缓冲区、不缓存任何种子；
+ *      正逆位直接用 bit() 取一位，不经过浮点判断。
  *
  * API（`window.MoKa.random`，也留了 `window.MoKaRandom` 别名）：
  *   float()          → [0, 1) 均匀浮点（53 位）
  *   int(n)           → [0, n) 均匀整数
+ *   bit()            → 0 / 1（每次独立调用 crypto 取一位，正逆位用）
  *   range(a, b)      → [a, b) 均匀浮点
  *   pick(arr)        → 数组里均匀取一个（空数组返回 undefined）
  *   shuffle(ids)     → 返回洗乱后的**副本**（Fisher-Yates，不改入参）
@@ -36,21 +39,29 @@
     throw new Error('猫卡需要 crypto.getRandomValues —— 当前 WebView 不提供 Web Crypto');
   }
 
-  var BUF32 = new Uint32Array(1);
-  var BUF53 = new Uint32Array(2);
   var POW32 = 4294967296;          // 2^32
   var POW53 = 9007199254740992;    // 2^53
 
   /* 32 位无符号整数（一次 getRandomValues 调用） */
   function u32() {
-    c.getRandomValues(BUF32);
-    return BUF32[0];
+    var buf = new Uint32Array(1);
+    c.getRandomValues(buf);
+    return buf[0];
   }
 
   /* [0, 1)：取 53 位随机位（高 21 位 + 低 32 位），与 Math.random 的精度一致 */
   function float() {
-    c.getRandomValues(BUF53);
-    return ((BUF53[0] >>> 11) * POW32 + BUF53[1]) / POW53;
+    var buf = new Uint32Array(2);
+    c.getRandomValues(buf);
+    return ((buf[0] >>> 11) * POW32 + buf[1]) / POW53;
+  }
+
+  /* 0 / 1：一次 crypto.getRandomValues 取一字节，低一位就是正逆位。
+     字节的 0..255 对 2 整除，所以正反正好各一半，没有取模偏差。 */
+  function bit() {
+    var buf = new Uint8Array(1);
+    c.getRandomValues(buf);
+    return buf[0] & 1;
   }
 
   /* [0, n) 均匀整数：拒绝采样，丢掉会造成取模偏差的尾部 */
@@ -92,6 +103,7 @@
   var R = {
     float: float,
     int: int,
+    bit: bit,
     range: range,
     pick: pick,
     shuffle: shuffle,

@@ -218,6 +218,8 @@ def validate():
         if not isinstance(d.get('addIfMissing'), bool):
             err(fn, 'addIfMissing 必须是 true/false（老装机上缺了这副牌，要不要自动补上。'
                     '默认那副写 false —— 用户自己删了就别再塞回去；后来补的那副写 true，见 §54）')
+        if 'useRev' in d and not isinstance(d.get('useRev'), bool):
+            err(fn, 'useRev 必须是 true/false（牌组是否默认启用正逆位）')
         # ★ 2026-11-17：**牌组级纸边**（backEdge 牌背 / faceEdge 牌面）。不写 = 开（默认值），
         #   写了就必须是 true/false —— 写 "false" 字符串会让 data.js 的 `!== false` 判成"开"，
         #   手机上看着"我明明关了"，查半天。字符串一律当场红。
@@ -411,6 +413,8 @@ def emit(decks=None):
         L.append('      onTable: %s,' % ('true' if d.get('onTable') else 'false'))
         L.append('      addIfMissing: %s,' % ('true' if d.get('addIfMissing') else 'false'))
         L.append('      seed: %s,' % ('true' if d.get('seed') else 'false'))
+        if isinstance(d.get('useRev'), bool):
+            L.append('      useRev: %s,' % ('true' if d['useRev'] else 'false'))
         L.append('      hidden: %s,' % ('true' if d.get('hidden') else 'false'))
         # ★ 2026-11-17：**牌组级纸边**（用户 2026-11-17 导出包把两副都关了）→ 新装机由
         #   data.js: builtinDeck() 直接带上，老装机由 applyBuiltinDeckFlags() 迁移。
@@ -818,10 +822,16 @@ DECK_PATCHES = {
          '代码里没有按 key 的硬引用；删除 = 删目录 + 资源图', []),
     ],
     'lovearmour': [
-        ('★ 2026-10-24 新建：由 stories（爱情 25）＋ aegis（防御 35）合并成 60 张，'
+        ('★ 2026-10-24 新建：由 stories（爱情 25）＋ aegis（防御 35）合并成 60 张；'
+         '2026-12-15 删去弗洛伊德／安娜·克莱因 19 张、改名 Love & Self（42 张）；'
          '牌面图外置 decks/lovearmour/faces → www/assets/deckimg/lovearmour（gen_lovearmour.py --check）；'
          '牌背沿用原 Amour 的深墨绿玫瑰心结盘（back.svg 跟目录走）；'
          '卡带 styleKey=lovearmour（v3.css 里那条素字光晕）；旧两副已进「不打包.txt」。'
+         '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
+    ],
+    'psycho': [
+        ('2026-12-15 新建：精神分析牌组 8 张；牌面图外置（decks/psycho/faces → www/assets/deckimg/psycho，gen_psycho.py --check）；'
+         '牌背 back.svg 跟目录走；卡带 styleKey=psycho，默认开正逆位；'
          '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
     ],
 }

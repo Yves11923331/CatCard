@@ -644,7 +644,7 @@ function project(d) {
     const want = { nameBgStyle: LAE.cardStyle && LAE.cardStyle.nameBgStyle,
                    kwBgStyle: LAE.cardStyle && LAE.cardStyle.kwBgStyle,
                    nameFont: LAE.cardStyle && LAE.cardStyle.nameFont };
-    ok(!!LAE.cardStyle, '★ 注册表里 Love & Armour 带出厂牌面样式 cardStyle');
+    ok(!!LAE.cardStyle, '★ 注册表里 Love & Self 带出厂牌面样式 cardStyle');
     Object.keys(want).forEach(k =>
       ok(LAE.cardStyle && LAE.cardStyle[k] === want[k],
         '★ cardStyle.' + k + ' = ' + want[k] + '（实际 ' + (LAE.cardStyle && LAE.cardStyle[k]) + '）'));
@@ -688,8 +688,8 @@ function project(d) {
        反过来，用户自己调过样式的卡一个字都不许碰。 */
     const worn = { id: 'deck-old', name: LAE.name, builtinKey: LAE.key, createdAt: 1,
       backImage: null, backTemplate: 'lovearmour', backColor: '#2e5447', useRev: false, cards: [
-        Object.assign(w.MoKa.data.withCardStyle({}), { id: 'o1', name: '压抑', keyword: '' }),
-        Object.assign(w.MoKa.data.withCardStyle({}), { id: 'o2', name: '否认', keyword: '', nameFs: 123 })
+        Object.assign(w.MoKa.data.withCardStyle({}), { id: 'o1', name: '师生', keyword: '' }),
+        Object.assign(w.MoKa.data.withCardStyle({}), { id: 'o2', name: '政府', keyword: '', nameFs: 123 })
       ] };
     const nFix = w.MoKa.data._applyBuiltinCardStyle([worn], LAE);
     ok(nFix === 1 && worn.cards[0].nameBgStyle === want.nameBgStyle && worn.cards[0].nameFont === want.nameFont,
@@ -714,7 +714,7 @@ function project(d) {
     ok(dirty.length === 0, '★★ 30 款自带配色：ui.js 不写行内 background/color' + (dirty.length ? '（脏了：' + dirty.join(',') + '）' : ''));
     // 出厂样式：Aegis 现在是素字
     ok(!!LAE.cardStyle && !!LAE.cardStyle.nameBgStyle && !!LAE.cardStyle.kwBgStyle,
-      '★ Love & Armour 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
+      '★ Love & Self 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
     /* ★★ 条高必须统一（用户提醒的"位置会抖动"）：
        字多的牌名会被自动缩字号（实测 A字牌组：2 字 0.144 ／ 7 字 0.078，差近一倍），
        块高跟着变 —— 药丸看不出来，**条**一眼就露（每张牌的条粗细都不一样）。
@@ -734,7 +734,7 @@ function project(d) {
      'scroll','bamboo','rice','carve','ledger','label','neon','halo','spot','glass','hex','notch',
      'stripe','dotgrid','gridpaper','sidebar','double','stitch','ribbon2','sqring','twinline',
      'emboss','deboss','gold','copper','velvet','papercut','holo','leather','mist'].forEach(k => { KNOWN[k] = 1; });
-    [['Love & Armour', LAE], ['64卦', gua]].forEach(function (it) {
+    [['Love & Self', LAE], ['64卦', gua]].forEach(function (it) {
       const nm = it[0], e = it[1];
       ok(!!e && !!e.cardStyle && KNOWN[e.cardStyle.nameBgStyle] && KNOWN[e.cardStyle.kwBgStyle],
         '★ ' + nm + ' 出厂样式写了、而且是合法样式 id（'
@@ -755,19 +755,19 @@ function project(d) {
      ============================================================ */
   group('3c5. 老装机的内容同步（整副重做：下线旧卡 + 补齐新牌单）');
   {
-    // 造一副"老装机上的 Aegis"：名字还是**改名前**的「心甲牌组」（重做前那 78 张的缩影）：
-    //   焦虑信号／预期 = 新牌单里已经没有的旧机制名（下线）
-    //   压抑 = 留用，且被用户改过（牌义 + 字号）→ 一个字都不许覆盖
+    // 造一副"老装机上的 Love & Armour"：牌组名还是**改名前**的旧名（oldNames 里记着）：
+    //   师生 = 留用，且被用户改过（牌义 + 字号）→ 一个字都不许覆盖
     //     ★ 2026-09-21：带上一个"对不上"的指纹 —— 那正是"用户改过"的判据（见 3c5b 组）
-    //   否认 = 留用、没改过（无指纹）→ 文案会被刷新成新牌单那一版（3c5b 钉这条）
-    //   ★ 牌组名本身也要就地改名：心甲牌组 → Aegis牌组（oldNames 那条路）
+    //   牺牲 = 留用、没改过（无指纹）→ 文案会被刷新成新牌单那一版（3c5b 钉这条）
+    //   压抑 / 否认 = 已从新牌单删除（retiredNames）→ 下线
+    //   ★ 牌组名本身也要就地改名：Love & Armour → Love & Self（oldNames 那条路）
     const old = { id: 'deck-old-aegis', name: 'Love & Armour', createdAt: 1, backImage: null, backTemplate: 'lovearmour',
       backColor: '#2e5447', useRev: false, cards: [
-        { id: 'c1', name: '压抑', keyword: '', meaning: '用户自己改过的一句话', color: 0, nameFs: 123,
+        { id: 'c1', name: '师生', keyword: '', meaning: '用户自己改过的一句话', color: 0, nameFs: 123,
           builtinHash: 'deadbeef' },
-        { id: 'c2', name: '隔离', keyword: '', meaning: '旧的隔离（会被刷新）', color: 6 },
-        { id: 'c3', name: '退行', keyword: '', meaning: '旧的退行（会被刷新）', color: 2 },
-        { id: 'c4', name: '否认', keyword: '', meaning: '旧的否认', color: 7 }
+        { id: 'c2', name: '牺牲', keyword: '', meaning: '旧的牺牲（会被刷新）', color: 6 },
+        { id: 'c3', name: '压抑', keyword: '', meaning: '旧的压抑（已退役）', color: 2 },
+        { id: 'c4', name: '否认', keyword: '', meaning: '旧的否认（已退役）', color: 7 }
       ] };
     const mine = { id: 'deck-mine', name: '我自己的牌组', createdAt: 1, cards: [
         { id: 'm1', name: '焦虑信号', keyword: '我自己也有一张', meaning: '别动我', color: 1 },
@@ -778,24 +778,26 @@ function project(d) {
     const fix = list.find(d => d.name === LAE.name) || { id: '(没找到)', cards: [] };
     const userDeck = list.find(d => d.name === '我自己的牌组') || { cards: [] };
     ok(!!fix && fix.id === 'deck-old-aegis',
-      '★ 老装机上那副（已叫 Love & Armour）被认出并就地同步，id 不变');
+      '★ 老装机上那副（旧名 Love & Armour）被认出、原地改名 Love & Self 并同步，id 不变');
     ok(fix.cards.length === LAE.cards.length,
-      '★ 同步后张数 = 注册表全量（旧 4 张里下线 2 张、其余命中，补进 ' + (LAE.cards.length - 2) + ' 张）→ ' + fix.cards.length + ' 张');
+      '★ 同步后张数 = 注册表全量（旧 4 张里下线 2 张、留用 2 张，补进 ' + (LAE.cards.length - 2) + ' 张）→ ' + fix.cards.length + ' 张');
     ok(fix.cards.every(c => LAE.cards.some(x => x.name === c.name)),
       '★ 同步后不留注册表里没有的旧卡名');
+    ok(!fix.cards.some(c => c.name === '压抑' || c.name === '否认'),
+      '★ 已退役的 19 张（抽检 压抑／否认）按 retiredNames 下线');
     ok(LAE.cards.every(c => fix.cards.some(x => x.name === c.name)), '★ 注册表里的卡一张不缺（' + LAE.cards.length + ' 张全在）');
-    const kept = fix.cards.find(c => c.name === '压抑');
+    const kept = fix.cards.find(c => c.name === '师生');
     ok(!!kept && kept.meaning === '用户自己改过的一句话' && kept.nameFs === 123,
       '★ 用户改过的卡**一个字都没被覆盖**（牌义 + 字号都还在）');
-    const fresh = fix.cards.find(c => c.name === '隔离');
-    ok(!!fresh && fresh.meaning === LAE.cards.find(c => c.name === '隔离').meaning,
-      '补齐进来的新卡内容 = 注册表那份');
+    const fresh = fix.cards.find(c => c.name === '牺牲');
+    ok(!!fresh && fresh.meaning === LAE.cards.find(c => c.name === '牺牲').meaning,
+      '★ 同名留用卡的旧文案被刷新为注册表那份');
     ok(userDeck.cards.length === 2 && userDeck.cards.some(c => c.name === '焦虑信号') && userDeck.cards.some(c => c.name === '预期')
        && userDeck.cards.every(c => c.meaning === '别动我' || c.meaning === '也别动我'),
       '★ 用户自己的牌组（同样有「焦虑信号」「预期」两张）完全没被碰 —— 重做只动内置那副');
     // 反复跑不会重复追加
     const before = fix.cards.length;
-    D9._syncBuiltinCards(list, armor);
+    D9._syncBuiltinCards(list, LAE);
     ok(D9.findDeck(fix.id).cards.length === before, '再跑一次同步不会重复追加（幂等）');
   }
 
@@ -817,70 +819,70 @@ function project(d) {
      ============================================================ */
   group('3c5b. ★ 同名卡跟着刷新文案（用户改过的不碰）');
   {
-    const srcBig = LAE.cards.find(c => c.name === '压抑');
-    const srcDial = LAE.cards.find(c => c.name === '否认');
+    const srcBig = LAE.cards.find(c => c.name === '师生');
+    const srcDial = LAE.cards.find(c => c.name === '牺牲');
     const JPG = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
     const OLDART = 'data:image/jpeg;base64,OLDARTAAAAAAAAAAAAA';   // "我们上一次发给他的那张图"
     const hashOf = boot(null).MoKa.data._imgHash;                  // 拿真身算指纹，不在测试里抄一份算法
     const stale = { id: 'deck-aeg2', name: LAE.name, builtinKey: LAE.key, createdAt: 1,
       backImage: null, backTemplate: 'lovearmour', backColor: '#2e5447', useRev: false, cards: [
         // ① 没文案指纹 + 旧文案 + 用户调过字号、**自己换过图**（图指纹对不上）→ 文案刷新，图和样式全留
-        { id: 'k1', name: '压抑', keyword: '旧词', meaning: '旧版的压抑文案', faceText: null,
+        { id: 'k1', name: '师生', keyword: '旧词', meaning: '旧版的师生文案', faceText: null,
           color: '#5b7cfa', nameFs: 88, image: JPG, builtinImgHash: '0:deadbeef' },
         // ② 指纹对不上 = 用户自己改过文案 → 一个字都不许动
-        { id: 'k2', name: '隔离', keyword: '我改的词', meaning: '我自己写的牌义', builtinHash: 'deadbeef' },
+        { id: 'k2', name: '政府', keyword: '我改的词', meaning: '我自己写的牌义', builtinHash: 'deadbeef' },
         // ③ 我们发出去的旧牌面图（图指纹对得上）→ 注册表换了新画，必须跟着换
-        { id: 'k3', name: '否认', keyword: '', meaning: '旧文案', image: OLDART,
+        { id: 'k3', name: '牺牲', keyword: '', meaning: '旧文案', image: OLDART,
           builtinImgHash: hashOf(OLDART) }
       ] };
     const w10 = boot({ 'moka.decks.v1': JSON.stringify([stale]) });
     const D10 = w10.MoKa.data;
     const fix10 = D10.listDecks().find(d => d.name === LAE.name);
-    const big = fix10.cards.find(c => c.name === '压抑');
+    const big = fix10.cards.find(c => c.name === '师生');
     ok(!!big && big.meaning === srcBig.meaning && big.keyword === srcBig.keyword,
-      '★★ 名字没变的卡（压抑）文案被刷新成注册表那一版');
+      '★★ 名字没变的卡（师生）文案被刷新成注册表那一版');
     ok(!!big && big.id === 'k1' && big.nameFs === 88 && big.image === JPG,
       '★ 刷新只换文案：卡 id、用户调的字号、他自己换的图都留着（图指纹对不上就永远不碰）');
     /* ★★ 这条是用户报的那个 bug 的回归测试（2026-09-27）：
        「有一张牌的图正常替换了、另一张没替换」——
        我们发出去的旧画，注册表换了新画之后必须跟着换。 */
-    const dial = fix10.cards.find(c => c.name === '否认');
+    const dial = fix10.cards.find(c => c.name === '牺牲');
     ok(!!dial && !!srcDial.image && dial.image === srcDial.image,
       '★★ 我们发的旧牌面图跟着新版更新（图指纹对得上 → 换成注册表那张）');
     ok(!!dial && dial.builtinImgHash === hashOf(dial.image),
       '★ 换完把图指纹更新成新的（不然下一次又会被当成"用户换的"）');
     ok(!!big && big.builtinHash === D10._cardContentHash(big),
       '★ 刷新后补上指纹（下次进来不会被重复改）');
-    const mine = fix10.cards.find(c => c.name === '隔离');
+    const mine = fix10.cards.find(c => c.name === '政府');
     ok(!!mine && mine.meaning === '我自己写的牌义' && mine.keyword === '我改的词',
       '★★ 用户自己改过文案的卡：一个字都没被覆盖（指纹对不上就永远不碰）');
     // 幂等：再跑一次，一张都不该变
     const snap = JSON.stringify(fix10.cards);
-    D10._syncBuiltinContent(D10.listDecks(), armor);
+    D10._syncBuiltinContent(D10.listDecks(), LAE);
     ok(JSON.stringify(D10.listDecks().find(d => d.name === LAE.name).cards) === snap,
       '再跑一次同步不会重复改动（幂等）');
   }
 
   /* ============================================================
-     3c5c. ★ 卡级 oldNames：老装机「内投」原地改名「内摄」（2026-11-06）
+     3c5c. ★ 卡级 oldNames：老装机「共治」原地改名「政府」（2026-11-06）
      —— 与「牌组级 oldNames」同名不同层：这里只改一张卡的名字，
         卡 id、位置、抽牌进度都不动；旧名靠 syncBuiltinContent 在验过指纹之后原地改。
      ============================================================ */
-  group('3c5c. ★ 卡级 oldNames：老装机「内投」原地改名「内摄」');
+  group('3c5c. ★ 卡级 oldNames：老装机「共治」原地改名「政府」');
   {
     const oldDeck = { id: 'deck-ren', name: LAE.name, builtinKey: LAE.key, createdAt: 1,
       backImage: null, backTemplate: 'lovearmour', backColor: '#2e5447', useRev: false,
       cards: LAE.cards.map(function (c) {
-        const oldName = (c.name === '内摄') ? '内投' : c.name;
+        const oldName = (c.name === '政府') ? '共治' : c.name;
         return { id: 'x-' + oldName, name: oldName, keyword: '', meaning: '旧文案', color: 0 };
       }) };
     const w = boot({ 'moka.decks.v1': JSON.stringify([oldDeck]) });
     const Dx = w.MoKa.data;
     const fix = Dx.listDecks().find(function (d) { return d.name === LAE.name; });
-    const got = fix.cards.filter(function (c) { return c.name === '内摄'; });
-    ok(got.length === 1 && got[0].id === 'x-内投',
-      '★ 老装机「内投」原地改名「内摄」：id 不变、只一张');
-    ok(!fix.cards.some(function (c) { return c.name === '内投'; }), '★ 旧名「内投」不残留');
+    const got = fix.cards.filter(function (c) { return c.name === '政府'; });
+    ok(got.length === 1 && got[0].id === 'x-共治',
+      '★ 老装机「共治」原地改名「政府」：id 不变、只一张');
+    ok(!fix.cards.some(function (c) { return c.name === '共治'; }), '★ 旧名「共治」不残留');
   }
 
   /* ============================================================
@@ -890,23 +892,29 @@ function project(d) {
        外框说层级（8 种）／骨架说族（15 副）／变量说具体是哪一种。
      这里钉住四件事：都有、都不一样、画得出来、不许引外部文件。
      ============================================================ */
-  group('3c6. Love & Armour 的牌面：61 张全是外置 jpg、名字走文字层');
+  group('3c6. Love & Self 的牌面：42 张全是外置 jpg、名字走文字层');
   {
     const A = B.find(e => e.key === 'lovearmour');
-    ok(!!A && A.cards.length === 61, '★ Love & Armour 61 张（爱情 26 + 防御 35）');
+    ok(!!A && A.cards.length === 42, '★ Love & Self 42 张（爱情 26 + 自我与人格 16）');
+    const retired19 = ['压抑','隔离','退行','抵消','投射','内摄','转向自身','反向形成','反转','升华',
+      '置换','认同攻击者','利他性屈从','否认','自我约束','禁欲','躁狂防御','分裂','投射性认同'];
+    ok(!!A && A.retiredNames.length === 19 &&
+       retired19.every(n => A.retiredNames.indexOf(n) >= 0) &&
+       A.retiredNames.every(n => !A.cards.some(c => c.name === n)),
+      '★ 删掉的 19 张全部进了 retiredNames、没混进现役名字');
     ok(A.cards.every(c => typeof c.image === 'string' && c.image.indexOf('assets/deckimg/lovearmour/') === 0),
-      '★ 61 张都带 image（外置 jpg 路径；2026-10-24 起不再内嵌 data:image/svg+xml）');
+      '★ 42 张都带 image（外置 jpg 路径；2026-10-24 起不再内嵌 data:image/svg+xml）');
     ok(A.cards.every(c => c.styleKey === 'lovearmour' && (c.art == null) && !c.band),
       '★ 每张 styleKey=lovearmour、art/band 都清空');
-    ok(A.cards.slice(26).every(c => !c.keyword), '★ 防御那 35 张关键词清空（爱情 26 张保留原关键词）');
+    ok(A.cards.slice(26).every(c => !c.keyword), '★ 自我与人格那 16 张关键词清空（爱情 26 张保留原关键词）');
     const imgs = A.cards.map(c => c.image);
-    ok(new Set(imgs).size === imgs.length, '★ 61 张 image 互不相同（每张一个图案）');
+    ok(new Set(imgs).size === imgs.length, '★ 42 张 image 互不相同（每张一个图案）');
     const dA = D.withCardStyle(A.cards[0]);
     const face = UI.faceHTML(dA);
     ok(face.indexOf('fc-img') > 0 && face.indexOf('deckimg/lovearmour/') > 0, '★ 牌面渲染出 .fc-img（外置图）');
     ok(face.indexOf('is-fc-lovearmour') > 0, '★ 牌面带 is-fc-lovearmour 类（素字光晕那条 CSS 用得上）');
     const real = D.listDecks().filter(d => d.name === A.name)[0];
-    ok(!!real && real.cards.length === 61, '★ 新装机真的建出了这副牌（61 张）');
+    ok(!!real && real.cards.length === 42, '★ 新装机真的建出了这副牌（42 张）');
     ok(real.cards.every(c => typeof c.image === 'string' && c.image.length > 20),
       '★★ 真牌组里每一张也带 image（走 builtinCard 这条路 —— art 当年就是在这漏过）');
     ok(D.withCardStyle(real.cards[0]).image === real.cards[0].image,
@@ -914,7 +922,7 @@ function project(d) {
     const css = fs.readFileSync(path.join(ROOT, 'css/v3.css'), 'utf8');
     ok(/\.tcard-face\.is-fc-lovearmour\s+\.fc-name/.test(css),
       '★ v3.css 有 .is-fc-lovearmour .fc-name 那条（素字光晕 + 字距）');
-    ok(D._builtinIdentityNames().indexOf('压抑') < 0, '★ 防御那 35 张的卡名不进「有身份」表（symbols:none）');
+    ok(D._builtinIdentityNames().indexOf('海伦') < 0, '★ 自我与人格那 16 张的卡名不进「有身份」表（symbols:none）');
   }
 
   /* ============================================================

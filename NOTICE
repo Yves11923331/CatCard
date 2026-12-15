@@ -37,8 +37,11 @@ app/ 下的源代码（HTML / CSS / JavaScript / Python / Java）、构建脚本
 
 三、其他牌面与插画
 ----------------------------------------------------------------
-  · Love & Armour（app/decks/lovearmour/、
+  · Love & Self（原名 Love & Armour；app/decks/lovearmour/、
     app/www/assets/deckimg/lovearmour/）：本项目制作与整理的原创牌面，
+    随项目分发，仅供个人非商业使用。
+  · psycho8（app/decks/psycho/、app/www/assets/deckimg/psycho/）：
+    本项目制作与整理的精神分析主题牌组；牌面与牌背使用 AI 辅助生成，
     随项目分发，仅供个人非商业使用。
   · Motif（app/decks/xiangchao/、
     app/www/assets/deckimg/xiangchao/）：本项目制作与整理的原创牌面，
