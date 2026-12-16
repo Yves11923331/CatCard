@@ -44,8 +44,15 @@
     applyTheme();
   }
   applyTheme();
+  /* 写盘状态判断（3.0.6 起状态带 v=2）。
+     旧版把"全内嵌备份超过 4MB、主动跳过"也记成 bakOk=false，商店大牌组装上后
+     每次冷启动都弹那条红条；现在 bakOk=false 只代表备份真的写入异常。 */
+  function bakWriteFailed(st) { return !!(st && Number(st.v) >= 2 && st.bakOk === false); }
+  function saveStatusBad(st) {
+    return !!(st && (!st.ok || st.unresolvedImgs || bakWriteFailed(st)));
+  }
 
-  const scenes = ['table', 'library', 'settings', 'lots', 'dice', 'chat', 'zhouyi'];
+  const scenes = ['table', 'library', 'settings', 'lots', 'dice', 'chat', 'zhouyi', 'shop'];
   let currentScene = 'table';
   /* ★★ 2026-10-15：主页（占卜桌）返回**防误触**用。 */
   const BACK_EXIT_MS = 2000;      // "再按一次退出"的时间窗（Android 惯例 2 秒）
@@ -77,6 +84,12 @@
     if (name === 'table') {
       global.MoKa.table.openTable();
     }
+    /* 商店是独立场景（抽屉进入），不再以弹窗叠在牌库上 */
+    if (name === 'shop') {
+      if (global.MoKa.shop) global.MoKa.shop.open();
+    } else if (global.MoKa.shop && global.MoKa.shop.close) {
+      global.MoKa.shop.close();
+    }
     /* ★ 周易桌：占卜桌的独立拷贝，自己有 openTable/init/back（见 scenes/zhouyi-table.js） */
     if (name === 'zhouyi' && global.MoKa.zhouyiTable) {
       global.MoKa.zhouyiTable.openTable();
@@ -107,13 +120,13 @@
         global.MoKa.table && global.MoKa.table.closePullTut) {
       global.MoKa.table.closePullTut(true, true);   // 切场景：强制收（不受 5 秒锁影响）
     }
-    // 神签 / 对话 / 周易 自己不带底部栏（周易桌照用户要求"没有底部栏"）
-    if (name !== 'lots' && name !== 'chat' && name !== 'zhouyi') {
+    // 神签 / 对话 / 周易 / 商店 自己不带底部栏（周易桌照用户要求"没有底部栏"）
+    if (name !== 'lots' && name !== 'chat' && name !== 'zhouyi' && name !== 'shop') {
       const tb = document.getElementById('tabbar');
       if (tb) tb.style.display = '';
     } else {
       const tb = document.getElementById('tabbar');
-      if (tb) tb.style.display = 'none';      // 神签 / 对话：底栏换成本场景自己的
+      if (tb) tb.style.display = 'none';      // 这些场景不显示通用底栏
     }
     // 牌库页有自己的页面栈(首页/牌组/编辑), 保持原状即可
   }
@@ -146,6 +159,7 @@
     if (currentScene === 'dice' && global.MoKa.dice && global.MoKa.dice.back && global.MoKa.dice.back()) return true;
     if (currentScene === 'zhouyi' && global.MoKa.zhouyi && global.MoKa.zhouyi.back && global.MoKa.zhouyi.back()) return true;
     if (currentScene === 'zhouyi' && global.MoKa.zhouyiTable && global.MoKa.zhouyiTable.back && global.MoKa.zhouyiTable.back()) return true;
+    if (currentScene === 'shop' && global.MoKa.shop && global.MoKa.shop.back && global.MoKa.shop.back()) return true;
     if (currentScene === 'library' && lib && lib.back && lib.back()) return true;
     if (currentScene === 'chat' && global.MoKa.chat && global.MoKa.chat.back && global.MoKa.chat.back()) return true;
     if (currentScene !== 'table') { gotoScene('table'); return true; }
@@ -271,10 +285,10 @@
       function sigOf(st) {
         return (st && st.metaOk === false ? 'm' : '')
              + (st && st.unresolvedImgs ? 'i' : '')
-             + (st && st.bakOk === false ? 'b' : '');
+             + (bakWriteFailed(st) ? 'b' : '');
       }
       global.MoKa.data.onPersistError(function (st) {
-        if (st && st.ok && !st.unresolvedImgs && st.bakOk !== false) {
+        if (!saveStatusBad(st)) {
           bar.classList.add('is-hidden'); quiet = false; quietSig = null; return;
         }
         curSig = sigOf(st);
@@ -283,9 +297,9 @@
         if (txt) {
           txt.textContent = (st && st.unresolvedImgs)
             ? ('有 ' + st.unresolvedImgs + ' 张图片没存下来，这次改动重启可能回退')
-            : (!st || st.metaOk === false)
+            : (!st || st.metaOk === false || st.ok === false)
               ? '这次改动没存到手机上（存储写入失败），请导出备份后重试'
-              : '备份没能更新（可能是空间不足），图片恢复能力变弱了';
+              : '备份没能更新（存储写入异常），主要数据已保存；建议导出备份';
         }
         bar.classList.remove('is-hidden');
       });
@@ -309,15 +323,15 @@
       var st0 = (D0.storedSaveStatus && D0.storedSaveStatus()) ||
                 (D0.lastSaveStatus && D0.lastSaveStatus());
       var bar0 = document.getElementById('save-warn');
-      if (bar0 && st0 && !(st0.ok && !st0.unresolvedImgs && st0.bakOk !== false)) {
+      if (bar0 && st0 && saveStatusBad(st0)) {
         bar0.classList.remove('is-hidden');
         var t0 = document.getElementById('save-warn-txt');
         if (t0) {
           t0.textContent = st0.unresolvedImgs
             ? ('有 ' + st0.unresolvedImgs + ' 张图片没存下来，这次改动重启可能回退')
-            : (st0.metaOk === false)
+            : (st0.metaOk === false || st0.ok === false)
               ? '上次的改动没存到手机上（存储写入失败），请导出备份后重试'
-              : '备份没能更新（可能是空间不足），图片恢复能力变弱了';
+              : '备份没能更新（存储写入异常），主要数据已保存；建议导出备份';
         }
       }
     } catch (e) {}
@@ -325,6 +339,7 @@
     global.MoKa.table.init();
     global.MoKa.library.init();
     global.MoKa.editor.init();
+    if (global.MoKa.shop) global.MoKa.shop.init();   // 商店独立场景：绑定返回/刷新/安装
     // 设置：先把用户设的牌面尺寸应用到 :root（必须在 table 之后，table 读的就是这个变量）
     if (global.MoKa.settings) global.MoKa.settings.init();
     /* ★ 2026-10-12：抽屉底部的版本号从这里灌 —— **别再在 index.html 里写死**。

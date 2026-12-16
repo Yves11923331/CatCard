@@ -245,6 +245,27 @@ async function testFailedMetaGc(backend) {
   assert.equal(reopened.data.findDeck(kept.id).cards[0].image, PNG);
 }
 
+async function testBackupSizeSkip() {
+  const storage = makeStorage();
+  const idb = makeIdb();
+  const { data } = await boot(storage, idb);
+  const BIG = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024 + 64);
+  data.importDeck({ name: '大牌组', cards: [{ name: '大牌面', image: BIG }] });
+  const saved = await data.flushPersist();
+  assert.equal(saved.ok, true, '主数据应保存成功');
+  assert.equal(saved.metaOk, true, '主元数据写盘成功');
+  assert.equal(saved.bakOk, true, '超过 4MB 主动跳过兜底备份不算备份失败');
+  assert.equal(saved.bakSkipped, true, '如实记录兜底备份因体积跳过');
+  assert.equal(saved.v, 2, '落盘状态带 v=2 标记');
+  assert.equal(storage.getItem(BAK), null, '大牌组不会硬写一份超过上限的内嵌备份');
+  const last = JSON.parse(storage.getItem('moka.lastSave'));
+  assert.equal(last.v, 2);
+  assert.equal(last.bakOk, true);
+  assert.equal(last.bakSkipped, true);
+  assert.equal(last.ok, true);
+  assert.equal(last.unresolvedImgs, 0);
+}
+
 async function testImport(route, outcome) {
   const storage = makeStorage();
   const idb = makeIdb();
@@ -308,6 +329,7 @@ async function testImport(route, outcome) {
 
 const cases = [
   ['IDB 请求成功不等于事务提交（写入及删除）', testTransactions],
+  ['大牌组的兜底备份超过 4MB 只跳过，不算写盘失败', testBackupSizeSkip],
   ...['idb', 'ls'].flatMap(backend => [
     [`${backend}：删除后同会话重导相同图片并重开`, () => testReimport(backend)],
     [`${backend}：主元数据写失败，GC 保留旧引用`, () => testFailedMetaGc(backend)]

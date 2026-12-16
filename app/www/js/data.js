@@ -20,6 +20,12 @@
   /* 上一次落盘的结果（几十字节）。为什么要有它：lastSaveStatus 是模块级变量，
      冷启动恒为初值 {ok:true}，于是 app.js 那句"上次就没存上、一进来就该看到"永远空转。 */
   const LS_LAST_SAVE = 'moka.lastSave';
+  /* 全内嵌图的救援备份（localStorage 里那份 .bak）上限。
+     ★ 2026-12-16：它只是小数据时的兜底；商店大牌组的内嵌备份很容易超过 4MB。
+       超限 = 主动跳过，不再算"备份失败"（媒体早已在 IDB，主数据也写成功了）。 */
+  const BAK_MAX_BYTES = 4 * 1024 * 1024;
+  /* 落盘状态格式版本：v2 起 bakOk=false 才代表真正的写入异常（旧版把"超过 4MB 不写"也当失败） */
+  const SAVE_STATUS_V = 2;
 
   /* ---------- 小工具 ---------- */
   /* id 的随机尾巴也走统一随机源 —— 同一毫秒连建两张卡也不会撞 */
@@ -1351,7 +1357,7 @@
      调用方一律以为写成功了 —— 内存和库就这么静默分叉，重启整体回退。
      现在返回 { ok, metaOk, bakOk, unresolvedImgs, err }，并把失败通过 onPersistError
      通知外壳（app.js 挂一条常驻黄条），用户当场就知道"这次没存上"。 */
-  let lastSaveStatus = { ok: true, metaOk: true, bakOk: true, unresolvedImgs: 0, err: null };
+  let lastSaveStatus = { v: SAVE_STATUS_V, ok: true, metaOk: true, bakOk: true, bakSkipped: false, unresolvedImgs: 0, err: null };
   let _bakSkipLogged = false;      // 急救路径只在极端情况下走，日志别刷屏
   const persistErrorHandlers = [];
   function onPersistError(fn) { if (typeof fn === 'function') persistErrorHandlers.push(fn); }
@@ -1366,7 +1372,7 @@
     if (_rescueReadonly) {
       if (!_rescueWarned) {
         _rescueWarned = true;
-        lastSaveStatus = { ok: false, metaOk: false, bakOk: false, unresolvedImgs: 0, err: new Error('rescue-readonly') };
+        lastSaveStatus = { v: SAVE_STATUS_V, ok: false, metaOk: false, bakOk: false, bakSkipped: false, unresolvedImgs: 0, err: new Error('rescue-readonly') };
         emitPersistError(lastSaveStatus);
       }
       return Promise.resolve(lastSaveStatus);
@@ -1384,7 +1390,7 @@
           unresolvedImgs = built.unresolvedImgs || 0;
         } catch (e) {
           console.error('构造存盘数据失败', e);
-          lastSaveStatus = { ok: false, metaOk: false, bakOk: false, unresolvedImgs: 0, err: e };
+          lastSaveStatus = { v: SAVE_STATUS_V, ok: false, metaOk: false, bakOk: false, bakSkipped: false, unresolvedImgs: 0, err: e };
           emitPersistError(lastSaveStatus);
           return lastSaveStatus;
         }
@@ -1410,6 +1416,7 @@
            ★ 只有当图片**真的补回内存**了才写：不然写进去的是一串 idb: 标记，
              会把上一份能救命的备份覆盖掉（迁移先落盘就会这样，实测踩到）。 */
         let bakOk = true;
+        let bakSkipped = false;
         try {
           if (metaOk && imagesHydrated) {
             // 用本趟提交的快照恢复内嵌图，避免把等写盘期间的新编辑混进备份。
@@ -1427,10 +1434,12 @@
             const inlineTxt = JSON.stringify(inline);
             /* ★ 2026-09-23 回退记录：这里一度把上限从 4MB 收到 1MB、还加了"总占用>4MB 就不写" ——
                理由是怀疑存储被顶满导致签文写不进去。用户不接受（少一份救命备份），已退回原样。 */
-            if (inlineTxt.length <= 4 * 1024 * 1024) {
+            if (inlineTxt.length <= BAK_MAX_BYTES) {
               localStorage.setItem(LS_DECKS + '.bak', inlineTxt);
             } else {
-              bakOk = false;              // 太大写不下 → 报出来（这份备份是丢图时的最后一道）
+              // 超过上限是"装不下这份兜底备份"，不是这次写盘失败：
+              // 主记录（图片在 IDB）已经存好，不弹常驻红条，也不覆盖旧备份。
+              bakSkipped = true;
             }
           }
         } catch (bakErr) { bakOk = false; }
@@ -1472,7 +1481,7 @@
         } catch (e3) { /* 清理失败不影响主流程 */ }
 
         const ok = metaOk;
-        lastSaveStatus = { ok: ok, metaOk: metaOk, bakOk: bakOk, unresolvedImgs: unresolvedImgs, err: null };
+        lastSaveStatus = { v: SAVE_STATUS_V, ok: ok, metaOk: metaOk, bakOk: bakOk, bakSkipped: bakSkipped, unresolvedImgs: unresolvedImgs, err: null };
         /* ★★ 2026-10-15：**成功也要通知**（原来只在失败时 emit）。
            订阅方（app.js 的 #save-warn）靠"看到一次成功就把黄条收起来"，
            可成功从来不通知 → 那个"收起"分支**永远不可能执行**：
@@ -1485,7 +1494,8 @@
            所以 app.js 首屏那句"上次就没存上、一进来就该看到"一直是空转。 */
         try {
           localStorage.setItem(LS_LAST_SAVE, JSON.stringify({
-            ok: ok, metaOk: metaOk, bakOk: bakOk, unresolvedImgs: unresolvedImgs, t: Date.now()
+            v: SAVE_STATUS_V, ok: ok, metaOk: metaOk, bakOk: bakOk, bakSkipped: bakSkipped,
+            unresolvedImgs: unresolvedImgs, t: Date.now()
           }));
         } catch (e0) {}
         return lastSaveStatus;
@@ -1697,6 +1707,64 @@
     cleanFakeSymbols([copy]);                                          // 导入进来的也顺手清一遍
     loadDecks().push(copy); addToTable(copy.id); persist(); emit();   // 克隆出来的也默认上桌
     return clone(copy);
+  }
+
+  /* ============================================================
+   * 商店牌组的“来历”与更新（3.0.6 / 374）
+   * ------------------------------------------------------------
+   * 不把 storeId 等字段放进导出/克隆：导出再导入就是用户自己的牌组，
+   * 不应该再被商店远程更新；克隆也不继承归属（否则一副牌会有两个主）。
+   * storeHash = 安装/上次更新时整副牌（内容+样式+图）的指纹；
+   *   与当前指纹不一致就当作“用户改过”，商店更新绝不直接覆盖。
+   * ============================================================ */
+  function markDeckStore(id, info) {
+    const d = findDeck(id); if (!d) return false;
+    info = info || {};
+    if (info.storeId) d.storeId = String(info.storeId);
+    if (info.storeVersion) d.storeVersion = String(info.storeVersion);
+    if (info.storeHash) d.storeHash = String(info.storeHash);
+    persist(); emit();
+    return true;
+  }
+
+  function clearDeckStore(id) {
+    const d = findDeck(id); if (!d) return false;
+    delete d.storeId; delete d.storeVersion; delete d.storeHash;
+    persist(); emit();
+    return true;
+  }
+
+  /* 商店更新：整副替换内容，但保留本机牌组 id / createdAt / hidden；
+     名字尽量跟随新版，撞别的牌组就保持原名。 */
+  function updateDeckFromStore(id, deckObj, info) {
+    if (!deckObj || !Array.isArray(deckObj.cards)) return null;
+    const decks = loadDecks();
+    const d = decks.find(function (x) { return x.id === id; });
+    if (!d) return null;
+    const newName = String(deckObj.name || '').trim();
+    if (newName && newName !== d.name && !decks.some(function (x) { return x !== d && x.name === newName; })) {
+      d.name = newName;
+    }
+    d.backImage = deckObj.backImage || null;
+    d.backTemplate = deckObj.backTemplate || null;
+    d.backColor = deckObj.backColor || '#8a7a3a';
+    d.backEdge = deckObj.backEdge !== false;
+    d.faceEdge = deckObj.faceEdge !== false;
+    d.useRev = !!deckObj.useRev;
+    d.hiRes = !!deckObj.hiRes;
+    d.cards = (deckObj.cards || []).map(function (c) {
+      var nc = withCardStyle(Object.assign({}, c));
+      nc.id = uid('card');
+      return nc;
+    });
+    if (info) {
+      if (info.storeId) d.storeId = String(info.storeId);
+      if (info.storeVersion) d.storeVersion = String(info.storeVersion);
+      if (info.storeHash) d.storeHash = String(info.storeHash);
+    }
+    cleanFakeSymbols([d]);
+    persist(); emit();
+    return clone(d);
   }
 
   // 设置牌组是否启用“正逆位”
@@ -1917,6 +1985,7 @@
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
     appendCardsToDeck, uniqueDeckName, importDeck, withCardStyle, cardStyleDefaults, setUseRev, setDeckHiRes,
+    markDeckStore, clearDeckStore, updateDeckFromStore,
     addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,

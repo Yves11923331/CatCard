@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* 猫卡 · 牌组商店走查（jsdom + 真实 ZIP）
  * 用法：node app/test/走查-牌组商店.js
- * 覆盖：SHA-256、清单/包校验、展开卡片、版权显示、下载安装、校验失败拒绝、路径穿越拒绝、HTML 转义。
+ * 覆盖：抽屉入口（商店在周易下面）、独立场景（非弹窗）、SHA-256、清单/包校验、
+ * 展开卡片、版权显示、下载安装、牌组更新（原地/另存副本/旧版）、校验失败拒绝、路径穿越拒绝、HTML 转义。
  */
 'use strict';
 const fs = require('node:fs');
@@ -47,11 +48,11 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     ok(bad2, '清单里的 SHA-256 格式错误被拒绝');
     let bad3 = false;
     try { S._validCatalog({ format: 1, decks: [{ id: 'x', name: 'x', pack: 'p.zip', sha256: 'a'.repeat(64), size: 999999999, tags: [] }] }); }
-    catch (e) { bad3 = /20 MB/.test(e.message); }
-    ok(bad3, '超过 20 MB 的牌组包被拒绝');
+    catch (e) { bad3 = /40 MB/.test(e.message); }
+    ok(bad3, '超过 40 MB 的牌组包被拒绝');
   }
 
-  console.log('== 2. 牌库页可展开卡片、下载安装与错误路径');
+  console.log('== 2. 抽屉入口、独立商店场景、下载安装与错误路径');
   const html = stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
   const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });
   const w = dom.window;
@@ -62,8 +63,13 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   /* jsdom 里 JSZip 的异步任务调度不会自己醒来：测试改用 Node 的同一份 JSZip 实现
      （真实 WebView/浏览器走页面里的 JSZip）。 */
   w.JSZip = { loadAsync: (u8) => JSZip.loadAsync(Buffer.from(u8)) };
+  /* 这一套只测商店；app.js 启动时会初始化所有场景模块，这里用最小桩顶住宿主，
+     好让「抽屉 → gotoScene('shop') → 独立场景」这条真路径能跑起来。 */
+  w.MoKa.table = { init() {}, openTable() {}, hideMeaning() {}, hideCover() {}, syncPiles() {} };
+  w.MoKa.editor = { init() {}, leave() {}, open() {}, back() {}, resume() {} };
+  w.eval(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8'));
   const D = w.MoKa.data, S = w.MoKa.shop, L = w.MoKa.library;
-  L.init();
+  await waitFor(() => w.MoKa.app && w.document.querySelector('#lib-home #btn-new-deck'), 'app 初始化');
 
   // 真实 ZIP：2 张牌 + 1 张图 + 牌背图
   const deck = {
@@ -86,7 +92,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
         backTemplate: null, backColor: '#8a7a3a', useRev: false, hiRes: false,
         backEdge: true, faceEdge: true,
         cards: [
-          { name: '测试一', keyword: '关键词', meaning: '牌义一', color: 0, imagePath: 'images/0.png' },
+          { name: opts.card1Name || '测试一', keyword: '关键词', meaning: opts.meaning || '牌义一', color: 0, imagePath: 'images/0.png' },
           { name: '测试二', keyword: '', meaning: '', color: 1, imagePath: null }
         ]
       }
@@ -114,19 +120,44 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   responses[baseUrl + 'catalog.json'] = catalogBytes;
   responses[baseUrl + 'packs/testdeck/1.0.0.zip'] = goodBytes;
   responses[baseUrl + 'covers/test.png'] = new Uint8Array([0]);
+  function activateCatalog(version, bytes, extraDecks) {
+    const c = JSON.parse(JSON.stringify(catalog));
+    c.decks[0].version = version;
+    c.decks[0].pack = 'packs/testdeck/' + version + '.zip';
+    c.decks[0].size = bytes.length;
+    c.decks[0].sha256 = hashOf(bytes);
+    c.decks = c.decks.concat(extraDecks || []);
+    responses[baseUrl + 'catalog.json'] = new TextEncoder().encode(JSON.stringify(c));
+    responses[baseUrl + c.decks[0].pack] = bytes;
+    return c;
+  }
   w.fetch = async function (url) {
     const b = responses[String(url)];
     if (!b) return { ok: false, status: 404 };
     return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };
   };
+  function openShop() {
+    w.document.querySelector('.drawer-item[data-goto="shop"]').click();
+  }
 
-  ok(!!w.document.querySelector('#btn-shop'), '牌库页顶部出现「商店」入口按钮');
-  ok(!w.document.querySelector('#shop-layer.is-on') && !w.document.querySelector('.shop-deck'), '未打开时不渲染商店列表（不追加在牌组后面）');
-  w.document.querySelector('#btn-shop').click();
+  const drawerItems = Array.from(w.document.querySelectorAll('#drawer .drawer-item[data-goto]'));
+  const shopIndex = drawerItems.findIndex(b => b.dataset.goto === 'shop');
+  const zhouyiIndex = drawerItems.findIndex(b => b.dataset.goto === 'zhouyi');
+  ok(shopIndex >= 0 && shopIndex === zhouyiIndex + 1, '抽屉里「商店」入口紧跟在「周易」下面');
+  ok(shopIndex >= 0 && /商店/.test(drawerItems[shopIndex].textContent), '抽屉里的入口是「商店」');
+  ok(!w.document.querySelector('#btn-shop') && !w.document.querySelector('.lib-shop-btn'), '牌库页顶部旧的「商店」按钮已撤掉');
+  ok(!!w.document.querySelector('#scene-shop.scene[data-scene="shop"] #shop-page'), '商店有独立场景（scene-shop）和页面容器');
+  ok(!w.document.querySelector('#shop-layer') && !w.document.querySelector('.shop-sheet[role="dialog"]'), '商店不再是弹窗（没有 shop-layer / dialog）');
+  ok(!w.document.querySelector('.shop-deck') && !w.document.querySelector('#scene-shop.is-active'), '未进入时不渲染商店清单、场景未激活');
+  openShop();
   await waitFor(() => w.document.querySelectorAll('.shop-deck').length === 1, '商店清单渲染');
-  ok(S._state.open === true, '点击商店按钮打开弹窗');
-  ok(w.document.querySelector('#shop-layer.is-on .shop-sheet[role="dialog"]'), '商店是独立 modal 弹窗');
-  ok(w.document.body.classList.contains('shop-open'), '弹窗打开时锁定背景滚动');
+  ok(S._state.open === true, '点抽屉的「商店」入口打开商店');
+  ok(w.document.querySelector('#scene-shop.is-active'), '商店场景 scene-shop 被激活');
+  ok(!w.document.querySelector('#scene-table.is-active') && !w.document.querySelector('.shop-sheet'), '占卜桌隐藏，商店是独立页面而不是弹窗');
+  ok(!w.document.body.classList.contains('shop-open'), '不再给 body 加弹窗滚动锁');
+  ok(w.document.getElementById('tabbar').style.display === 'none', '商店场景不显示通用底栏');
+  ok(w.document.querySelector('#scene-shop .lib-head .lib-title').textContent.indexOf('牌组商店') >= 0, '独立界面有页面标题');
+  ok(!!w.document.querySelector('#scene-shop [data-shop-back]'), '独立界面左上角有返回键');
   ok(w.document.querySelector('.shop-deck-name').textContent === '商店测试牌组', '显示牌组名');
   ok(!w.document.querySelector('.shop-deck-detail'), '牌组卡片初始不展开详情');
   ok(w.__pwned !== 1, '未执行商店内容里的脚本');
@@ -171,13 +202,15 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   ok(/图片路径/.test(S._state.errors.badpath || ''), '路径穿越的牌组包被拒绝');
   ok(D.listDecks().length === count0, '路径穿越包不新增牌组');
 
-  console.log('== 4. 返回键先收起商店卡片');
-  ok(L.back() === true, '商店弹窗打开时返回键先被拦截');
-  ok(S._state.open === true && S._state.expanded === null, '先收起展开的牌组详情，弹窗仍打开');
-  ok(L.back() === true, '再按一次关闭整个商店弹窗');
-  ok(S._state.open === false && !w.document.querySelector('#shop-layer.is-on'), '返回键关闭商店弹窗');
-  ok(!w.document.body.classList.contains('shop-open'), '关闭后释放背景滚动锁');
-  ok(L.back() === false, '关闭后再返回交给上层');
+  console.log('== 4. 系统返回键：先收起商店卡片，再离开商店场景');
+  ok(w.MoKa.app.back() === true, '商店场景里返回键先被场景自己消化');
+  ok(S._state.open === true && S._state.expanded === null, '先收起展开的牌组详情，仍在商店');
+  ok(w.document.querySelector('#scene-shop.is-active'), '收起详情后商店场景仍激活');
+  ok(w.MoKa.app.back() === true, '再按一次离开商店');
+  ok(S._state.open === false && !w.document.querySelector('#scene-shop.is-active'), '返回键离开商店场景');
+  ok(w.document.querySelector('#scene-table.is-active'), '离开商店后回到占卜桌');
+  ok(w.document.getElementById('tabbar').style.display === '', '离开商店后通用底栏恢复');
+  ok(!w.document.querySelector('#scene-shop .shop-deck'), '离开时清掉商店页面内容');
 
   console.log('== 5. Android 原生桥回传协议（Base64 通道）');
   S._reset();
@@ -191,8 +224,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       });
     }
   };
-  L.renderHome();
-  w.document.querySelector('#btn-shop').click();
+  openShop();
   await waitFor(() => S._state.catalog && w.document.querySelectorAll('.shop-deck').length === 1, '原生桥加载清单');
   ok(S._state.catalog.decks[0].name === '商店测试牌组', '原生桥 Base64 编码/解码还原清单');
   const nativeBefore = D.listDecks().length;
@@ -201,9 +233,102 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   w.document.querySelector('.shop-install').click();
   await waitFor(() => S._state.busy === null && S._state.errors.testdeck === '' && D.listDecks().length === nativeBefore + 1, '原生桥下载安装');
   ok(D.listDecks().filter(d => d.name.indexOf('商店测试牌组') === 0).length === 2, '原生桥安装走同一导入流程（撞名自动加序号）');
-  w.document.querySelector('[data-shop-close]').click();
+  w.document.querySelector('#scene-shop [data-shop-back]').click();
   await tick();
-  ok(!w.document.querySelector('#shop-layer.is-on'), '关闭按钮可关闭商店弹窗');
+  ok(!w.document.querySelector('#scene-shop.is-active') && w.document.querySelector('#scene-table.is-active'),
+    '页面返回键可回到占卜桌');
+
+  console.log('== 6. 牌组更新：未改动原地更新');
+  const installed1 = D.listDecks().filter(d => d.storeId === 'testdeck')[0];
+  ok(!!installed1, '安装后的牌组记录了商店来源 storeId');
+  ok(installed1.storeVersion === '1.0.0', '安装后记录了商店版本 v1.0.0');
+  ok(!!installed1.storeHash && installed1.storeHash === S._deckFingerprint(installed1), '安装后记录了整副内容指纹');
+  {
+    const id = installed1.id;
+    const count0 = D.listDecks().length;
+    const pack11 = await makePack({ meaning: '新版牌义 1.1' });
+    activateCatalog('1.1.0', pack11);
+    S._reset();
+    openShop();
+    await waitFor(() => S._state.catalog && S._state.catalog.decks[0].version === '1.1.0' &&
+      w.document.querySelector('[data-store-id="testdeck"]'), '载入 v1.1.0 清单');
+    w.document.querySelector('[data-shop-toggle="testdeck"]').click();
+    await tick();
+    ok(/更新至 v1\.1\.0/.test(w.document.querySelector('.shop-install').textContent), '未改动 + 有新版本：按钮是原地更新');
+    ok(/原地更新/.test(w.document.querySelector('.shop-hint').textContent), '提示会原地更新且保留本机设置');
+    w.document.querySelector('.shop-install').click();
+    await waitFor(() => S._state.busy === null && D.findDeck(id).storeVersion === '1.1.0' &&
+      w.document.querySelector('.shop-badge') && /已安装 v1\.1\.0/.test(w.document.querySelector('.shop-badge').textContent),
+      '原地更新完成并刷新标记');
+    ok(D.listDecks().length === count0, '原地更新不新增牌组');
+    const d1 = D.findDeck(id);
+    ok(!!d1 && d1.cards[0].meaning === '新版牌义 1.1', '牌组 id 不变，内容已换成新版');
+    ok(D.listDecks().filter(x => x.storeId === 'testdeck').length === 1, '只保留一个商店管理来源');
+    ok(d1.storeHash === S._deckFingerprint(d1), '更新后重新记录指纹');
+
+    console.log('== 7. 本机改过的牌组：不覆盖，另存新版副本');
+    D.updateCard(id, d1.cards[0].id, { meaning: '本机改过的牌义' });
+    await D.flushPersist();
+    const pack12 = await makePack({ meaning: '新版牌义 1.2' });
+    activateCatalog('1.2.0', pack12);
+    S._reset();
+    openShop();
+    await waitFor(() => S._state.catalog && S._state.catalog.decks[0].version === '1.2.0' &&
+      w.document.querySelector('[data-store-id="testdeck"]'), '载入 v1.2.0 清单');
+    w.document.querySelector('[data-shop-toggle="testdeck"]').click();
+    await tick();
+    ok(/安装新版（另存副本）/.test(w.document.querySelector('.shop-install').textContent), '本机改过 + 有新版本：另存副本');
+    ok(/不会覆盖/.test(w.document.querySelector('.shop-hint').textContent), '提示不会覆盖本机修改');
+    const countBefore = D.listDecks().length;
+    w.document.querySelector('.shop-install').click();
+    await waitFor(() => S._state.busy === null && !D.findDeck(id).storeId &&
+      D.listDecks().some(x => x.storeId === 'testdeck' && x.storeVersion === '1.2.0'), '修改后安装新版副本');
+    ok(D.listDecks().length === countBefore + 1, '另存副本新增一副牌组');
+    const old = D.findDeck(id);
+    ok(old.cards[0].meaning === '本机改过的牌义', '旧牌组保留本机修改的内容');
+    ok(!old.storeId && !old.storeVersion && !old.storeHash, '旧牌组不再被商店远程托管');
+    const managed = D.listDecks().filter(x => x.storeId === 'testdeck')[0];
+    ok(managed.id !== id, '商店管理权转到新副本');
+    ok(managed.cards[0].meaning === '新版牌义 1.2' && managed.storeVersion === '1.2.0', '新副本内容与版本正确');
+    ok(D.listDecks().filter(x => x.storeId === 'testdeck').length === 1, '管理来源仍只有一个');
+
+    console.log('== 8. 同版本再次安装：只另存，不抢管理权');
+    const managedId = managed.id;
+    S._reset();
+    openShop();
+    await waitFor(() => S._state.catalog && S._state.catalog.decks[0].version === '1.2.0' &&
+      w.document.querySelector('[data-store-id="testdeck"]'), '再次载入 v1.2.0 清单');
+    w.document.querySelector('[data-shop-toggle="testdeck"]').click();
+    await tick();
+    ok(/再次安装（另存副本）/.test(w.document.querySelector('.shop-install').textContent), '已是最新版本时显示再次安装');
+    const beforeIds = new Set(D.listDecks().map(x => x.id));
+    const before2 = D.listDecks().length;
+    w.document.querySelector('.shop-install').click();
+    await waitFor(() => S._state.busy === null && D.listDecks().length === before2 + 1, '同版本安装完成');
+    const copy = D.listDecks().filter(x => !beforeIds.has(x.id))[0];
+    ok(!!copy && !copy.storeId && !copy.storeVersion, '同版本副本不带商店管理标记');
+    ok(D.findDeck(managedId).storeId === 'testdeck', '原托管牌组继续由商店管理');
+
+    console.log('== 9. 旧版（无来源记录）同名牌组：提示旧版，不自动接管');
+    const legacy = D.createDeck('旧版牌组');
+    await D.flushPersist();
+    activateCatalog('1.2.0', pack12, [{
+      id: 'legacydeck', name: '旧版牌组', version: '1.0.0', author: '猫卡',
+      summary: '旧版安装', tags: ['测试'], cardCount: 2, size: pack12.length,
+      sha256: hashOf(pack12), cover: 'covers/test.png', pack: 'packs/legacydeck/1.0.0.zip',
+      license: '测试许可', attribution: ''
+    }]);
+    S._reset();
+    openShop();
+    await waitFor(() => S._state.catalog && w.document.querySelector('[data-store-id="legacydeck"]'), '载入旧版测试清单');
+    const legacyCard = w.document.querySelector('[data-store-id="legacydeck"]');
+    ok(/旧版/.test(legacyCard.querySelector('.shop-badge').textContent), '旧版同名牌组显示「旧版」标记');
+    w.document.querySelector('[data-shop-toggle="legacydeck"]').click();
+    await tick();
+    ok(/不会自动替换/.test(w.document.querySelector('.shop-hint').textContent), '旧版牌组不会被商店自动覆盖');
+    ok(/另存副本/.test(w.document.querySelector('.shop-install').textContent), '旧版牌组安装也走另存副本');
+    ok(!D.findDeck(legacy.id).storeId, '仅查看详情不会把旧版牌组自动纳入商店管理');
+  }
 
   console.log('\n----------------------------------------');
   if (fail) {

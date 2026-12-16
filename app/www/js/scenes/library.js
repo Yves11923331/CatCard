@@ -45,7 +45,6 @@
   /* 系统返回键：编辑页 → 牌组页 → 首页；已在首页返回 false（交给 app 回占卜桌） */
   function back() {
     if (hideManual()) return true;   // 说明弹层开着 → 返回键先关它（不是关整个牌库）
-    if (pages.home.classList.contains('is-active') && global.MoKa.shop && global.MoKa.shop.back && global.MoKa.shop.back()) return true;
     if (pages.editor.classList.contains('is-active') && global.MoKa.editor) { global.MoKa.editor.back(); return true; }
     if (pages.back.classList.contains('is-active')) { leaveBackGuarded(); return true; }   // 回它进来的地方（有改动先问）
     if (pages.deck.classList.contains('is-active')) { goHome(); return true; }
@@ -159,15 +158,12 @@
       '<div class="lib-head">' +
         '<div class="lib-title">我的牌组<span class="lib-sub" id="on-table-count">' +
           picked + '/' + total + ' 上桌</span></div>' +
-        '<button type="button" class="lib-shop-btn" id="btn-shop" aria-haspopup="dialog"><span aria-hidden="true">✦</span>商店</button>' +
         '<button type="button" class="btn-mini" id="btn-check-all">' + (picked === total && total ? '全不选' : '全选') + '</button>' +
         '<button type="button" class="btn-mini" id="btn-new-deck">＋ 新建</button>' +
       '</div>' +
       '<div class="lib-scroll">' + html + '</div>';
 
     pages.home.querySelector('#btn-new-deck').addEventListener('click', onCreateDeck);
-    const shopBtn = pages.home.querySelector('#btn-shop');
-    if (shopBtn) shopBtn.addEventListener('click', function () { if (global.MoKa.shop) global.MoKa.shop.open(); });
     // 勾选「上占卜桌」：只切换状态，点别处照旧进牌组页
     pages.home.querySelectorAll('[data-check]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {

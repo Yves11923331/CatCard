@@ -437,9 +437,14 @@
     <section id="scene-chat" class="scene" data-scene="chat">
       <div id="chat-page" class="lib-page is-active"></div>
     </section>
+
+    <!-- ======= 场景七: 商店（抽屉进入的独立界面，不再是弹窗）======= -->
+    <section id="scene-shop" class="scene" data-scene="shop">
+      <div id="shop-page" class="lib-page is-active"></div>
+    </section>
   </main>
 
-  <!-- 侧边抽屉（占卜桌左上角汉堡打开）：只放「神签」，其余留白给以后 -->
+  <!-- 侧边抽屉（占卜桌左上角汉堡打开）：各功能页面的入口 -->
   <div id="drawer-mask" class="drawer-mask is-hidden"></div>
   <aside id="drawer" class="drawer is-hidden" aria-hidden="true">
     <div class="drawer-head">
@@ -461,6 +466,10 @@
     <button class="drawer-item" type="button" data-goto="zhouyi">
       <span class="di"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 3.6c2.3 0 4.2 1.9 4.2 4.2S12 12 12 12s-4.2 1.9-4.2 4.2 1.9 4.2 4.2 4.2"/><circle cx="12" cy="7.8" r="1.05" fill="currentColor" stroke="none"/><circle cx="12" cy="16.2" r="1.05" fill="currentColor" stroke="none"/></svg></span>
       <span class="dt">周易<em>抽爻 · 看辞 · 搜卦</em></span>
+    </button>
+    <button class="drawer-item" type="button" data-goto="shop">
+      <span class="di"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 8.6h15.6l-1.2 11H5.4z"/><path d="M8.6 8.6V6.4a3.4 3.4 0 0 1 6.8 0v2.2"/><path d="M9.2 13h5.6"/></svg></span>
+      <span class="dt">商店<em>浏览 · 下载 · 更新牌组</em></span>
     </button>
     <div class="drawer-foot" id="drawer-ver">猫卡</div>
   </aside>

@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
 
     private static final String TAG = "CatCard";
     private static final int REQ_FILE_CHOOSER = 0x2328;   // 与桥的 REQ_IMPORT(0x2329) 错开
-    private static final int MAX_SHOP_BYTES = 20 * 1024 * 1024;   // 与 shop.js 的单包上限一致
+    private static final int MAX_SHOP_BYTES = 40 * 1024 * 1024;   // 与 shop.js 的单包上限一致（2026-12-16 高清商店包）
 
     /* ============================================================
        系统栏配色（2026-11-17 · 两次迭代：先「顶部信息栏是黑的」，后「换了包还是黑的」）
@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
                             if (code != 200) {
                                 err = "网络错误 " + code;
                             } else if (conn.getContentLength() > MAX_SHOP_BYTES) {
-                                err = "安装包过大（超过 20 MB）";
+                                err = "安装包过大（超过 40 MB）";
                             } else {
                                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                                 java.io.InputStream in = conn.getInputStream();
@@ -333,7 +333,7 @@ public class MainActivity extends Activity {
                                         if (total > MAX_SHOP_BYTES) { tooBig = true; break; }
                                         out.write(buf, 0, n);
                                     }
-                                    if (tooBig) err = "安装包过大（超过 20 MB）";
+                                    if (tooBig) err = "安装包过大（超过 40 MB）";
                                     else {
                                         b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
                                         ok = "1";
