@@ -16,6 +16,11 @@ const shots = process.env.SHOT_DIR;
       const base = remote ? path.resolve(store) : www;
       const f=path.resolve(base,decodeURIComponent(u.pathname.slice(remote?'/CatCard-Store/'.length:1)) || 'index.html');
       if (!f.startsWith(base+'/') || !fs.existsSync(f)) return r.fulfill({status:404,body:''});
+      // 仅测试页暴露内部几何，正式包不增加调试接口。
+      if(f===path.join(www,'js/scenes/dice.js')) return r.fulfill({contentType:'application/javascript',
+        body:fs.readFileSync(f,'utf8')
+          .replace('mesh.vertices.map(turn);','(window.projectedVertices=mesh.vertices.map(turn));')
+          .replace('M.dice = scene(false);','window.checkMesh={mesh,twelve,draw,transparency}; M.dice = scene(false);')});
       await r.fulfill({path:f,headers:{'access-control-allow-origin':'*'}});
     });
     await p.addInitScript(()=>{
@@ -26,18 +31,94 @@ const shots = process.env.SHOT_DIR;
     const snap=async name=>{if(shots){ await wait(350);await p.screenshot({path:path.join(shots,name+'.png')}); }};
     const go=n=>p.evaluate(n=>MoKa.app.gotoScene(n),n);
     await p.goto('http://localhost/');await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(2800);
-    await go('dice');await p.click('.cr-roll');await p.waitForSelector('#crystal-dice[aria-busy="false"]');
+    await go('dice');
+    const coverage=await p.evaluate(()=>{
+      const {mesh,twelve,draw,transparency}=window.checkMesh;
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=320;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      let gaps=0, frames=0;
+      // 用三维棱线投影求理论轮廓，不能用亮像素猜边界（星芒可能在轮廓外）。
+      const saved=transparency.slice();transparency.fill(0);
+      for(let k=0;k<3;k++) for(let to=0;to<12;to++) for(const t of [.13,.35,.61,.87,1]) {
+        draw(canvas,k,(to+5)%12,to,t);frames++;
+        const data=ctx.getImageData(0,0,320,320).data;
+        const points=window.projectedVertices.map(([x,y])=>[160+151*x,160+151*y]);
+        for(let y=0;y<320;y++) {
+          let left=320,right=-1;
+          for(const {a,b} of mesh.edges) {
+            const [x1,y1]=points[a],[x2,y2]=points[b];
+            if((y1>y+.5)===(y2>y+.5)) continue;
+            const x=x1+(x2-x1)*(y+.5-y1)/(y2-y1);
+            left=Math.min(left,x);right=Math.max(right,x);
+          }
+          for(let x=Math.ceil(left);x+.5<right-.5;x++) if(data[4*(y*320+x)+3]<100) gaps++;
+        }
+      }
+      transparency.splice(0,3,...saved);
+      return [mesh.vertices.length,mesh.edges.length,twelve.faces.length,
+        mesh.edges.every(e=>new Set(e.neighbors).size===2),frames,gaps];
+    });
+    assert.deepEqual(coverage,[20,30,12,true,180,0]);
+    console.log('星骰闭合：20 顶点、30 共边、12 面，180 帧不透明投影无内部断口');
+    await p.evaluate(()=>{
+      const rng=MoKa.random, take=rng.int;
+      window.diceCalls=[]; rng.int=n=>{window.diceCalls.push(n);return take(n);};
+    });
+    await p.click('.cr-roll');await snap('flight');await p.waitForSelector('#crystal-dice[aria-busy="false"]');
+    assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
     assert.equal(await p.locator('.cr-sky canvas').count(),3);await snap('astro');
-    await p.click('.cr-colors');await p.locator('[data-color="planet"]').evaluate(el=>{el.value='#34a789';el.dispatchEvent(new Event('input'));});
-    await snap('colors');await p.click('.cr-roll');
+    const palette=()=>p.locator('#cr-palette [data-color]').evaluateAll(nodes=>nodes.map(n=>n.value));
+    const values=()=>p.locator('.cr-sky canvas').evaluateAll(nodes=>nodes.map(n=>n.dataset.value));
+    const before=await palette(), rolled=await values();
+    await p.click('.cr-colors');
+    // 单像素可能恰落在不透明的随机符号上，改为比较正面区域的平均覆盖率。
+    const opacity=()=>p.evaluate(()=>{
+      const pixels=document.querySelector('.cr-sky canvas').getContext('2d').getImageData(110,110,100,100).data;
+      let sum=0;for(let i=3;i<pixels.length;i+=4) sum+=pixels[i];return sum/10000;
+    });
+    const originalAlpha=await opacity();assert(originalAlpha<255);
+    await p.locator('.cr-alpha').press('End');assert(await opacity()<originalAlpha);
+    await p.click('.cr-undo');assert.equal(await opacity(),originalAlpha);
+    await p.click('.cr-end');await p.fill('.cr-hex','#fe5412');
+    await p.click('.cr-start');assert.deepEqual(await palette(),before);
+    await p.click('[data-suite="2"]');
+    const selected=await palette();assert.equal(selected[3],before[3]);assert.notDeepEqual(selected,before);
+    await p.click('[data-target="yao"]');await p.click('[data-ink="#ae392d"]');
+    assert(await p.isVisible('.cr-preview'));assert.deepEqual(await palette(),[...selected.slice(0,3),'#ae392d']);
+    await snap('ink');await p.click('.cr-undo');assert.deepEqual(await palette(),selected);
+    await p.click('.cr-back');assert.deepEqual(await palette(),before);
+    assert.equal(await p.evaluate(()=>localStorage.getItem('moka.crystal.v1')),null);
+    await p.click('.cr-colors');await p.click('[data-target="sign"]');
+    await p.fill('.cr-hex','ZZZZZZ');assert.deepEqual(await palette(),before);
+    await p.fill('.cr-hex','#123abc');assert.equal((await palette())[1],'#123abc');
+    const rect=await p.locator('.cr-sv').boundingBox();
+    await p.mouse.move(rect.x+5,rect.y+5);await p.mouse.down();
+    await p.mouse.move(rect.x+rect.width*.7,rect.y+rect.height*.6,{steps:4});await p.mouse.up();
+    assert.notEqual((await palette())[1],'#123abc');await p.click('.cr-undo');assert.equal((await palette())[1],'#123abc');
+    await p.click('.cr-reset');assert.deepEqual(await palette(),before);
+    await p.click('[data-target="planet"]');await snap('colors');
+    await p.locator('[data-color="planet"]').evaluate(el=>{el.value='#34a789';el.dispatchEvent(new Event('input'));});
+    await p.click('.cr-end');await p.fill('.cr-hex','#be78dc');await p.locator('.cr-alpha').press('ArrowRight');
+    await p.click('.cr-roll');assert.deepEqual(await values(),rolled);
+    assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
     await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(3000);
     assert.equal(await p.inputValue('[data-color="planet"]'),'#34a789');assert.equal(await p.evaluate(()=>localStorage.getItem('moka.dice')),'old');
     await go('dice');await p.emulateMedia({reducedMotion:'reduce'});
-    for(const [width,height] of [[320,568],[412,915],[1280,720]]) {
+    await p.click('.cr-colors');await p.click('.cr-end');
+    assert.equal(await p.inputValue('.cr-hex'),'#BE78DC');assert.equal(await p.inputValue('.cr-alpha'),'39');
+    await p.click('.cr-back');
+    for(const [width,height] of [[320,568],[568,320],[412,915],[1280,720]]) {
       await p.setViewportSize({width,height});
       const ok=await p.evaluate(()=>{
         const el=document.querySelector('#crystal-dice');return el.scrollWidth<=el.clientWidth+1 && !!el.clientWidth && el.querySelector('canvas').getBoundingClientRect().width>55;
       });assert(ok, '布局 '+width);
+      await p.click('.cr-colors');
+      assert(await p.evaluate(()=>{
+        return ['.cr-scroll','#cr-palette','.cr-glass'].every(sel=>{
+          const el=document.querySelector(sel);return el.scrollWidth<=el.clientWidth+1;
+        });
+      }), '调色无水平溢出 '+width);
+      await p.click('.cr-back');
     }
     await p.setViewportSize({width:390,height:844});
     await go('zhouyi');await wait(800);

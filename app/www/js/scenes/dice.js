@@ -1,15 +1,32 @@
-/* 占星与周易共用水晶投影。所有面都固定在模型上，只有掷骰时才请求帧。 */
+/* 占星用十二面体水晶投影，周易用素墨立方体投影。只有掷骰时才请求帧。 */
 (function (win) {
   'use strict';
   const M = win.MoKa, RND = M.random;
   const key = 'moka.crystal.v1';
   const ids = ['planet', 'sign', 'house', 'yao'];
   const labels = ['行星', '星座', '宫位', '周易'];
-  const defaults = ['#c85880', '#7758ca', '#218e9d', '#117e78'];
+  const suites = [
+    ['星云', '#ca466f', '#7044c8', '#108c9c'], ['极光', '#198678', '#157abe', '#6545ad'],
+    ['琥珀', '#c87524', '#993948', '#335771'], ['月白', '#b9cddd', '#8d92c9', '#34718d'],
+    ['蔷薇', '#b63762', '#d28083', '#853f73'], ['孔雀', '#15675e', '#254797', '#c79148']
+  ];
+  const inks = [['松烟','#272927'],['朱砂','#ae392d'],['黛青','#264d60'],['松石','#266350'],['赭石','#884b32'],['雅紫','#634569']];
+  const defaults = [...suites[0].slice(1), inks[0][1]];
   const valid = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
   let saved;
   try { saved = JSON.parse(win.localStorage.getItem(key)); } catch (_) {}
-  const colors = ids.map((id,i) => saved && valid(saved[id]) ? saved[id] : defaults[i]);
+  const colors = ids.map((id,i) => saved && valid(saved[id]) ? saved[id].toLowerCase() : defaults[i]);
+  // 渐变末色默认随主色变化；旧版只存了四个主色，不覆盖用户原来的选择。
+  const ends = [0,1,2].map(i=>saved && valid(saved.ends?.[i]) ? saved.ends[i] : null);
+  const transparency = [0,1,2].map(i=>{
+    const n=saved?.transparency?.[i];
+    return Number.isInteger(n) && n>=0 && n<=80 ? n : 38;
+  });
+  function endColor(i) {
+    if(ends[i]) return ends[i];
+    const [h,s,v]=hsv(colors[i],0);
+    return toHex((h+[316,319,45][i])%360, Math.min(1,s*1.14),Math.max(.4,v*.86));
+  }
   const names = [
     '太阳 月亮 水星 金星 火星 木星 土星 天王星 海王星 冥王星 北交点 南交点',
     '白羊座 金牛座 双子座 巨蟹座 狮子座 处女座 天秤座 天蝎座 射手座 摩羯座 水瓶座 双鱼座',
@@ -55,20 +72,18 @@
   const ry = ([x,y,z],a) => [z*sin(a)+x*cos(a),y,z*cos(a)-x*sin(a)];
   const rz = ([x,y,z],a) => [x*cos(a)-y*sin(a),x*sin(a)+y*cos(a),z];
 
-  // 单位外接球：一个正面及其邻面，再将半球翻转得到背面。六面骰对面和为 7。
+  // 单位外接球：十二面体用于占星，立方体用于周易；后者相对面点数之和为 7。
   function model(cube) {
     const n = cube ? 4 : 5, z = cube ? 1 / Math.sqrt(3) : Math.sqrt((5 + 2 * Math.sqrt(5)) / 15);
     const r = Math.sqrt(1-z*z), step = TAU/n, a = cube ? PI/2 : Math.acos(1/Math.sqrt(5));
-    const faces = [];
+    const faces = [], local = Array.from({length:n}, (_,i) => {
+      const t = PI/2 + (i+.5)*step;
+      return [r*cos(t),r*sin(t),z];
+    });
     function face(value,x,b,y) {
       const twist = !cube && x ? PI : 0;
       const turn = p => ry(rz(rx(rz(p,twist),x),b),y);
-      const vertices = [];
-      for (let i=0;i<n;i++) {
-        const t = PI/2 + (i+.5)*step;
-        vertices.push(turn([r*cos(t),r*sin(t),z]));
-      }
-      faces[value] = { value, angles:[-y,-b,-x,-twist], vertices, u:turn([1,0,0]), v:turn([0,1,0]), normal:turn([0,0,1]) };
+      faces[value] = { value, angles:[-y,-b,-x,-twist], u:turn([1,0,0]), v:turn([0,1,0]), normal:turn([0,0,1]) };
     }
     face(0,0,0,0);
     if (cube) {
@@ -80,152 +95,396 @@
       }
     }
     face(cube ? 5 : 11,0,cube ? 0 : PI,PI);
-    return {faces,z,r};
+    return {faces,z,r,local};
   }
   const twelve = model(false), six = model(true);
 
-  // 周易骰的坐标是当前面的局部平面，点数和反光都随面转动。
-  function crystalFace(ctx, value, hex, light, front) {
-    const a = 1 / Math.sqrt(3);
-    ctx.scale(a,a);
-    function edge(r,corner) {
-      ctx.beginPath();
-      ctx.moveTo(0,-r);
-      ctx.arcTo(r,-r,r,0,corner); ctx.arcTo(r,r,0,r,corner);
-      ctx.arcTo(-r,r,-r,0,corner); ctx.arcTo(-r,-r,0,-r,corner);
-      ctx.closePath();
+  // 每个顶点只投影一次。相邻五边形共用顶点和棱线，不分别描边。
+  function weld({faces,local,z}) {
+    const vertices=[], edges=new Map();
+    for(const face of faces) {
+      face.indices=local.map(([x,y])=>{
+        const p=face.normal.map((n,i)=>z*n+x*face.u[i]+y*face.v[i]);
+        const found=vertices.findIndex(q=>p.every((n,i)=>Math.abs(n-q[i])<1e-8));
+        return found<0 ? vertices.push(p)-1 : found;
+      });
+      face.indices.forEach((a,i)=>{
+        const b=face.indices[(i+1)%5], id=Math.min(a,b)+':'+Math.max(a,b);
+        if(!edges.has(id)) edges.set(id,{a,b,neighbors:[]});
+        edges.get(id).neighbors.push(face.value);
+      });
     }
-    const body = ctx.createLinearGradient(-.8,-1,.65,1);
-    body.addColorStop(0,'#eaffffa8'); body.addColorStop(.16,hex+'c8');
-    body.addColorStop(.55,hex); body.addColorStop(.84,hex+'bc'); body.addColorStop(1,'#eefffeb5');
-    edge(1,.31);ctx.fillStyle=body;ctx.fill();
-    ctx.strokeStyle='#fffffde0';ctx.lineWidth=.026;ctx.stroke();
-    const shade=ctx.createLinearGradient(-.72,-1,.74,.93);
-    shade.addColorStop(0,'#ffffff8c');shade.addColorStop(.25,'#ffffff0a');
-    shade.addColorStop(.48,'#13204525');shade.addColorStop(.78,'#05153162');shade.addColorStop(1,'#f2ffff40');
-    edge(.88,.24);ctx.fillStyle=shade;ctx.fill();
-    ctx.strokeStyle='#fff6d886';ctx.lineWidth=.024;ctx.stroke();
-    ctx.save();ctx.clip();
-    const gleam=ctx.createLinearGradient(-.5,-1,.35,.91);
-    gleam.addColorStop(0,'#ffffff87');gleam.addColorStop(.32,'#ffffff05');
-    gleam.addColorStop(.33,'#ffffff28');gleam.addColorStop(.7,'#ffffff00');gleam.addColorStop(1,'#d9fff550');
-    ctx.fillStyle=gleam;ctx.fillRect(-1,-1,2,2);ctx.restore();
-    ctx.beginPath();ctx.moveTo(-.86,-.54);ctx.quadraticCurveTo(-.9,-.87,-.52,-.87);
-    ctx.strokeStyle='#ffffffcc';ctx.lineWidth=.045;ctx.stroke();
-    const points = [];
-    if (value%2) points.push([0,0]);
-    if (value>=2) points.push([-.46,-.46],[.46,.46]);
-    if (value>=4) points.push([-.46,.46],[.46,-.46]);
-    if (value===6) points.push([-.46,0],[.46,0]);
-    ctx.globalAlpha=front ? 1 : .52;
-    for (const [x,y] of points) {
-      const radius=value===1 ? .245 : .153;
-      const pearl=ctx.createRadialGradient(x-.045,y-.055,.005,x,y,radius);
-      pearl.addColorStop(0,light?'#62728c':'#ffffff');
-      pearl.addColorStop(.72,light?'#18243c':'#fff4d7');
-      pearl.addColorStop(1,light?'#091324':'#dbb776');
-      ctx.beginPath();ctx.arc(x,y,radius+.025,0,TAU);ctx.fillStyle='#0b142965';ctx.fill();
-      ctx.beginPath();ctx.arc(x,y+.012,radius,0,TAU);ctx.fillStyle=pearl;ctx.fill();
-      ctx.lineWidth=.017;ctx.strokeStyle='#fffbeaac';ctx.stroke();
-    }
+    return {vertices,edges:[...edges.values()]};
+  }
+  const mesh=weld(twelve);
+
+  const rgb = hex => hex.slice(1).match(/../g).map(h => parseInt(h,16));
+  const mix = (a,b,t) => `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`;
+  const luminance = ([r,g,b]) => .299*r+.587*g+.114*b;
+  function gradient(ctx,x,y,x2,y2,stops) {
+    const fill = ctx.createLinearGradient(x,y,x2,y2);
+    stops.forEach(([at,color])=>fill.addColorStop(at,color));
+    return fill;
+  }
+  function polygon(ctx,points,scale=1) {
+    ctx.beginPath();
+    points.forEach(([x,y]) => ctx.lineTo(x*scale,y*scale));
+    ctx.closePath();
+  }
+  function dot(ctx,x,y,r,fill) {
+    ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fillStyle=fill; ctx.fill();
   }
 
-  function mark(ctx,k,value,ink,scale) {
+  // 内缩立方体的投影轮廓外扩一圈圆弧，在三面交点也不留白缝。
+  function porcelain(ctx,turn) {
+    const hull = [];
+    const axes = [[1,0,0],[0,1,0],[0,0,1]].map(turn);
+    for (const [x,y] of axes) for (const d of [-1,1]) hull.push([x*d,y*d]);
+    hull.sort((a,b)=>Math.atan2(a[1],a[0])-Math.atan2(b[1],b[0]));
+    const pts = [];
+    let x=0,y=0;
+    for (const [dx,dy] of hull) { x+=dx; y+=dy; pts.push([x,y]); }
+    const cx=pts[2][0]/2, cy=pts[2][1]/2;
+    const bevel=.119, scale=2*(six.z-bevel);
+    const angles=hull.map(([dx,dy])=>Math.atan2(dy,dx)-PI/2);
+    ctx.beginPath();
+    pts.forEach(([px,py],i)=>ctx.arc((px-cx)*scale,(py-cy)*scale,bevel,angles[i],angles[(i+1)%6]));
+    ctx.closePath();
+    ctx.fillStyle=gradient(ctx,-.4,-.7,.3,.78,[[0,'#fffffc'],[.45,'#f1efe6'],[.74,'#fffef8'],[1,'#d6d4c8']]);
+    ctx.fill(); ctx.lineWidth=.012; ctx.strokeStyle='#9c9b8a4a'; ctx.stroke(); ctx.clip();
+  }
+  function porcelainFace(ctx,value,ink,nx,ny,nz) {
+    ctx.scale(six.z,six.z);
+    const light = Math.max(0,.78*nz-.48*nx-.38*ny);
+    const shade = [209,208,197], glaze = [255,255,250];
+    ctx.beginPath();
+    const a=.97, edge=.77;
+    ctx.moveTo(-edge,-a);
+    for(let i=0;i<4;i++) {
+      ctx.lineTo(edge,-a); ctx.quadraticCurveTo(a,-a,a,-edge); ctx.rotate(PI/2);
+    }
+    ctx.closePath();
+    ctx.fillStyle=gradient(ctx,-.7,-1,.5,1,[[0,mix(shade,glaze,Math.min(1,light+.28))],[.7,mix(shade,glaze,light+.01)],[1,mix(shade,glaze,light+.12)]]);
+    ctx.fill();
+    ctx.fillStyle=gradient(ctx,-1,-1,.26,.83,[[0,'#ffffff2a'],[.14,'#ffffffdb'],[.2,'#ffffff36'],[.43,'#fffffd00'],[1,'#fffbec24']]);
+    ctx.fill();
+    ctx.lineWidth=.035;
+    ctx.strokeStyle=gradient(ctx,0,-1,0,1,[[0,'#ffffffeb'],[.68,'#ffffff68'],[1,'#8279641c']]); ctx.stroke();
+    // 极浅墨色仍保留暗色凹口，侧面弱化，正面点数始终最醒目。
+    const rim = mix(ink,[32,29,24],.62);
+    const pigment = gradient(ctx,0,-.65,0,.65,[[0,mix(ink,[0,0,0],.2)],[1,mix(ink,[255,255,255],.06)]]);
+    ctx.globalAlpha = .42+.58*nz*nz;
+    const points = [];
+    if (value % 2 === 1) points.push([0, 0]);
+    if (value >= 2) points.push([-.46, -.46], [.46, .46]);
+    if (value >= 4) points.push([-.46, .46], [.46, -.46]);
+    if (value === 6) points.push([-.46, 0], [.46, 0]);
+    points.forEach(([x, y]) => {
+      const radius=value===1 ? .19 : .145;
+      dot(ctx,x,y+.021,radius+.012,'#ffffffbb');
+      dot(ctx,x,y-.01,radius+.012,rim);
+      dot(ctx,x,y+.004,radius-.013,pigment);
+    });
+  }
+
+  function mark(ctx,k,value,ink,scale,weight) {
+    ctx.save();
     ctx.scale(scale/12,scale/12);
     ctx.strokeStyle = ctx.fillStyle = ink;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = weight;
     if (k<2) {
       ctx.translate(-12,-12);
       ctx.stroke(glyphs[k][value]);
     } else {
-      ctx.font = 'bold 21px serif';
+      ctx.font = 'bold 22px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.fillText(String(value+1),0,7,21);
       if (k===2 && (value===5 || value===8)) ctx.fillRect(-3,9,6,1);
     }
+    ctx.restore();
   }
 
-  function draw(canvas,k,from,to,t) {
+  // 用屏幕坐标填充完整五边形，即使侧面几乎平行视线也不依赖接近奇异的变换矩阵。
+  function glassSurface(ctx,points,k,base,end,nx,ny,nz) {
+    const dark=[10,5,39], white=[255,250,255];
+    const key = -.48*nx-.76*ny+.42*nz;
+    const depth = .05+.24*(1-nz)+.26*Math.max(0,-key);
+    polygon(ctx,points);
+    // 用同一空间渐变贯穿各面；只降低玻璃的覆盖率，金属字、棱线和镜面光保持清晰。
+    ctx.globalAlpha=1-transparency[k]/100;
+    ctx.fillStyle=gradient(ctx,-.285,-.866,.285,.866,[
+      [0,mix(base,white,.46+.24*key)], [.28,mix(base,white,.14+.14*key)],
+      [.72,mix(end,dark,depth)], [1,mix(end,white,.44)]
+    ]);
+    ctx.fill(); ctx.globalAlpha=1;
+    ctx.clip();
+  }
+
+  // 面内的光源方向来自世界坐标；转动时各棱边依次反光。
+  function jewelFace(ctx,k,value,base,end,u,v,nz,flash) {
+    const {local,r}=twelve;
+    const lx = u[0]*.56+u[1]*.83, ly = v[0]*.56+v[1]*.83;
+    const main = nz>.8, bright = (luminance(base)+luminance(end))*(1-transparency[k]/100)>311;
+    polygon(ctx,local);
+    ctx.fillStyle=gradient(ctx,-lx*r,-ly*r,lx*r,ly*r,[[0,'#ffffff87'],[.32,'#ffffff08'],[.7,'#11042827'],[1,'#dfffff48']]);
+    ctx.fill();
+    if(flash>0 && flash<1) {
+      const offset=flash*2.3-1.15;
+      ctx.fillStyle=gradient(ctx,offset-.3,0,offset+.3,.16,[[0,'#fff0'],[.47,'#fff7e879'],[1,'#fff0']]); ctx.fill();
+    }
+    for(let i=0;i<5;i++) {
+      const [ax,ay]=local[i], [bx,by]=local[(i+1)%5];
+      const shine = (1-(ax+bx)*lx-(ay+by)*ly)*.5;
+      const m=[(ax+bx)*.32,(ay+by)*.32];
+      polygon(ctx,[[ax,ay],[bx,by],m]);
+      ctx.fillStyle=shine>.56 ? '#fff4ea20' : '#18063227'; ctx.fill();
+      polygon(ctx,[[ax,ay],[ax*.44-bx*.1,ay*.44-by*.1],m]);
+      ctx.fillStyle=shine>.45 ? '#ffffff21':'#15072622'; ctx.fill();
+      polygon(ctx,[[ax,ay],[bx,by],[bx*.855,by*.855],[ax*.855,ay*.855]]);
+      ctx.fillStyle=`rgba(255,251,238,${.04+.65*shine**3})`; ctx.fill();
+      if(main) {
+        dot(ctx,ax*.72,ay*.72,.018,'#fff3c9');
+        dot(ctx,ax*.625,ay*.625,.007,'#fff3c9');
+      }
+    }
+    polygon(ctx,local,.858); ctx.lineWidth=.007; ctx.strokeStyle='#fff4e1a5'; ctx.stroke();
+    if(nz<.09) return;
+    ctx.globalAlpha=main ? 1 : .11+.44*nz;
+    const scale=r*(main ? .57 : .48);
+    ctx.save(); ctx.translate(0,.022);
+    mark(ctx,k,value,bright ? '#fff9dfbf':'#140622bb',scale,2.95); ctx.restore();
+    mark(ctx,k,value,bright ? '#231531' : gradient(ctx,0,-.3,0,.31,[[0,'#fffff8'],[.6,'#ffe7ad'],[1,'#fff9db']]),scale,2.12);
+  }
+
+  function drawEdges(ctx,points,projected,k) {
+    ctx.beginPath();
+    for(const {a,b,neighbors} of mesh.edges) {
+      if(!neighbors.some(i=>projected[i].n[2]>0)) continue;
+      ctx.moveTo(points[a][0],points[a][1]); ctx.lineTo(points[b][0],points[b][1]);
+    }
+    ctx.lineWidth=.018; ctx.strokeStyle='#36153872'; ctx.stroke();
+    ctx.lineWidth=.011;
+    ctx.strokeStyle=gradient(ctx,-.45,-.95,.45,.95,[[0,'#fffdea'],[.23,'#ffdba0'],[.43,'#cd9469'],[.6,'#fff4ca'],[.84,'#ce9f6b'],[1,'#fff8e6']]);
+    ctx.stroke();
+    const front=projected.find(o=>o.n[2]>.8);
+    if(front) {
+      const [x,y]=points[front.f.indices[[4,2,1][k]]];
+      ctx.translate(x,y);
+      const glow=ctx.createRadialGradient(0,0,0,0,0,.18);
+      glow.addColorStop(0,'#fff0c5d9'); glow.addColorStop(1,'#ffdfab00');
+      dot(ctx,0,0,.18,glow);
+      polygon(ctx,[[0,-.128],[.015,-.016],[.105,0],[.015,.016],[0,.128],[-.015,.016],[-.105,0],[-.015,-.016]]);
+      ctx.fillStyle='#fffef7'; ctx.fill();
+    }
+  }
+
+  function draw(canvas,k,from,to,t,flash=0) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const cube = k===3, {faces,z,r} = cube ? six : twelve;
+    const cube = k === 3, {faces,z} = cube ? six : twelve;
     const [y,b,x,twist] = faces[to].angles.map((a,i) => a+(faces[from].angles[i]-a)*(1-t));
-    const spin = TAU*(1-t), tilt = cube ? .32 : .105;
-    const turn = p => ry(rx(rz(rx(rz(ry(p,y+spin),b+(k%2 ? spin : -spin)),x),twist),cube ? -tilt : tilt),-tilt);
-    const hex = colors[k];
-    const [red,green,blue] = hex.slice(1).match(/../g).map(h => parseInt(h,16));
-    const light = .299*red+.587*green+.114*blue > 151;
-    const ink = light ? '#1a1425' : '#fffae8';
+    const spin = TAU*(1-t)*(cube ? 1 : 2), tilt = cube ? .32 : .065;
+    // 周易是从骰子正上方俯视：结果面几乎正对镜头（顶面），只留一点倾斜露出瓷边。
+    // 抛掷时绕水平轴翻滚，落定时收束到俯视姿态。
+    const turn = cube
+      ? p => {
+          const rest = ry(rx(rz(rx(rz(ry(p,y),b),x),twist),.10),-.08);
+          const airborne = TAU*(1-t);
+          return rx(ry(rest, airborne*.5), -airborne);
+        }
+      : p => ry(rx(rz(rx(rz(ry(p,y+spin),b+(k%2 ? spin : -spin)),x),twist),tilt),-tilt);
+    const base=rgb(colors[k]), end=cube ? null : rgb(endColor(k));
     ctx.clearRect(0,0,320,320);
     ctx.save();
     ctx.translate(160,160);
-    const size = cube ? 160 : 148;
+    const size = cube ? 149 : 151;
     ctx.scale(size,size);
     ctx.lineJoin = ctx.lineCap = 'round';
-    function polygon(points,scale) {
-      ctx.beginPath();
-      points.forEach(([px,py]) => ctx.lineTo(px*scale,py*scale));
-      ctx.closePath();
-    }
-    // 先绘背面与暗棱，再透叠正面晶体、切边和反射。正交投影下整个刻纹共用面的仿射基。
-    for (const rear of [true,false]) for (const f of faces) {
-      const [nx,ny,nz] = turn(f.normal);
-      if ((nz<0)!==rear || Math.abs(nz)<.001) continue;
-      const pts = f.vertices.map(turn);
-      if (cube) {
-        const u = turn(f.u), v = turn(f.v);
-        ctx.save();
-        ctx.transform(u[0],u[1],v[0],v[1],nx*z,ny*z);
-        if (rear) {
-          ctx.fillStyle=hex+'7a';ctx.fillRect(-z*.93,-z*.93,z*1.86,z*1.86);
-        } else crystalFace(ctx,f.value+1,hex,light,nz>.78);
-        ctx.restore();
-        continue;
-      }
-      polygon(pts,1);
-      ctx.fillStyle = hex + (rear ? '88' : 'bb');
-      ctx.fill();
-      ctx.lineWidth = rear ? .011 : .018;
-      ctx.strokeStyle = rear ? '#15112833' : '#ffffffad';
-      ctx.stroke();
-      if (rear) continue;
-      const shine = ctx.createLinearGradient(nx*z-.21,ny*z-.45,nx*z+.2,ny*z+.54);
-      const bright = -nx*.55-ny*.74;
-      shine.addColorStop(0,`rgba(255,255,255,${.4+.29*bright})`);
-      shine.addColorStop(.32,`rgba(255,255,255,${.09+.08*bright})`);
-      shine.addColorStop(.68,`rgba(12,6,41,${.16-.15*bright})`);
-      shine.addColorStop(1,'#fffaff60');
-      ctx.fillStyle = shine;
-      ctx.fill();
-      const u = turn(f.u), v = turn(f.v);
+    if(cube) porcelain(ctx,turn);
+    const projected=faces.map(f=>({f,n:turn(f.normal)}));
+    const points=cube ? null : mesh.vertices.map(turn);
+    // 透过正面能看见背棱与内层色散；不画背面的反字，避免干扰读数。
+    if(!cube && transparency[k]) for (const {f,n} of projected) {
+      if(n[2]>=0) continue;
       ctx.save();
-      ctx.transform(u[0],u[1],v[0],v[1],nx*z,ny*z);
-      const local = f.vertices.map((_,i) => {
-        const a = PI/2+(i+.5)*TAU/pts.length;
-        return [r*cos(a),r*sin(a)];
-      });
-      local.forEach(([ax,ay],i) => {
-        const [bx,by] = local[(i+1)%local.length];
-        polygon([[ax,ay],[bx,by],[bx*.88,by*.88],[ax*.88,ay*.88]],1);
-        ctx.fillStyle = pts[i][1]<pts[(i+1)%pts.length][1] ? '#20093128' : '#ffffff59';
-        ctx.fill();
-      });
-      polygon(local,.89);
-      ctx.lineWidth = .009;
-      ctx.strokeStyle = '#ffffffa8';
-      ctx.stroke();
-      ctx.globalAlpha = nz>.78 ? 1 : .45;
-      mark(ctx,k,f.value,ink,r*.55);
+      polygon(ctx,f.indices.map(i=>points[i]));
+      ctx.lineWidth=.008; ctx.strokeStyle='#b6edff2b'; ctx.stroke();
+      ctx.globalAlpha=.21;
+      ctx.fillStyle=gradient(ctx,-.45,-.72,.45,.72,[[0,mix(end,[255,255,255],.74)],[.5,colors[k]+'28'],[1,endColor(k)]]);
+      ctx.fill(); ctx.restore();
+    }
+    const visible=projected.filter(o=>o.n[2]>0).sort((a,b)=>a.n[2]-b.n[2]);
+    for (const {f,n:[nx,ny,nz]} of visible) {
+      const u=turn(f.u), v=turn(f.v);
+      ctx.save();
+      if(!cube) glassSurface(ctx,f.indices.map(i=>points[i]),k,base,end,nx,ny,nz);
+      if(nz>.001) {
+        ctx.transform(u[0],u[1],v[0],v[1],nx*z,ny*z);
+        if(cube) porcelainFace(ctx,f.value+1,base,nx,ny,nz);
+        else jewelFace(ctx,k,f.value,base,end,u,v,nz,flash);
+      }
       ctx.restore();
     }
+    if(!cube) drawEdges(ctx,points,projected,k);
     ctx.restore();
+  }
+
+  // 星盘矢量只生成一次，掷骰时由 CSS 旋转整层。
+  function skyChart() {
+    const ticks=Array.from({length:120},(_,i)=>`<path transform="rotate(${3*i})" d="M0 -140v${i%10===0?10:i%5===0?6:3}"/>`).join('');
+    const stars=Array.from({length:96},(_,i)=>`<circle cx="${i*97%390-195}" cy="${i*i*31%337-168}" r="${i%9===0?1.15:.55}" opacity="${.35+i%5*.13}"/>`).join('');
+    const compass=Array.from({length:8},(_,i)=>`<path transform="rotate(${i*45})" d="M0 -${i%2?11:22}L2 0H-2Z"/>`).join('');
+    return `<svg class="cr-orbit" viewBox="-190 -170 380 340" aria-hidden="true" fill="#ffe6b7">
+      ${stars}<g fill="none" stroke="currentColor" stroke-width=".8">
+        <circle r="144"/><circle r="127"/><circle r="101" opacity=".48"/>${ticks}
+        <path d="M0 -126L109 63H-109Z M0 126L109 -63H-109Z" opacity=".45"/>
+        <path d="M-178 0H178M0 -156V156" opacity=".6"/>
+      </g>${compass}<circle r="15" fill="none" stroke="currentColor" stroke-width=".65"/>
+      <path id="cr-diamond" d="M-168 -9L-166 -2 -160 0 -166 2 -168 9 -170 2 -176 0 -170 -2Z"/><use href="#cr-diamond" x="336"/>
+    </svg>`;
+  }
+
+  const clamp = n => Math.min(1,Math.max(0,n));
+  function hsv(hex,previousHue) {
+    const [r,g,b]=rgb(hex).map(v=>v/255), v=Math.max(r,g,b), d=v-Math.min(r,g,b);
+    const h = !d ? previousHue : (360+60*(v===r ? (g-b)/d : v===g ? 2+(b-r)/d : 4+(r-g)/d))%360;
+    return [h,v ? d/v : 0,v];
+  }
+  function toHex(h,s,v) {
+    return '#'+[5,3,1].map(n=>{
+      const k=(n+h/60)%6;
+      return Math.round(255*v*(1-s*clamp(Math.min(k,4-k)))).toString(16).padStart(2,'0');
+    }).join('');
+  }
+
+  function colorPanel(root,preview) {
+    const panel=root.querySelector('#cr-palette'), el=sel=>panel.querySelector(sel);
+    const all=sel=>Array.from(panel.querySelectorAll(sel));
+    const swatch=c=>`<i style="--swatch:${c}"></i>`;
+    panel.innerHTML=`<div class="cr-targets">${ids.map((id,i)=>`<button type="button" data-target="${id}">${swatch(colors[i])}${labels[i]}</button>`).join('')}</div>
+      <div class="cr-sets" role="group" aria-label="三骰套色">${suites.map(([name,...cs],i)=>`<button type="button" data-suite="${i}"><span>${cs.map(swatch).join('')}</span>${name}</button>`).join('')}</div>
+      <div class="cr-inks" hidden>${inks.map(([name,c])=>`<button type="button" data-ink="${c}">${swatch(c)}${name}</button>`).join('')}</div>
+      <div class="cr-glass">
+        <button type="button" class="cr-start">${swatch(colors[0])}主色</button>
+        <button type="button" class="cr-end">${swatch(endColor(0))}渐变</button>
+        <label>透明度<input type="range" min="0" max="80" class="cr-alpha"><output></output></label>
+      </div>
+      <div class="cr-sv" tabindex="0" role="group" aria-label="左右调饱和度，上下调明度"><i></i></div>
+      <input type="range" class="cr-hue" min="0" max="360" aria-label="色相">
+      <div class="cr-tools">
+        <div class="cr-sample">${ids.map((id,i)=>`<input type="color" aria-label="系统选色：${labels[i]}" data-color="${id}" value="${colors[i]}">`).join('')}</div>
+        <input type="text" class="cr-hex" spellcheck="false" autocomplete="off" autocapitalize="characters" maxlength="7" aria-label="十六进制色值">
+        <button type="button" class="cr-undo">撤销</button><button type="button" class="cr-reset">恢复默认</button>
+      </div>`;
+    const inputs=all('[data-color]'), targets=all('[data-target]'), sets=all('[data-suite]'), pigments=all('[data-ink]');
+    const field=el('.cr-hex'), hue=el('.cr-hue'), sv=el('.cr-sv');
+    const sky=root.querySelector('.cr-sky'), sample=root.querySelector('.cr-preview');
+    const glass=el('.cr-glass'), alpha=el('.cr-alpha'), start=el('.cr-start'), end=el('.cr-end');
+    let active=0, editingEnd=false, h=0,s,v, original, drag=null;
+    const history=[];
+    const snapshot=()=>[...colors,...ends,...transparency];
+    const same=cs=>snapshot().every((c,i)=>cs[i]===c);
+    function restore(cs) {
+      colors.splice(0,4,...cs.slice(0,4)); ends.splice(0,3,...cs.slice(4,7));
+      transparency.splice(0,3,...cs.slice(7));
+    }
+    const current=()=>editingEnd ? endColor(active) : colors[active];
+    function assign(c) { (editingEnd ? ends : colors)[active]=c; }
+    const matches=cs=>cs.every((c,i)=>colors[i]===c && !ends[i]);
+    function sync(fromHex=true,onlyActive=false) {
+      const c=current();
+      if(fromHex) [h,s,v]=hsv(c,h);
+      const yao=active===3;
+      sample.hidden=!yao; sky.hidden=yao;
+      el('.cr-sets').hidden=yao; el('.cr-inks').hidden=!yao;
+      glass.hidden=yao;
+      if(!yao) {
+        start.setAttribute('aria-pressed',String(!editingEnd)); end.setAttribute('aria-pressed',String(editingEnd));
+        start.firstElementChild.style.setProperty('--swatch',colors[active]);
+        end.firstElementChild.style.setProperty('--swatch',endColor(active));
+        alpha.style.setProperty('--tint',c);
+        alpha.value=transparency[active]; el('output').value=alpha.value+'%';
+      }
+      inputs.forEach((input,i)=>{
+        input.hidden=i!==active; input.value=i===active ? c : colors[i];
+        targets[i].firstElementChild.style.setProperty('--swatch',i===3 ? colors[i] : `linear-gradient(145deg,${colors[i]},${endColor(i)})`);
+        targets[i].setAttribute('aria-pressed',String(i===active));
+      });
+      sets.forEach((button,i)=>button.setAttribute('aria-pressed',String(matches(suites[i].slice(1)))));
+      pigments.forEach(button=>button.setAttribute('aria-pressed',String(c===button.dataset.ink)));
+      sv.style.backgroundColor=toHex(h,1,1);
+      sv.firstElementChild.style.left=s*100+'%'; sv.firstElementChild.style.top=(1-v)*100+'%';
+      sv.firstElementChild.style.backgroundColor=c;
+      hue.value=Math.round(h); field.value=c.toUpperCase(); field.removeAttribute('aria-invalid');
+      el('.cr-undo').disabled=!history.length;
+      if(yao) draw(sample,3,4,4,1); else preview(onlyActive ? active : undefined);
+    }
+    function remember() {
+      if(!history.length || !same(history[history.length-1])) history.push(snapshot());
+      if(history.length>30) history.shift();
+    }
+    function setColor(c) {
+      if(valid(c) && c!==current()) { remember(); assign(c); sync(); }
+    }
+    function tint() { assign(toHex(h,s,v)); sync(false,true); }
+    targets.forEach((btn,i)=>btn.onclick=()=>{active=i; editingEnd=false; sync();});
+    start.onclick=()=>{editingEnd=false; sync();}; end.onclick=()=>{editingEnd=true; sync();};
+    alpha.onpointerdown=alpha.onkeydown=remember;
+    alpha.oninput=()=>{transparency[active]=Number(alpha.value); sync(false,true);};
+    sets.forEach((btn,i)=>btn.onclick=()=>{
+      const cs=suites[i].slice(1);
+      if(!matches(cs)) { remember(); colors.splice(0,3,...cs); ends.fill(null); editingEnd=false; sync(); }
+    });
+    pigments.forEach(btn=>btn.onclick=()=>setColor(btn.dataset.ink));
+    inputs.forEach((input,i)=>input.oninput=input.onchange=()=>{ active=i; setColor(input.value); });
+    function pick(e) {
+      if(e.pointerId!==drag) return;
+      const b=sv.getBoundingClientRect();
+      s=clamp((e.clientX-b.left)/b.width); v=1-clamp((e.clientY-b.top)/b.height); tint();
+    }
+    sv.onpointerdown=e=>{
+      if(drag!==null || e.button!==0) return;
+      remember(); drag=e.pointerId; sv.setPointerCapture(drag); pick(e);
+    };
+    sv.onpointermove=pick;
+    sv.onlostpointercapture=()=>{ drag=null; };
+    sv.onkeydown=e=>{
+      if(!['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key)) return;
+      e.preventDefault(); remember();
+      s=clamp(s+(e.key==='ArrowRight' ? .01 : e.key==='ArrowLeft' ? -.01 : 0));
+      v=clamp(v+(e.key==='ArrowUp' ? .01 : e.key==='ArrowDown' ? -.01 : 0)); tint();
+    };
+    hue.onpointerdown=remember; hue.onkeydown=remember;
+    hue.oninput=()=>{h=Number(hue.value); tint();};
+    const hexValue=()=> '#'+field.value.trim().replace(/^#/,'').toLowerCase();
+    field.oninput=()=>{
+      const c=hexValue(); field.setAttribute('aria-invalid',String(!valid(c)));
+      if(valid(c)) setColor(c);
+    };
+    field.onblur=()=>{field.value=current().toUpperCase();field.removeAttribute('aria-invalid');};
+    field.onkeydown=e=>{if(e.key==='Enter') field.blur();};
+    el('.cr-undo').onclick=()=>{if(history.length) {restore(history.pop()); sync();}};
+    el('.cr-reset').onclick=()=>{
+      remember(); colors[active]=defaults[active];
+      if(active!==3) {ends[active]=null; transparency[active]=38;}
+      editingEnd=false; sync();
+    };
+    return (open,commit)=>{
+      if(open) {original=snapshot(); history.length=0; active=0; editingEnd=false; sync();}
+      else {
+        sky.hidden=false; sample.hidden=true;
+        if(!commit) restore(original);
+        inputs.forEach((input,i)=>{input.value=colors[i];});
+        if(!same(original)) save(); else preview();
+      }
+    };
   }
 
   const byId = id => document.getElementById(id);
   function scene(yao) {
     const kinds = yao ? [3] : [0,1,2];
     const values = yao ? [0] : [0,3,6];
-    let root, dice, frame = null, rolled = false;
+    let root, dice, picker, frame = null, rolled = false;
     const gem = k => `<canvas width="320" height="320" role="img" data-die="${ids[k]}"></canvas>`;
     const el = sel => root.querySelector(sel);
     function init() {
@@ -236,43 +495,39 @@
       if (yao) root.innerHTML = gem(3);
       else {
         root.innerHTML = `<div class="lib-head">
-          <button type="button" class="btn-mini cr-back">‹ 返回</button><div class="lib-title">占星骰</div>
+          <button type="button" class="btn-mini cr-back">‹ 返回</button><div class="lib-title">星骰</div>
           <button type="button" class="btn-mini cr-colors" aria-controls="cr-palette" aria-expanded="false">调色</button></div>
           <div class="cr-scroll"><div class="cr-body">
             <button type="button" class="cr-sky" aria-label="同时掷出三颗占星骰">
-              <span class="cr-orbit"></span>${kinds.map(gem).join('')}
+              ${skyChart()}${kinds.map(gem).join('')}
+              ${kinds.map(i=>`<span class="cr-burst" data-burst="${i}" aria-hidden="true">${Array.from({length:10},(_,j)=>`<i style="--angle:${j*36+i*13}deg;--reach:${j%2?49:62}%"></i>`).join('')}</span>`).join('')}
             </button>
+            <canvas class="cr-preview" width="320" height="320" hidden aria-label="周易墨色预览，五点"></canvas>
             <div class="cr-result" role="status" aria-atomic="true"></div>
-            <div id="cr-palette" hidden>${ids.map((id,i) => `<label>${labels[i]}<input type="color" data-color="${id}" value="${colors[i]}"></label>`).join('')}
-              <button type="button" class="cr-reset">恢复默认颜色</button></div>
+            <div id="cr-palette" hidden></div>
             <button type="button" class="cr-roll">三骰同掷</button>
           </div></div>`;
         el('.cr-back').onclick = () => { if (!back()) M.app.gotoScene('table'); };
-        el('.cr-colors').onclick = () => palette(el('#cr-palette').hidden);
+        el('.cr-colors').onclick = () => palette(el('#cr-palette').hidden,true);
         el('.cr-sky').onclick = el('.cr-roll').onclick = roll;
-        const inputs = Array.from(root.querySelectorAll('[data-color]'));
-        inputs.forEach((input,i) => {
-          input.onchange = input.oninput = () => {
-            if (!valid(input.value) || input.value===colors[i]) return;
-            colors[i] = input.value;
-            save();
-          };
-        });
-        el('.cr-reset').onclick = () => {
-          inputs.forEach((input,i) => { input.value = colors[i] = defaults[i]; });
-          save();
-        };
+        picker=colorPanel(root,only=>dice.forEach((canvas,i)=>{
+          if(only===undefined || only===i) draw(canvas,i,values[i],values[i],1);
+        }));
       }
-      dice = Array.from(root.querySelectorAll('canvas'));
+      dice = Array.from(root.querySelectorAll('[data-die]'));
       settle();
     }
-    function palette(open) {
+    function palette(open,commit=false) {
       el('#cr-palette').hidden = !open;
+      root.classList.toggle('cr-editing',open);
+      el('.cr-scroll').scrollTop=0;
+      el('.cr-back').textContent=open ? '取消' : '‹ 返回';
       el('.cr-result').hidden = open;
       el('.cr-colors').setAttribute('aria-expanded',String(open));
       el('.cr-colors').textContent = open ? '完成' : '调色';
       el('.cr-roll').textContent = open ? '完成调色' : '三骰同掷';
       el('.cr-sky').disabled = open;
+      picker(open,commit);
     }
     function back() {
       if (!root || el('#cr-palette').hidden) return false;
@@ -301,7 +556,7 @@
     function roll() {
       init();
       if (!root || frame!==null) return;
-      if (!yao && back()) return;
+      if (!yao && !el('#cr-palette').hidden) { palette(false,true); return; }
       const next = kinds.map(() => RND.int(yao ? 6 : 12));
       function finish() {
         frame = null;
@@ -322,28 +577,35 @@
       let start;
       function step(now) {
         if (start===undefined) start = now;
-        const p = (now-start)/(yao ? 610 : 810);
+        const p = (now-start)/(yao ? 610 : 1160);
         if (p>=1) { finish(); return; }
         dice.forEach((canvas,i) => {
-          const q = Math.min(1,p*(1.12-.06*i));
-          draw(canvas,kinds[i],values[i],next[i],1-(1-q)**2);
+          if(yao) {
+            const q=Math.min(1,p*1.12);
+            draw(canvas,3,values[i],next[i],1-(1-q)**2);
+          } else {
+            // 三颗依次弹起、落地并扫过一道反光；动画只使用已取好的点数。
+            const q=clamp((now-start-i*85)/990);
+            const turn=clamp(q/.83);
+            draw(canvas,i,values[i],next[i],1-(1-turn)**2,clamp((q-.62)/.38));
+          }
         });
         frame = win.requestAnimationFrame(step);
       }
       frame = win.requestAnimationFrame(step);
     }
-    function stop() {
+    function stop(keepDraft=false) {
       if (frame!==null) {
         win.cancelAnimationFrame(frame);
         frame = null;
         settle();
       }
-      if (!yao) back();
+      if (!yao && !keepDraft) back();
     }
     return yao ? {init,render,roll,stop} : {init,render,roll,stop,back};
   }
   function save() {
-    const data = {};
+    const data = {ends,transparency};
     ids.forEach((id,i) => { data[id] = colors[i]; });
     try { win.localStorage.setItem(key,JSON.stringify(data)); } catch (_) {
       if (M.ui) M.ui.toast('当前颜色仅本次有效');
@@ -354,6 +616,6 @@
   M.dice = scene(false);
   M.zhouyiDice = scene(true);
   document.addEventListener('visibilitychange',() => {
-    if (document.hidden) { M.dice.stop(); M.zhouyiDice.stop(); }
+    if (document.hidden) { M.dice.stop(true); M.zhouyiDice.stop(); }
   });
 })(window);
