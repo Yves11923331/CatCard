@@ -19,9 +19,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.1.0';
+  const VERSION = '3.2.0';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '376';
+  const BUILD = '377';
 
   /* ---------------- 牌面默认大小 ---------------- */
   function clampW(v) {

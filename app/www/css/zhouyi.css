@@ -43,15 +43,6 @@
   z-index: 6;
 }
 .zy-dice-box.is-hidden { display: none; }
-#zy-dice-page { display: flex; flex-direction: column; }
-/* 骰子模块自带的标题条 / 选骰托盘 / 「掷」按钮在这一页都不要：
-   出现即转动、点一下就重掷（见 zhouyi.js） */
-#zy-dice-page .lib-head,
-#zy-dice-page .dz-tray,
-#zy-dice-page .dz-bar,
-#zy-dice-page .dz-res { display: none; }
-#zy-dice-page .dz-stage { flex: none; height: 94px; min-height: 94px; cursor: pointer; }
-#zy-dice-page .dz-2d { flex: none; height: 94px; min-height: 94px; cursor: pointer; }
 .zy-dice-cap { text-align: center; font-size: 10px; line-height: 1.5; color: var(--ink-3, #7b8290); padding: 0 0 6px; }
 .zy-dice-cap b { color: var(--accent, #5b7cfa); font-size: 12.5px; }
 .zy-dice-cap.is-idle { opacity: .85; }

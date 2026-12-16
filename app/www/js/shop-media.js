@@ -1,0 +1,163 @@
+/* 商店传输与可选原图缓存。普通牌组仍独立可导出；大图不进牌库 JSON。 */
+(function (win) {
+  'use strict';
+  const M = win.MoKa, index = M.originalsV1, native = win.CatCardDownloads;
+  const pendingKey = 'moka.shop.job.v1';
+  const ready = new Set(), known = new Set(index.parts.flatMap(p => p.images.map(i => i.preview)));
+  let dbPromise, active = null;
+  function db() {
+    if (!dbPromise) dbPromise = new Promise((resolve, reject) => {
+      const r = indexedDB.open('moka.originals.v1', 1);
+      r.onupgradeneeded = () => {
+        r.result.createObjectStore('parts');
+        r.result.createObjectStore('images');
+      };
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(new Error('原图库不可用，请检查手机空间'));
+    });
+    return dbPromise;
+  }
+  async function loadKeys() {
+    const store = (await db()).transaction('parts').objectStore('parts');
+    return new Promise((resolve, reject) => {
+      const r = store.getAllKeys();
+      r.onerror = () => reject(r.error);
+      r.onsuccess = () => { r.result.forEach(k => ready.add(k)); resolve(); };
+    });
+  }
+  const loaded = loadKeys().catch(() => {});
+  function parts(entry) {
+    const d = index.decks[entry.id];
+    if (!d || d.sha256 !== entry.sha256) return null;
+    return d.parts.map(i => index.parts[i]).filter(p => !ready.has(p.sha256));
+  }
+  // 原图与分片完成标记必须同时提交；断电不留下半个成功分片。
+  async function cache(part, bytes, hash) {
+    const zip = await win.JSZip.loadAsync(bytes);
+    const images = [];
+    for (const image of part.images) {
+      const file = zip.file(image.id + '.png');
+      if (!file) throw new Error('原图分片缺少编号 ' + image.id);
+      const png = await file.async('uint8array');
+      if (await hash(png) !== image.sha256) throw new Error('原图校验失败：' + image.id);
+      images.push([image.preview, new Blob([png], { type: 'image/png' })]);
+    }
+    const database = await db();
+    await new Promise((resolve, reject) => {
+      const tx = database.transaction(['parts', 'images'], 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(new Error('原图保存失败，请检查剩余空间后重试'));
+      images.forEach(([key, blob]) => tx.objectStore('images').put(blob, key));
+      tx.objectStore('parts').put(true, part.sha256);
+    });
+    ready.add(part.sha256);
+  }
+  // 按原有预览图匹配，不按牌名、当前次序或动态 id 匹配。换图后不再命中。
+  async function upgrade(root, card, full) {
+    if (!card || typeof card.image !== 'string' || !card.image.startsWith('data:image/webp;')) return;
+    const img = root.querySelector('.fc-img img');
+    if (!img) return;
+    try {
+      await loaded;
+      if (!ready.size || !img.isConnected) return;
+      const key = M.data.imgHash(card.image);
+      if (!known.has(key)) return;
+      const r = (await db()).transaction('images').objectStore('images').get(key);
+      r.onsuccess = () => {
+        if (!r.result || !img.isConnected) return;
+        const url = URL.createObjectURL(r.result);
+        const release = () => URL.revokeObjectURL(url);
+        img.onload = () => { release(); img.onload = img.onerror = null; };
+        img.onerror = () => { release(); img.onload = img.onerror = null; img.src = card.image; };
+        if (full) img.style.objectFit = 'contain';
+        img.src = url;
+      };
+    } catch (_) { /* 缓存不可读仍可使用基本牌面 */ }
+  }
+
+  function pending() {
+    if (!native) return null;
+    try { return JSON.parse(localStorage.getItem(pendingKey)); } catch (_) { return null; }
+  }
+  function finish() {
+    const job = active || pending();
+    if (native && job) {
+      for (const path of Array.isArray(job.paths) ? job.paths : []) {
+        try { native.release(path); } catch (_) {}
+      }
+      try { localStorage.removeItem(pendingKey); } catch (_) {}
+    }
+    active = null;
+  }
+  function begin(entry, originals, files, info) {
+    const paths = files.map(p => p.path);
+    const job = {entry, originals, paths, info};
+    if (native) {
+      localStorage.setItem(pendingKey, JSON.stringify(job));
+      active = job;
+      // 一次交给系统全部未完成分片，不依赖 JS 定时器在后台调度下一片。
+      for (const path of paths) {
+        if (!native.enqueue(path)) throw new Error('无法启动后台下载，请检查系统下载管理器与存储空间');
+      }
+    } else active = job;
+  }
+  function committing() {
+    // 入库后被系统回收时不能把「再次安装」自动执行两遍。
+    if (native && active) localStorage.setItem(pendingKey, JSON.stringify({...active, committing:true}));
+  }
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function foreground() {
+    if (document.hidden) await new Promise(resolve => {
+      function resume() {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', resume);
+        resolve();
+      }
+      document.addEventListener('visibilitychange', resume);
+    });
+  }
+  async function retrieve(part, progress, fallback) {
+    if (!native) return fallback(part, progress);
+    const job = active;
+    while (true) {
+      await foreground();
+      if (job !== active) throw new Error('已取消下载');
+      const n = Number(native.status(part.path));
+      if (n === -1) break;
+      if (n === -2 || !Number.isFinite(n) || n > part.size) throw new Error('系统下载未完成，请检查网络后重试');
+      progress(n);
+      await wait(450);
+    }
+    const bytes = new Uint8Array(part.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      if (job !== active) throw new Error('已取消下载');
+      const bin = atob(native.read(part.path, offset));
+      if (!bin.length || offset + bin.length > bytes.length) throw new Error('下载文件大小不一致，请重试');
+      for (let i = 0; i < bin.length; i++) bytes[offset++] = bin.charCodeAt(i);
+      if (!(offset % (1536 * 1024))) await wait(0);
+    }
+    return bytes;
+  }
+  async function originals(entry, info, fallback, hash, report) {
+    await loaded;
+    const files = parts(entry);
+    if (!files) throw new Error('原图与当前版本不匹配');
+    await db();
+    const total = files.reduce((n, p) => n + p.size, 0);
+    begin(entry, true, files, info);
+    let done = 0;
+    for (const [i, part] of files.entries()) {
+      const label = '正在下载原图 · ' + (i + 1) + '/' + files.length;
+      const progress = n => n === -3 ? report('等待网络或系统重试') : report(label, Math.floor(100 * (done + n) / total));
+      progress(0);
+      const bytes = await retrieve(part, progress, fallback);
+      report('校验并保存原图 · ' + (i + 1) + '/' + files.length);
+      if (bytes.length !== part.size || await hash(bytes) !== part.sha256) throw new Error('原图分片校验失败');
+      await cache(part, bytes, hash);
+      if (native) native.release(part.path);
+      done += part.size;
+    }
+  }
+  M.shopMedia = { loaded, parts, upgrade, pending, begin, retrieve, originals, finish, committing, background: !!native };
+})(window);

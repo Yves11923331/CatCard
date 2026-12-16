@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="css/v3.css">
   <link rel="stylesheet" href="css/builtin-decks.css">
   <link rel="stylesheet" href="css/zhouyi.css">
+  <link rel="stylesheet" href="css/crystal.css">
   <!-- 启动页（方案 A「浮牌」）。单独一层、单独一个文件，删掉这一行 + body 里的 #splash
        + js/splash.js 就把启动页整体去掉，主界面不受影响。 -->
   <link rel="stylesheet" href="css/splash.css">
@@ -380,7 +381,7 @@
     
       <!-- ★ 周易页自己加的东西（桌面那 113 行是占卜桌的 1:1 拷贝，下面这些才是这一页特有的） -->
       <div class="zy-dice-box is-hidden" id="zy-dice-panel">
-        <div id="zy-dice-page"></div>
+        <div id="zy-crystal"></div>
         <div class="zy-dice-cap" id="zy-dice-cap">点击投掷</div>
         <!-- 独立的错误行：骰子出错时写在这里（setYao 只改上面那行，碰不到它） -->
         <div class="zy-dice-err is-hidden" id="zy-dice-err"></div>
@@ -430,7 +431,7 @@
 
     <!-- ======= 场景五: 骰子（抽屉进入）======= -->
     <section id="scene-dice" class="scene" data-scene="dice">
-      <div id="dice-page" class="lib-page is-active"></div>
+      <div id="crystal-dice"></div>
     </section>
 
     <!-- ======= 场景六: 对话（抽屉进入）======= -->
@@ -457,7 +458,7 @@
     </button>
     <button class="drawer-item" type="button" data-goto="dice">
       <span class="di"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.6l8.4 4.8v9.2L12 21.4 3.6 16.6V7.4z"/><path d="M12 12l8.4-4.6M12 12v9.4M12 12L3.6 7.4"/><path d="M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"/></svg></span>
-      <span class="dt">骰子<em>掷骰 · 改面 · 换色</em></span>
+      <span class="dt">占星骰<em>行星 · 星座 · 宫位</em></span>
     </button>
     <button class="drawer-item" type="button" data-goto="chat">
       <span class="di"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 12.6c0 4-3.8 7.2-8.4 7.2-1 0-2-.2-2.9-.5L4.6 21l1.2-3.4c-1.4-1.3-2.2-3-2.2-5 0-4 3.8-7.2 8.4-7.2s8.4 3.2 8.4 7.2z"/><path d="M8.6 11.8h.01M12 11.8h.01M15.4 11.8h.01"/></svg></span>
@@ -520,6 +521,8 @@
   <script src="js/ui.js"></script>
   <script src="js/jszip.min.js"></script>
   <script src="js/io.js"></script>
+  <script src="js/originals-v1.js"></script>
+  <script src="js/shop-media.js"></script>
   <script src="js/shop.js"></script>
   <!-- 签文截图（抽签页相机键）：Canvas 2D 重画成 1080 宽的 PNG，落地走 io.saveImageFile -->
   <script src="js/lot-shot.js"></script>
@@ -531,9 +534,7 @@
   <script src="js/scenes/editor.js"></script>
   <script src="js/scenes/settings.js"></script>
   <script src="js/scenes/lots.js"></script>
-  <script src="js/three.min.js"></script>
   <script src="js/scenes/dice.js"></script>
-  <script src="js/scenes/zhouyi-dice.js"></script>
   <script src="js/scenes/chat.js"></script>
   <script src="js/scenes/zhouyi.js"></script>
   <script src="js/app.js"></script>

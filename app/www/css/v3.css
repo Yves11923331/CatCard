@@ -754,7 +754,7 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
    ★ 右下角悬浮钮（.fab-bottom）**例外** —— 用户明确要求保留蓝色。
    ★ 弹层也算数：#overlay-root 下的 .lot-sheet 是**神签专属**（只在 lots.js 里用），
      所以「保存为文件 / 导入」跟着一起黑；但全局共享的确认弹窗（.dialog 的 .btn-ok）
-     与周易页的骰子（.dz-roll 是 dice.js / zhouyi-dice.js 两处共用的类）都不在此列，照旧是蓝。
+     与周易页的骰子都不在此列，照旧是蓝。
    ★ 为什么用场景 id / #overlay-root 前缀而不是改 .btn-primary 本身：--accent 蓝还担着
      别处的主按钮与选中态，这一刀只切用户点名的两页，不扩战场。 */
 #scene-lots .btn-primary:not(.fab-bottom),
@@ -3879,80 +3879,6 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
 .tray-card { position: relative; overflow: hidden; }
 
 
-/* ============================================================
-   §60. 骰子（抽屉 → 骰子）· 方案 E「桌上四颗」
-   布局：没有类型条 —— 台面上一颗大骰子居中，底下四颗小骰子是托盘（点它换类型）
-   ============================================================ */
-.dz-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-
-/* 台面：吃满剩余高度，画布居中（相机在正上方往下投） */
-.dz-stage { flex: 1; min-height: 0; position: relative; touch-action: manipulation; }
-
-.dz-stage canvas { display: block; width: 100% !important; height: 100% !important; }
-.dz-2d { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.dz-2d svg { width: 46%; max-width: 190px; height: auto; }
-
-/* 结果：没掷之前是空的，掷完才出现 */
-.dz-res { flex: none; text-align: center; padding: 2px 14px 4px; }
-.dz-res .rn { font-size: 30px; font-weight: 700; line-height: 1.15; min-height: 35px;
-      word-break: break-word; color: var(--ink); }
-.dz-res .rs { font-size: 12px; color: var(--ink-3); min-height: 17px; margin-top: 2px; }
-
-/* 托盘：四颗小骰子 = 类型选择（选中抬起 + 底色 + 下划线） */
-/* 数字栏（方案 G · 滑块药丸）：一条浅灰轨道，选中那格是深色墨丸 —— 像滑块停在数字上 */
-.dz-tray { flex: none; display: flex; gap: 3px; margin: 12px 14px 6px; padding: 4px;
-      background: var(--fill); border-radius: 13px; }
-.dz-tray .td { flex: 1; min-width: 0; cursor: pointer; }
-.dz-tray .td .num {
-      display: block; text-align: center; padding: 9px 0; border-radius: 9px;
-      font-size: 14px; font-weight: 600; color: var(--ink-2);
-      transition: background .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease; }
-.dz-tray .td:active .num { transform: scale(.96); }
-/* ★ 2026-11-06（D10）：字色写死 #fff、底走 --ink —— 深色主题下 --ink 翻成浅色 → 浅底白字。
-   改成跟 --bg 反色，两个主题都对（同 .ps-left / .dialog .btn-ok 的修法）。 */
-.dz-tray .td.on .num { background: var(--ink); color: var(--bg); font-weight: 700;
-      box-shadow: 0 4px 10px rgba(20, 24, 30, .22); }
-
-/* 掷 */
-.dz-bar { flex: none; padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); }
-.dz-roll { width: 100%; max-width: 300px; margin: 0 auto; display: block;
-      font-size: 17px; font-weight: 700; padding: 14px 24px !important; border-radius: 999px !important; }
-
-/* 编辑面名 */
-.dz-edit { padding: 0 12px 24px; }
-.dz-tip { font-size: 12.5px; color: var(--ink-3); padding: 2px 2px 10px; line-height: 1.5; }
-.dz-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
-.dz-grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.dz-cell { display: flex; align-items: center; gap: 8px; background: var(--panel);
-      border: 1px solid var(--line); border-radius: 11px; padding: 5px 9px; }
-.dz-cell > span { flex: none; width: 50px; font-size: 11.5px; color: var(--ink-3); }
-.dz-cell .dz-in { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit;
-      font-size: 14px; color: var(--ink); padding: 7px 2px; outline: none; }
-.dz-cell:focus-within { border-color: var(--ink-3); }
-.dz-edit-bar { padding: 16px 0 8px; }
-.dz-edit-bar .btn { width: 100%; }
-
-/* ---- 编辑页新增（2026-09-27）：小预览 + 外观卡（透明度 / 颜色 / 数字位置）---- */
-.dz-prev { flex: none; height: 150px; margin: 8px 14px 2px; border-radius: 13px; overflow: hidden;
-      background: linear-gradient(180deg, #fdf9ff, #f4f6fb); border: 1px solid var(--line); }
-.dz-prev .dz-stage { height: 100%; }
-.dz-sec { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: var(--ink-3);
-      padding: 16px 2px 7px; }
-.dz-card { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
-.dz-row { display: flex; align-items: center; gap: 9px; padding: 11px 13px;
-      border-top: 1px solid var(--line); }
-.dz-card .dz-row:first-child { border-top: 0; }
-.dz-lb { flex: none; width: 46px; font-size: 12.5px; color: var(--ink-2); }
-.dz-sws { display: flex; flex-wrap: wrap; gap: 6px; }
-/* 质感：金属 / 琉璃 */
-.dz-mtls { display: flex; gap: 6px; }
-.dz-mtl { font-size: 12.5px; font-weight: 600; color: var(--ink-2); background: #fff;
-      border: 1px solid var(--line-hard); border-radius: 999px; padding: 7px 16px; }
-.dz-mtl.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-.dz-swd { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--line-hard);
-      padding: 0; cursor: pointer; }
-.dz-swd.on { box-shadow: 0 0 0 2px var(--ink); border-color: var(--ink); }
-
 /* ---- §61. 首启提示的 5 秒锁（2026-09-26）----
    用户："有人下意识点了个知道了或空白处就把界面跳过了"。
    倒计时结束前：按钮变灰 + 显示剩余秒数，点它 / 点空白 / 按返回都无效
@@ -4006,7 +3932,7 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
 .ch-in:focus { border-color: var(--ink-3); }
 /* ★ 2026-11-06（改后复检 R1，真·白底白字）：字色写死 #fff，而底走 --ink —— 深色下 --ink 是浅色，
    于是「发送」成了浅底白字（实测对比 1.13:1，等于看不见）。改成跟 --bg 反色，两个主题都对。
-   （同一个修法已在 .ps-left / .dialog .btn-ok / .zyb-badge.is-yao / .dz-tray .td.on .num 上用过。） */
+   （同一个修法已在 .ps-left / .dialog .btn-ok / .zyb-badge.is-yao 上用过。） */
 .ch-send { flex: none; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg);
       font: inherit; font-size: 14px; font-weight: 700; padding: 10px 17px; min-height: 44px; }
 .ch-send:active { background: var(--primary-deep); }
@@ -5226,6 +5152,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .shop-rights dd { margin: 0; white-space: pre-line; }
 .shop-install { width: 100%; min-height: 46px; font-size: 14px; }
 .shop-install[disabled] { opacity: .55; }
+.shop-original { text-align: center; font-size: 12px; color: var(--ink-2); border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .shop-hint { font-size: 12px; color: var(--ink-3); text-align: center; margin-top: 8px; line-height: 1.6; }
 .shop-hint.is-note {
   text-align: left; color: var(--ink-2);

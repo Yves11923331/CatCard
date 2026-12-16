@@ -14,6 +14,7 @@
   'use strict';
   const D = global.MoKa.data;
   const UI = global.MoKa.ui;
+  const media = global.MoKa.shopMedia;
 
   const CATALOG_URL = 'https://yves11923331.github.io/CatCard-Store/catalog.json';
   /* 2026-12-16：商店上架高清牌面后，光锥「全部」包体约 34.5 MB；20/32 MB 上限都会拦下它。
@@ -307,13 +308,21 @@
     }
     return sha256Hex(bytes);
   }
-  async function fetchVerifiedDeck(entry) {
+  function fetchPart(part, progress) {
+    return fetchBytes(resolveUrl(part.path), part.size, progress);
+  }
+  async function fetchVerifiedDeck(entry, info) {
     const size = Number(entry.size);
     state.status = '正在下载 · ' + fmtSize(size);
     render();
-    const bytes = await fetchBytes(resolveUrl(entry.pack), size, function (n) {
-      if (n >= 0 && n <= size) showProgress(state.status, Math.floor(100 * n / size));
-    });
+    const label = state.status;
+    const progress = function (n) {
+      if (n === -3) showProgress('等待网络或系统重试');
+      if (n >= 0 && n <= size) showProgress(label, Math.floor(100 * n / size));
+    };
+    const part = { path: entry.pack, size };
+    if (media) media.begin(entry, false, [part], info);
+    const bytes = await (media ? media.retrieve(part, progress, fetchPart) : fetchPart(part, progress));
     if (bytes.length !== size) throw new Error('安装包大小不一致，已拒绝安装');
     showProgress('正在校验安装包');
     if (await packageHash(bytes) !== entry.sha256.toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
@@ -350,15 +359,23 @@
     }
     return deck;
   }
-  async function install(entry) {
+  async function install(entry, originals, resumeInfo) {
     if (!entry || state.busy || state.loading) return;
-    const info = installedInfo(entry, true);
+    const info = resumeInfo || installedInfo(entry, true);
     const replace = info.newer && !info.modified;
     state.busy = entry.id;
     state.errors[entry.id] = '';
     try {
-      const fresh = await fetchVerifiedDeck(entry);
+      if (originals) {
+        state.status = '检查离线原图…';
+        render();
+        await media.originals(entry, info, fetchPart, packageHash, showProgress);
+        UI.toast('原图已保存，重新打开大图即可查看');
+        return;
+      }
+      const fresh = await fetchVerifiedDeck(entry, info);
       showProgress('正在保存到牌库');
+      if (media) media.committing();
       const name = D.saveStoreDeck(fresh, entry, info, deckFingerprint);
       const st = await D.flushPersist();
       if (!st || !st.ok || st.unresolvedImgs) {
@@ -370,12 +387,14 @@
     } catch (e) {
       const msg = String(e && e.message || e || '下载失败');
       state.errors[entry.id] = msg;
-      UI.toast((replace ? '更新失败：' : '安装失败：') + msg);
+      UI.toast((originals ? '原图下载失败：' : replace ? '更新失败：' : '安装失败：') + msg);
     } finally {
+      if (media) media.finish();
       state.busy = null;
       state.status = '';
       state.percent = null;
-      refreshInstalled();
+      if (state.catalog) refreshInstalled();
+      if (state.open && !state.catalog) return loadCatalog();
       render();
     }
   }
@@ -439,6 +458,19 @@
       '<span class="shop-percent">' + (p == null ? '' : p + '%') + '</span></div>' +
       '<progress aria-label="牌组下载与安装进度" max="100"' + (p == null ? '' : ' value="' + p + '"') + '></progress></div>';
   }
+  function originalHTML(d, info) {
+    const parts = media && media.parts(d);
+    if (!parts) return '';
+    const size = parts.reduce((n, p) => n + p.size, 0);
+    const hasBase = info.managed && info.version === d.version;
+    const label = !size ? '原始 PNG 已离线保存' : !hasBase ? '安装当前版后，可另选原图 · ' + fmtSize(size) :
+      '下载原始 PNG · ' + fmtSize(size);
+    return '<div class="shop-original">' + (size && hasBase ?
+      '<button type="button" class="btn btn-soft shop-install" data-shop-original="' + UI.esc(d.id) + '"' +
+      (state.busy || state.loading ? ' disabled' : '') + '>' + label + '</button>' : '<b>' + label + '</b>') +
+      '<div class="shop-hint">放大看原图，保留原始边框。四套光锥共享缓存，导出仍用基础包图片。' +
+      (size ? '建议使用 Wi-Fi。' : '') + '</div></div>';
+  }
   function deckHTML(d) {
     const open = state.expanded === d.id;
     const busy = state.busy === d.id;
@@ -466,12 +498,14 @@
         (state.errors[d.id] ? '<div class="shop-error">' + UI.esc(state.errors[d.id]) + '</div>' : '') +
         '<button type="button" class="btn btn-primary shop-install" data-shop-install="' + UI.esc(d.id) + '"' + (state.busy || state.loading ? ' disabled' : '') + '>' + UI.esc(label) + '</button>' +
         '<div class="shop-hint' + (warnish ? ' is-note' : '') + '">' + UI.esc(hintFor(d, info)) + '</div>' +
+        originalHTML(d, info) +
       '</div>' : '') +
     '</article>';
   }
   function bodyHTML() {
     let body;
-    if (state.loading && !state.catalog) body = skeletonHTML();
+    if (state.busy && !state.catalog) body = progressHTML();
+    else if (state.loading && !state.catalog) body = skeletonHTML();
     else if (state.error && !state.catalog) {
       body = '<div class="shop-empty">' +
         '<div class="shop-empty-title">暂时连不上牌组商店</div>' +
@@ -492,7 +526,7 @@
       '</div>' +
       (state.error && state.catalog ? '<div class="shop-warn">刷新失败，显示上次加载的清单（' + UI.esc(state.error) + '）</div>' : '') +
       body +
-      '<div class="shop-foot">联网获取清单；牌组包校验 SHA-256 后保存到本机，下载后离线可用。</div>' +
+      '<div class="shop-foot">' + (media && media.background ? '可切到后台下载，回到猫卡后校验并保存。' : '下载期间请保持页面打开。') + '下载后离线可用。</div>' +
     '</div>';
   }
   function ensurePage() {
@@ -545,16 +579,17 @@
       return;
     }
     if (t.closest('[data-shop-refresh], [data-shop-retry]')) { loadCatalog(); return; }
-    const inst = t.closest('[data-shop-install]');
+    const inst = t.closest('[data-shop-install], [data-shop-original]');
     if (inst && state.catalog) {
-      const id = inst.getAttribute('data-shop-install');
-      install(state.catalog.decks.find(d => d.id === id));
+      const original = inst.getAttribute('data-shop-original');
+      const id = original || inst.getAttribute('data-shop-install');
+      install(state.catalog.decks.find(d => d.id === id), !!original);
     }
   }
   function open() {
     if (!ensurePage()) return;
     state.open = true;
-    if (!state.catalog && !state.loading) return loadCatalog();
+    if (!state.catalog && !state.loading && !state.busy) return loadCatalog();
     if (state.catalog) refreshInstalled();
     render();
   }
@@ -577,6 +612,26 @@
   }
   function init() {
     ensurePage();
+    if (!media) return;
+    media.loaded.then(() => { if (state.open) render(); });
+    // 冷启动只接回用户主动发起且仍在系统队列里的任务，不依赖重新联网拿清单。
+    const job = media.pending();
+    if (job && job.committing) {
+      media.finish();
+      UI.toast('上次保存时应用退出，请到牌库确认是否已安装');
+      return;
+    }
+    if (job && job.entry && job.info) {
+      try {
+        validCatalog({format: 1, decks: [job.entry]});
+        const info = job.info, deck = info.deckId && D.findDeck(info.deckId);
+        if (!job.originals && info.managed && (!deck || deck.storeId !== job.entry.id || deck.storeVersion !== info.version)) {
+          media.finish();
+          return;
+        }
+        install(job.entry, job.originals, info);
+      } catch (_) { media.finish(); }
+    }
   }
 
   global.MoKa = global.MoKa || {};

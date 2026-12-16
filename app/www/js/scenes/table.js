@@ -875,6 +875,7 @@
     const faceOpt = { edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
     tcard.el = el;
+    if (global.MoKa.shopMedia) global.MoKa.shopMedia.upgrade(el, card, false);
     el.dataset.uid = tcard.uid;
     session.tableCards.push(tcard);
     els.canvas.appendChild(el);
@@ -1261,6 +1262,7 @@
       '</div>' +
       '<div class="mv-hint">长按旋转 180° · 双指缩放 · 双击复位 · 点空白关闭</div>';
     layer.appendChild(v);
+    if (global.MoKa.shopMedia && !card.imageHi) global.MoKa.shopMedia.upgrade(v, card, true);
     v.querySelector('#mv-close').addEventListener('click', function () { closeViewer(); });
     bindViewerGestures(v, tc);
   }

@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         web.addJavascriptInterface(new WebBridge(), "CatCard");
+        web.addJavascriptInterface(new ShopDownloads(this), "CatCardDownloads");
 
         bridge = new LotFileBridge(this);
         web.addJavascriptInterface(bridge, "LotFile");

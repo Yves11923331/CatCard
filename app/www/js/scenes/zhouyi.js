@@ -2,7 +2,7 @@
  * 猫卡 · 周易页 (scenes/zhouyi.js)
  * ------------------------------------------------------------
  * 这一支只做三件事，桌面本身由 scenes/zhouyi-table.js（占卜桌的 1:1 独立拷贝）负责：
- *   ① 「骰子」→ 拉起一颗小巧的六面骰（scenes/zhouyi-dice.js），掷完把点数交给这里
+ *   ① 「骰子」→ 拉起一颗小巧的六面骰（scenes/dice.js），掷完把点数交给这里
  *   ② 「查易经」→ 打开查看器：64 卦目录 + 全文搜索 + 单卦详情（卦辞/六爻/考释）
  *   ③ 把"掷到第几爻"落到对应的爻辞上并高亮
  *
@@ -219,13 +219,8 @@
       cap.classList.remove('is-idle');
       /* 用户两次精简后的定稿：**卡片上只显示爻**（「五爻」）；没掷过时显示「点击投掷」。
          其它提示（重掷 / 3D / 平面兜底）一概不写 —— 出错有独立的 #zy-dice-err 那一行兜着。 */
-      var is3D = false;
-      try {
-        var R = global.MoKa.zhouyiDice && global.MoKa.zhouyiDice._dbg ? global.MoKa.zhouyiDice._dbg() : null;
-        is3D = !!R && !document.querySelector('#zy-dice-page .dz-2d');
-      } catch (e) {}
       cap.innerHTML = '<b>' + (st.yao === 1 ? '初爻' : POS[st.yao - 1] + '爻') + '</b>';
-      if (is3D) clearDiceError();          // 3D 起来了就把旧错误收掉，免得误导
+      clearDiceError();
     }
     if (st.view === 'one') renderBook();
   }
@@ -270,12 +265,10 @@
       el.diceWrap.style.top = Math.round(hh + 12) + 'px';
     } catch (e) {}
     el.diceWrap.classList.remove('is-hidden');
-    setTimeout(function () {
-      try { global.MoKa.zhouyiDice.render(); }
+    try { global.MoKa.zhouyiDice.render(); }
       catch (e) { diceError('渲染出错：' + ((e && e.message) || e), e && e.stack);
                   try { global.MoKa.ui.toast('周易骰子·渲染出错'); } catch (e2) {} }
-      rollDice();                      // 出现即转动
-    }, 40);
+    rollDice();                      // 只由周易面板触发一次
   }
   function hideDice() {
     if (el.diceWrap) el.diceWrap.classList.add('is-hidden');
