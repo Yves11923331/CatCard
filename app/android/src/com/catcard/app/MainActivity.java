@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
 
     private static final String TAG = "CatCard";
     private static final int REQ_FILE_CHOOSER = 0x2328;   // 与桥的 REQ_IMPORT(0x2329) 错开
+    private static final int MAX_SHOP_BYTES = 20 * 1024 * 1024;   // 与 shop.js 的单包上限一致
 
     /* ============================================================
        系统栏配色（2026-11-17 · 两次迭代：先「顶部信息栏是黑的」，后「换了包还是黑的」）
@@ -292,6 +293,75 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() { applySystemBars(dark); }
             });
+        }
+
+        /* ★ 牌组商店：网页在 file:// 下不能依赖跨域 fetch，这里走原生 HTTPS。
+           只允许官方商店域名的 HTTPS 地址；后台线程下载，Base64 回传，不写文件、
+           不改网页数据。失败或超限都明确回传，不静默截断。 */
+        @JavascriptInterface
+        public void shopFetch(final String id, final String url) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String ok = "0", err = "", b64 = "";
+                    java.net.HttpURLConnection conn = null;
+                    try {
+                        java.net.URL u = new java.net.URL(url);
+                        if (!"https".equals(u.getProtocol()) ||
+                            !"yves11923331.github.io".equals(u.getHost()) ||
+                            !u.getPath().startsWith("/CatCard-Store/")) {
+                            err = "不允许的下载地址";
+                        } else {
+                            conn = (java.net.HttpURLConnection) u.openConnection();
+                            conn.setConnectTimeout(12000);
+                            conn.setReadTimeout(25000);
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setRequestProperty("Accept", "*/*");
+                            int code = conn.getResponseCode();
+                            if (code != 200) {
+                                err = "网络错误 " + code;
+                            } else if (conn.getContentLength() > MAX_SHOP_BYTES) {
+                                err = "安装包过大（超过 20 MB）";
+                            } else {
+                                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                                java.io.InputStream in = conn.getInputStream();
+                                try {
+                                    byte[] buf = new byte[16384];
+                                    int n, total = 0;
+                                    boolean tooBig = false;
+                                    while ((n = in.read(buf)) != -1) {
+                                        total += n;
+                                        if (total > MAX_SHOP_BYTES) { tooBig = true; break; }
+                                        out.write(buf, 0, n);
+                                    }
+                                    if (tooBig) err = "安装包过大（超过 20 MB）";
+                                    else {
+                                        b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+                                        ok = "1";
+                                    }
+                                } finally { try { in.close(); } catch (Exception e2) {} }
+                            }
+                        }
+                    } catch (Exception e) {
+                        err = "下载失败，请检查网络";
+                    } finally {
+                        if (conn != null) try { conn.disconnect(); } catch (Exception e) {}
+                    }
+                    final String fok = ok, ferr = err, fb64 = b64;
+                    mainHandler.post(new Runnable() {
+                        @Override public void run() {
+                            if (web == null) return;
+                            try {
+                                String js = "(function(){try{if(window.__catcardShopRecv)window.__catcardShopRecv(" +
+                                    org.json.JSONObject.quote(id) + "," +
+                                    org.json.JSONObject.quote(fok) + "," +
+                                    org.json.JSONObject.quote(fb64) + "," +
+                                    org.json.JSONObject.quote(ferr) + ");}catch(e){}})()";
+                                web.evaluateJavascript(js, null);
+                            } catch (Exception e) {}
+                        }
+                    });
+                }
+            }).start();
         }
 
         /* ★ 2026-10-11「鲸造」编辑器：导出牌面/牌背高清 PNG。

@@ -336,7 +336,7 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
     if (declared(body, 'backdrop-filter')) blurSels.push(sel.trim());
   });
   ok(blurSels.length > 0 && blurSels.every(function (s2) {
-    return /\.tray-layer|\.meaning-layer|\.modal-mask|\.drawer|\.dialog|\.meaning-panel|\.toast/.test(s2);
+    return /\.tray-layer|\.meaning-layer|\.modal-mask|\.shop-layer|\.drawer|\.dialog|\.meaning-panel|\.toast/.test(s2);
   }), '★ 毛玻璃只出现在"弹出且下面不动"的浮层上（' + blurSels.length + ' 处）', blurSels.join(' ｜ '));
 })();
 

@@ -794,10 +794,6 @@ DECK_PATCHES = {
          '删星语时这些引用自然降级为空，但「默认牌组」语义会变',
          [('www/js/data.js', ['STAR_ENTRY', 'STAR_DECK_NAME', 'isStarName', 'DEFAULT_SYM'])]),
     ],
-    'mingtu': [
-        ('牌背与牌面图都已数据化（back.svg + www/assets/deckimg/mingtu/，源图在 decks/mingtu/faces/）；'
-         '样式走 deck.json 的 cardStyle（素字），代码里没有按 key 的硬引用 —— 删除 = 删目录 + 资源图', []),
-    ],
     'gua64': [
         ('牌背已数据化（back.svg 跟目录走），删除 = 删目录，代码无残留', []),
     ],
