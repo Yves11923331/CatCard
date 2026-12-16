@@ -639,7 +639,7 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
   align-items: flex-start !important;
   gap: 12px !important;
 }
-.mh-face { flex: none; cursor: pointer; }
+.mh-face { flex: none; cursor: pointer; touch-action: none; }
 .mh-face .cv-card {
   --card-w: 66px;
   box-shadow: 0 2px 8px rgba(20, 24, 30, .13), 0 0 0 1px var(--line-hard);
@@ -690,9 +690,14 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
   --card-w: min(72vw, 258px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .16) !important;
 }
-.mv-inner { position: absolute; inset: 0; }
+.mv-inner { position: absolute; inset: 0; transition: transform .26s ease; }
 /* 逆位：只倒置内层（项目硬规则：绝不旋转外层 .tcard） */
 .is-rev > .mv-inner { transform: rotate(180deg); }
+/* 只转内层，保持外层拖动坐标、牌背翻转和抽牌正逆位不变。 */
+.tcard.flipped.is-turned > .tcard-inner { transform: rotateY(180deg) rotateZ(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .mv-inner, .tcard.flipped > .tcard-inner { transition: none; }
+}
 .mv-hint {
   flex: none; text-align: center; font-size: 11.5px; letter-spacing: .3px;
   color: rgba(255, 255, 255, .55);
@@ -5203,25 +5208,43 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
   border-radius: 999px; background: var(--fill); color: var(--ink-2);
 }
 .shop-deck-head .shop-chevron { color: var(--ink-3); }
-.shop-deck-detail { padding: 12px 14px 14px; border-top: 1px solid var(--line); }
-.shop-desc { margin: 0 0 10px; font-size: 13px; line-height: 1.7; color: var(--ink-2); }
-.shop-rights {
-  border-left: 2px solid var(--line-hard); padding: 1px 0 1px 10px;
-  margin: 0 0 12px; font-size: 11.5px; line-height: 1.65; color: var(--ink-3);
+.shop-deck-detail { padding: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.shop-desc-h, .shop-rights-h {
+  display: flex; align-items: center; gap: 7px; margin-bottom: 7px;
+  font-size: 12px; font-weight: 600; letter-spacing: .6px; color: var(--ink);
 }
-.shop-rights-h { font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
-.shop-rights p { margin: 2px 0; }
+.shop-desc-h::before, .shop-rights-h::before {
+  content: ""; width: 3px; height: 12px; border-radius: 2px; background: currentColor;
+}
+.shop-desc { margin: 0 0 14px; font-size: 13.5px; line-height: 1.75; color: var(--ink-2); white-space: pre-line; }
+.shop-rights {
+  padding: 11px 12px; background: var(--fill); border-radius: 12px;
+  margin-bottom: 14px; font-size: 12px; line-height: 1.65; color: var(--ink-2);
+}
+.shop-rights dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; }
+.shop-rights dt { color: var(--ink-3); }
+.shop-rights dd { margin: 0; white-space: pre-line; }
 .shop-install { width: 100%; min-height: 46px; font-size: 14px; }
 .shop-install[disabled] { opacity: .55; }
-.shop-hint { font-size: 11px; color: var(--ink-3); text-align: center; margin-top: 8px; line-height: 1.55; }
+.shop-hint { font-size: 12px; color: var(--ink-3); text-align: center; margin-top: 8px; line-height: 1.6; }
 .shop-hint.is-note {
   text-align: left; color: var(--ink-2);
   background: var(--fill); border-radius: 9px; padding: 8px 10px;
 }
 .shop-status {
-  font-size: 12px; color: var(--ink-2); background: var(--fill);
-  border-radius: 8px; padding: 8px 10px; margin-bottom: 8px;
+  font-size: 12px; color: var(--ink-2); padding: 2px 0 13px;
 }
+.shop-deck > .shop-status { margin: 0 14px; }
+.shop-status-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.shop-percent { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.shop-status progress {
+  display: block; width: 100%; height: 6px; border: 0; border-radius: 9px; overflow: hidden;
+  accent-color: var(--ink); background: var(--fill);
+}
+.shop-status progress[value] { -webkit-appearance: none; appearance: none; }
+.shop-status progress::-webkit-progress-bar { background: var(--fill); }
+.shop-status progress::-webkit-progress-value { background: var(--ink); border-radius: 9px; }
+.shop-status progress::-moz-progress-bar { background: var(--ink); border-radius: 9px; }
 .shop-error {
   font-size: 12px; color: var(--danger-ink); background: var(--danger-soft);
   border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.5;

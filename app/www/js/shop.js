@@ -15,7 +15,7 @@
   const D = global.MoKa.data;
   const UI = global.MoKa.ui;
 
-  const DEFAULT_CATALOG_URL = 'https://yves11923331.github.io/CatCard-Store/catalog.json';
+  const CATALOG_URL = 'https://yves11923331.github.io/CatCard-Store/catalog.json';
   /* 2026-12-16：商店上架高清牌面后，光锥「全部」包体约 34.5 MB；20/32 MB 上限都会拦下它。
      高清光锥包按 40 MiB 上限控制（原生桥 MAX_SHOP_BYTES 同步）。 */
   const MAX_PACK_BYTES = 40 * 1024 * 1024;
@@ -24,20 +24,20 @@
   const state = {
     open: false,
     expanded: null,
-    catalogUrl: DEFAULT_CATALOG_URL,
     catalog: null,
     loading: false,
     error: '',
     busy: null,
     status: '',
-    errors: {},
-    installed: {}
+    percent: null,
+    errors: Object.create(null),
+    installed: new Map()
   };
   const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01"/><path d="M20.5 4v6h-6"/></svg>';
 
   function resolveUrl(p) {
-    try { return new URL(p, state.catalogUrl).href; } catch (e) { return p; }
+    return new URL(p, CATALOG_URL).href;
   }
   function fmtSize(n) {
     n = Number(n) || 0;
@@ -50,16 +50,6 @@
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
     return ('00000000' + h.toString(16)).slice(-8);
   }
-  // 图很大，和 data.js 的 imgHash 同族：长度 + 隔 7 字符采样，避免每次展开都把几十 MB 逐字扫一遍。
-  function imgFingerprint(s) {
-    if (!s || typeof s !== 'string') return '';
-    let h = 0x811c9dc5;
-    for (let i = 0; i < s.length; i += 7) {
-      h ^= s.charCodeAt(i);
-      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
-    }
-    return s.length + ':' + h.toString(16);
-  }
   /* 整副牌的内容指纹：安装时记下，商店更新前拿来判断“本机有没有改过”。
      样式、牌背、图都算（用户改了任何一样，都不让商店更新静默覆盖）。 */
   function deckFingerprint(deck) {
@@ -68,13 +58,13 @@
       const o = {};
       Object.keys(c || {}).filter(function (k) { return k !== 'id'; }).sort().forEach(function (k) {
         const v = c[k];
-        o[k] = (k === 'image' || k === 'imageHi') ? imgFingerprint(v) : v;
+        o[k] = (k === 'image' || k === 'imageHi') ? (D.imgHash(v) || '') : v;
       });
       return o;
     });
     return fnv1a(JSON.stringify({
       name: deck.name || '',
-      backImage: imgFingerprint(deck.backImage),
+      backImage: D.imgHash(deck.backImage) || '',
       backTemplate: deck.backTemplate || null,
       backColor: deck.backColor || '',
       backEdge: deck.backEdge !== false,
@@ -157,49 +147,70 @@
   }
 
   /* ---------- 网络 ---------- */
-  function nativeGet(url) {
+  const pending = new Map();
+  global.__catcardShopProgress = function (id, received) {
+    const cb = pending.get(id);
+    if (cb && cb.onProgress) cb.onProgress(received);
+  };
+  global.__catcardShopRecv = function (id, ok, b64, err) {
+    const cb = pending.get(id);
+    if (!cb) return;
+    pending.delete(id);
+    clearTimeout(cb.timer);
+    if (ok !== '1') return cb.reject(new Error(err || '下载失败'));
+    try { cb.resolve(b64ToBytes(b64 || '')); }
+    catch (e) { cb.reject(new Error('下载数据解码失败，请重试')); }
+  };
+  function nativeGet(url, onProgress) {
     return new Promise(function (resolve, reject) {
       const id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      if (!global.__catcardShopRecv || !global.__catcardShopRecv._installed) {
-        const map = {};
-        const fn = function (rid, ok, b64, err) {
-          const cb = map[rid];
-          if (!cb) return;
-          clearTimeout(cb.timer);
-          delete map[rid];
-          if (ok === '1') cb.resolve(b64ToBytes(b64 || ''));
-          else cb.reject(new Error(err || '下载失败'));
-        };
-        fn._installed = true;
-        fn._map = map;
-        global.__catcardShopRecv = fn;
-      }
-      const map = global.__catcardShopRecv._map;
-      /* 高清牌组包可到十几～二十几 MB；原来的 40s 总超时在慢网下会误杀。原生读超时仍是每次 25s。 */
       const timer = setTimeout(function () {
-        delete map[id];
+        pending.delete(id);
         reject(new Error('下载超时，请检查网络后重试'));
       }, 300000);
-      map[id] = { resolve: resolve, reject: reject, timer: timer };
+      pending.set(id, { resolve, reject, timer, onProgress });
       try { window.CatCard.shopFetch(id, url); }
-      catch (e) { clearTimeout(timer); delete map[id]; reject(new Error('下载通道异常')); }
+      catch (e) { clearTimeout(timer); pending.delete(id); reject(new Error('下载通道异常')); }
     });
   }
-  async function fetchBytes(url) {
-    if (window.CatCard && typeof window.CatCard.shopFetch === 'function') return nativeGet(url);
+  async function fetchBytes(url, size, onProgress) {
+    if (global.CatCard && typeof global.CatCard.shopFetch === 'function') return nativeGet(url, onProgress);
     const res = await fetch(url, { cache: 'no-store' });
     if (!res || !res.ok) throw new Error('服务器返回 ' + (res ? res.status : '错误'));
-    return new Uint8Array(await res.arrayBuffer());
+    if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+    // 使用清单给出的包大小直接填充，不同时持有所有分块和合并后的大包。
+    const bytes = new Uint8Array(size || 512 * 1024);
+    const reader = res.body.getReader();
+    let received = 0;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) return bytes.subarray(0, received);
+        if (received + chunk.value.length > bytes.length) {
+          await reader.cancel();
+          throw new Error(size ? '安装包大小不一致，已拒绝安装' : '商店清单过大');
+        }
+        bytes.set(chunk.value, received);
+        received += chunk.value.length;
+        if (onProgress) onProgress(received);
+      }
+    } finally { reader.releaseLock(); }
   }
 
   /* ---------- 校验 ---------- */
   function validCatalog(c) {
     if (!c || c.format !== 1 || !Array.isArray(c.decks)) throw new Error('商店清单格式不正确');
+    const ids = new Set();
     c.decks.forEach(function (d) {
       if (!d || typeof d.id !== 'string' || !/^[a-z0-9_-]{1,40}$/i.test(d.id)) throw new Error('商店清单里牌组 id 无效');
-      if (typeof d.name !== 'string' || !d.name || typeof d.pack !== 'string') throw new Error('商店清单缺少牌组名称或下载地址');
+      if (ids.has(d.id)) throw new Error('商店清单里牌组 id 重复');
+      ids.add(d.id);
+      if (typeof d.name !== 'string' || !d.name.trim() || typeof d.pack !== 'string' || !d.pack.trim()) throw new Error('商店清单缺少牌组名称或下载地址');
       if (typeof d.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(d.sha256)) throw new Error('商店清单缺少有效 SHA-256');
-      if (!(Number(d.size) > 0) || Number(d.size) > MAX_PACK_BYTES) throw new Error('商店牌组包超过 40 MB 上限');
+      if (!Number.isInteger(+d.size) || +d.size <= 0 || +d.size > MAX_PACK_BYTES) throw new Error('商店牌组包大小无效或超过 40 MB 上限');
+      if (!Number.isInteger(+d.cardCount) || +d.cardCount < 1 || +d.cardCount > 500) throw new Error('商店清单的牌组张数无效');
+      resolveUrl(d.pack);
+      if (d.cover) resolveUrl(d.cover);
       if (!Array.isArray(d.tags)) d.tags = [];
     });
     return c;
@@ -207,52 +218,43 @@
   function validManifest(m) {
     if (!m || m.app !== 'moka' || m.kind !== 'moka-deck-v1' || m.ver !== 2) throw new Error('不是有效的猫卡牌组包');
     const d = m.deck;
-    if (!d || typeof d.name !== 'string' || !Array.isArray(d.cards)) throw new Error('牌组包缺少牌组数据');
+    if (!d || typeof d.name !== 'string' || !d.name.trim() || !Array.isArray(d.cards) || !d.cards.length) throw new Error('牌组包缺少牌组数据');
     if (d.cards.length > 500) throw new Error('牌组卡数超过 500 张上限');
     function checkPath(p) {
       if (p == null) return;
       if (typeof p !== 'string' || !/^images\/[0-9a-zA-Z._-]+$/.test(p) || p.indexOf('..') >= 0) throw new Error('牌组包含有非法图片路径');
     }
     checkPath(d.backImagePath);
-    d.cards.forEach(function (c) { checkPath(c.imagePath); checkPath(c.imageHiPath); });
+    d.cards.forEach(function (c) {
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('牌组包里有无效卡片');
+      checkPath(c.imagePath); checkPath(c.imageHiPath);
+    });
     if (m.images && typeof m.images === 'object') {
-      Object.keys(m.images).forEach(function (k) {
-        if (!/^images\/[0-9a-zA-Z._-]+$/.test(k) || k.indexOf('..') >= 0) throw new Error('牌组包含有非法图片路径');
-      });
+      Object.keys(m.images).forEach(checkPath);
     }
     return true;
   }
 
   /* ---------- 清单 ---------- */
   function refreshInstalled() {
-    const decks = [];
-    try { D.listDecks().forEach(function (d) { decks.push(d); }); } catch (e) {}
-    state.installed = {};
-    (state.catalog && state.catalog.decks || []).forEach(function (d) {
-      const owned = decks.filter(function (x) { return x && x.storeId === d.id; });
-      if (owned.length) {
-        const deck = owned[0];
-        const installedVersion = String(deck.storeVersion || '');
-        state.installed[d.id] = {
-          managed: true, legacy: false, deckId: deck.id, name: deck.name,
-          version: installedVersion,
-          newer: !!(installedVersion && d.version && cmpVersion(d.version, installedVersion) > 0),
-          modified: false, checked: false
-        };
-        return;
-      }
-      const byName = decks.filter(function (x) { return x && x.name === d.name; })[0];
-      state.installed[d.id] = {
-        managed: false, legacy: !!byName, deckId: byName ? byName.id : null,
-        name: byName ? byName.name : '', version: '', newer: false, modified: false, checked: true
-      };
+    const owners = new Map(), names = new Set();
+    D.listDeckSummaries().forEach(function (deck) {
+      names.add(deck.name);
+      if (deck.storeId && !owners.has(deck.storeId)) owners.set(deck.storeId, deck);
+    });
+    state.installed.clear();
+    state.catalog.decks.forEach(function (d) {
+      const deck = owners.get(d.id);
+      const version = String(deck && deck.storeVersion || '');
+      state.installed.set(d.id, {
+        managed: !!deck, legacy: !deck && names.has(d.name), deckId: deck && deck.id,
+        version, newer: !!(version && d.version && cmpVersion(d.version, version) > 0),
+        modified: false, checked: !deck
+      });
     });
   }
   function installedInfo(d, ensure) {
-    const info = state.installed[d.id] || {
-      managed: false, legacy: false, deckId: null, name: '', version: '',
-      newer: false, modified: false, checked: true
-    };
+    const info = state.installed.get(d.id);
     if (ensure && info.managed && !info.checked) {
       const deck = D.findDeck(info.deckId);
       info.modified = !deck || !deck.storeHash || deck.storeHash !== deckFingerprint(deck);
@@ -260,18 +262,19 @@
     }
     return info;
   }
-  async function loadCatalog(force) {
-    if (state.loading) return;
-    if (state.catalog && !force) { render(); return; }
+  async function loadCatalog() {
+    if (state.loading || state.busy) return;
     state.loading = true;
     state.error = '';
     render();
     try {
-      const bytes = await fetchBytes(state.catalogUrl);
+      const bytes = await fetchBytes(CATALOG_URL);
       if (bytes.length > 512 * 1024) throw new Error('商店清单过大');
       const c = validCatalog(JSON.parse(bytesToText(bytes)));
       state.catalog = c;
       refreshInstalled();
+      state.errors = Object.create(null);
+      if (!state.installed.has(state.expanded)) state.expanded = null;
     } catch (e) {
       state.error = String(e && e.message || e || '联网失败');
     } finally {
@@ -281,16 +284,40 @@
   }
 
   /* ---------- 安装 ---------- */
+  // 下载按字节报告；无进度通道、校验、解压与写盘都不估算百分比。
+  function showProgress(status, percent = null) {
+    if (state.status === status && state.percent === percent) return;
+    state.status = status;
+    state.percent = percent;
+    if (!state.open) return;
+    const box = document.querySelector('#shop-page .shop-status');
+    if (!box) return;
+    box.querySelector('.shop-phase').textContent = status;
+    box.querySelector('.shop-percent').textContent = percent == null ? '' : percent + '%';
+    const bar = box.querySelector('progress');
+    if (percent == null) bar.removeAttribute('value');
+    else bar.value = percent;
+  }
+  async function packageHash(bytes) {
+    if (global.crypto && global.crypto.subtle) {
+      try {
+        const digest = await global.crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest), b => ('0' + b.toString(16)).slice(-2)).join('');
+      } catch (e) { /* 部分 file:// WebView 暴露接口但无法使用 */ }
+    }
+    return sha256Hex(bytes);
+  }
   async function fetchVerifiedDeck(entry) {
-    state.status = '正在下载…（约 ' + fmtSize(entry.size) + '）';
+    const size = Number(entry.size);
+    state.status = '正在下载 · ' + fmtSize(size);
     render();
-    const bytes = await fetchBytes(resolveUrl(entry.pack));
-    if (bytes.length !== Number(entry.size)) throw new Error('安装包大小不一致，已拒绝安装');
-    state.status = '正在校验…';
-    render();
-    if (sha256Hex(bytes) !== String(entry.sha256).toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
-    state.status = '正在解压…';
-    render();
+    const bytes = await fetchBytes(resolveUrl(entry.pack), size, function (n) {
+      if (n >= 0 && n <= size) showProgress(state.status, Math.floor(100 * n / size));
+    });
+    if (bytes.length !== size) throw new Error('安装包大小不一致，已拒绝安装');
+    showProgress('正在校验安装包');
+    if (await packageHash(bytes) !== entry.sha256.toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
+    showProgress('正在解压牌组');
     if (!global.JSZip) throw new Error('解压组件未加载');
     const zip = await global.JSZip.loadAsync(bytes);
     const files = Object.keys(zip.files).filter(function (n) { return !zip.files[n].dir; });
@@ -309,84 +336,46 @@
     if (!mfFile) throw new Error('安装包里没有 manifest.json');
     const manifest = JSON.parse(await mfFile.async('string'));
     validManifest(manifest);
+    const src = manifest.deck;
+    if (src.cards.length !== Number(entry.cardCount)) throw new Error('牌组张数与商店清单不一致');
     if (!global.MoKa.io || typeof global.MoKa.io.hydrateZip_ !== 'function') throw new Error('导入组件未加载');
     const r = await global.MoKa.io.hydrateZip_(manifest, zip);
     if (!r || r.kind !== 'decks' || !r.decks || !r.decks.length) throw new Error('安装包解析不出牌组');
-    if (r.decks[0].cards.length !== Number(entry.cardCount)) throw new Error('牌组张数与商店清单不一致');
-    return r.decks[0];
-  }
-  async function saveOutcome(st, okMsg, softMsg) {
-    if (st && st.ok && !st.unresolvedImgs) {
-      UI.toast(okMsg);
-    } else {
-      UI.toast(softMsg || '已加入，但保存可能未完成；请先不要关闭 App，稍后检查', 4000);
+    // 普通导入允许尽量找回文字，商店包则不能用缺图版本替换完整的本机牌组。
+    const deck = r.decks[0];
+    if ((src.backImagePath && !deck.backImage) || src.cards.some(function (card, i) {
+      return (card.imagePath && !deck.cards[i].image) || (card.imageHiPath && !deck.cards[i].imageHi);
+    })) {
+      throw new Error('牌组包图片缺失或无法读取');
     }
+    return deck;
   }
-  async function install(entry, opts) {
-    if (!entry || state.busy) return;
-    opts = opts || {};
+  async function install(entry) {
+    if (!entry || state.busy || state.loading) return;
+    const info = installedInfo(entry, true);
+    const replace = info.newer && !info.modified;
     state.busy = entry.id;
     state.errors[entry.id] = '';
     try {
       const fresh = await fetchVerifiedDeck(entry);
-      state.status = '正在保存…';
-      render();
-      const made = D.importDeck(fresh);
-      if (!made) throw new Error('保存牌组失败');
-      if (opts.manage) {
-        const live = D.findDeck(made.id);
-        D.markDeckStore(made.id, {
-          storeId: entry.id, storeVersion: String(entry.version || '1.0.0'),
-          storeHash: deckFingerprint(live)
-        });
-        if (opts.transferFrom) D.clearDeckStore(opts.transferFrom);
-      }
+      showProgress('正在保存到牌库');
+      const name = D.saveStoreDeck(fresh, entry, info, deckFingerprint);
       const st = await D.flushPersist();
-      const doneMsg = opts.successMsg || (opts.transferFrom
-        ? ('已安装新版副本「' + made.name + '」；原牌组保持本机修改')
-        : (opts.manage === false ? ('已另存为「' + made.name + '」') : ('已安装「' + made.name + '」')));
-      await saveOutcome(st, doneMsg);
-      refreshInstalled();
-      state.expanded = null;
+      if (!st || !st.ok || st.unresolvedImgs) {
+        UI.toast('保存可能未完成；请先不要关闭 App，稍后检查', 4000);
+      } else if (replace) UI.toast('已更新「' + name + '」至 v' + entry.version);
+      else if (info.newer) UI.toast('已安装新版副本「' + name + '」；原牌组保持本机修改');
+      else UI.toast((info.managed ? '已另存为' : '已安装') + '「' + name + '」');
+      if (state.expanded === entry.id) state.expanded = null;
     } catch (e) {
-      const msg = String(e && e.message || e || '安装失败');
+      const msg = String(e && e.message || e || '下载失败');
       state.errors[entry.id] = msg;
-      UI.toast('安装失败：' + msg);
+      UI.toast((replace ? '更新失败：' : '安装失败：') + msg);
     } finally {
       state.busy = null;
       state.status = '';
-      render();
-    }
-  }
-  async function updateInPlace(entry, info) {
-    if (!entry || state.busy) return;
-    state.busy = entry.id;
-    state.errors[entry.id] = '';
-    try {
-      const fresh = await fetchVerifiedDeck(entry);
-      const live = D.findDeck(info.deckId);
-      if (!live) throw new Error('本机这副牌组已经不存在，无法更新');
-      const updated = D.updateDeckFromStore(info.deckId, fresh, null);
-      if (!updated) throw new Error('更新牌组失败');
-      const current = D.findDeck(info.deckId);
-      D.markDeckStore(info.deckId, {
-        storeId: entry.id, storeVersion: String(entry.version || '1.0.0'),
-        storeHash: deckFingerprint(current)
-      });
-      state.status = '正在保存…';
-      render();
-      const st = await D.flushPersist();
-      await saveOutcome(st, '已更新「' + updated.name + '」至 v' + (entry.version || '1.0.0'),
-        '已更新，但保存可能未完成；请先不要关闭 App，稍后检查');
+      state.percent = null;
       refreshInstalled();
-      state.expanded = null;
-    } catch (e) {
-      const msg = String(e && e.message || e || '更新失败');
-      state.errors[entry.id] = msg;
-      UI.toast('更新失败：' + msg);
-    } finally {
-      state.busy = null;
-      state.status = '';
       render();
     }
   }
@@ -401,13 +390,13 @@
     return h;
   }
   function actionLabel(d, info, busy) {
-    if (state.busy) return busy ? '正在处理…' : '请稍候…';
+    if (state.busy) return busy ? '正在安装…' : '请等待当前牌组安装完成';
     if (info.managed && info.newer) {
       return info.modified ? '安装新版（另存副本）' : ('更新至 v' + (d.version || ''));
     }
     if (info.managed) return '再次安装（另存副本）';
     if (info.legacy) return '安装（另存副本）';
-    return '下载并安装';
+    return '免费下载并安装';
   }
   function badgeHTML(d, info) {
     let cls = '', text = '';
@@ -424,18 +413,31 @@
       }
     } else if (info.legacy) {
       cls = ' is-legacy';
-      text = '已安装（旧版）';
+      text = '本机有同名牌组';
     }
     return text ? ' <span class="shop-badge' + cls + '">' + UI.esc(text) + '</span>' : '';
   }
   function hintFor(d, info) {
     if (info.managed && info.newer) {
-      if (info.modified) return '本机改过这副牌组，商店不会覆盖；安装新版会另存一副新牌组，旧牌组保留。';
-      return '将原地更新至 v' + (d.version || '') + '；本机牌组位置与设置保留。';
+      if (info.modified) return '新版将另存为副本，不会覆盖你在本机的修改。';
+      return '原地更新至 v' + d.version + '，保留牌库位置和上桌状态。';
     }
-    if (info.managed) return '当前已安装 v' + (info.version || '') + '；再次安装会另存一副新牌组，不替换现有牌组。';
-    if (info.legacy) return '这是旧版安装（没有商店来源记录）；不会自动替换。安装新版会另存一副新牌组，之后即可在商店更新。';
-    return '安装为新牌组，不改动已有牌组。';
+    if (info.managed) return '再次安装会新增一副牌，原牌组保持不变。';
+    if (info.legacy) return '牌库里已有同名牌组。安装会另存一副，不会自动替换。';
+    return '安装后可在牌库中查看，离线也能抽牌。';
+  }
+  function rightsHTML(d) {
+    const rows = [['作者', d.author], ['许可', d.license], ['署名', d.attribution]]
+      .filter(row => row[1]).map(row => '<dt>' + row[0] + '</dt><dd>' + UI.esc(row[1]) + '</dd>');
+    return rows.length ? '<div class="shop-rights"><div class="shop-rights-h">版权与来源</div><dl>' +
+      rows.join('') + '</dl></div>' : '';
+  }
+  function progressHTML() {
+    const p = state.percent;
+    return '<div class="shop-status"><div class="shop-status-row">' +
+      '<span class="shop-phase" role="status">' + UI.esc(state.status) + '</span>' +
+      '<span class="shop-percent">' + (p == null ? '' : p + '%') + '</span></div>' +
+      '<progress aria-label="牌组下载与安装进度" max="100"' + (p == null ? '' : ' value="' + p + '"') + '></progress></div>';
   }
   function deckHTML(d) {
     const open = state.expanded === d.id;
@@ -447,26 +449,22 @@
     const warnish = !!(info.legacy || (info.managed && info.newer && info.modified));
     return '<article class="shop-deck' + (open ? ' is-open' : '') + '" data-store-id="' + UI.esc(d.id) + '">' +
       '<button type="button" class="shop-deck-head" data-shop-toggle="' + UI.esc(d.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-        '<span class="shop-deck-cover">' + (cover ? '<img src="' + UI.esc(cover) + '" alt="" loading="lazy" data-shop-cover>' : '') + '</span>' +
+        '<span class="shop-deck-cover">' + (cover ? '<img src="' + UI.esc(cover) + '" alt="" loading="lazy">' : '') + '</span>' +
         '<span class="shop-deck-info">' +
           '<span class="shop-deck-name">' + UI.esc(d.name) + '</span>' +
           '<span class="shop-deck-meta">' + UI.esc((d.cardCount || 0) + ' 张 · ' + fmtSize(d.size) + ' · v' + (d.version || '1.0.0')) +
             badgeHTML(d, info) + '</span>' +
-          '<span class="shop-deck-tags">' + tags + '</span>' +
+          (tags ? '<span class="shop-deck-tags">' + tags + '</span>' : '') +
         '</span>' +
         '<span class="shop-chevron' + (open ? ' is-open' : '') + '">' + CHEV + '</span>' +
       '</button>' +
+      (busy && !open ? progressHTML() : '') +
       (open ? '<div class="shop-deck-detail">' +
-        (d.summary ? '<p class="shop-desc">' + UI.esc(d.summary) + '</p>' : '') +
-        '<div class="shop-rights">' +
-          '<div class="shop-rights-h">版权与来源</div>' +
-          (d.author ? '<p>作者：' + UI.esc(d.author) + '</p>' : '') +
-          (d.license ? '<p>' + UI.esc(d.license) + '</p>' : '') +
-          (d.attribution ? '<p>' + UI.esc(d.attribution) + '</p>' : '') +
-        '</div>' +
-        (busy && state.status ? '<div class="shop-status">' + UI.esc(state.status) + '</div>' : '') +
+        (d.summary ? '<div class="shop-desc-h">牌组简介</div><p class="shop-desc">' + UI.esc(d.summary) + '</p>' : '') +
+        rightsHTML(d) +
+        (busy ? progressHTML() : '') +
         (state.errors[d.id] ? '<div class="shop-error">' + UI.esc(state.errors[d.id]) + '</div>' : '') +
-        '<button type="button" class="btn btn-primary shop-install" data-shop-install="' + UI.esc(d.id) + '"' + (state.busy ? ' disabled' : '') + '>' + UI.esc(label) + '</button>' +
+        '<button type="button" class="btn btn-primary shop-install" data-shop-install="' + UI.esc(d.id) + '"' + (state.busy || state.loading ? ' disabled' : '') + '>' + UI.esc(label) + '</button>' +
         '<div class="shop-hint' + (warnish ? ' is-note' : '') + '">' + UI.esc(hintFor(d, info)) + '</div>' +
       '</div>' : '') +
     '</article>';
@@ -489,7 +487,7 @@
       '<div class="shop-panel-head">' +
         '<span class="shop-panel-title">可下载的牌组</span>' +
         '<button type="button" class="shop-refresh' + (state.loading ? ' is-loading' : '') + '" data-shop-refresh aria-label="刷新牌组清单"' +
-          (state.loading ? ' disabled aria-busy="true"' : '') + '>' + REFRESH +
+          (state.loading ? ' disabled aria-busy="true"' : state.busy ? ' disabled' : '') + '>' + REFRESH +
           '<span>' + (state.loading ? '刷新中…' : '刷新') + '</span></button>' +
       '</div>' +
       (state.error && state.catalog ? '<div class="shop-warn">刷新失败，显示上次加载的清单（' + UI.esc(state.error) + '）</div>' : '') +
@@ -500,12 +498,9 @@
   function ensurePage() {
     const page = document.getElementById('shop-page');
     if (!page) return null;
-    if (!page.__shopClick) {
-      page.__shopClick = true;
+    if (!page.__shopBound) {
+      page.__shopBound = true;
       page.addEventListener('click', onPageClick);
-    }
-    if (!page.__shopEsc) {
-      page.__shopEsc = true;
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && state.open) {
           e.preventDefault();
@@ -542,9 +537,6 @@
     const t = e.target;
     if (!t || !t.closest) return;
     if (t.closest('[data-shop-back]')) { leave(); return; }
-    const byId = function (id) {
-      return (state.catalog && state.catalog.decks || []).filter(function (d) { return d.id === id; })[0] || null;
-    };
     const tog = t.closest('[data-shop-toggle]');
     if (tog) {
       const id = tog.getAttribute('data-shop-toggle');
@@ -552,28 +544,19 @@
       render();
       return;
     }
-    if (t.closest('[data-shop-refresh]')) { loadCatalog(true); return; }
-    if (t.closest('[data-shop-retry]')) { loadCatalog(false); return; }
+    if (t.closest('[data-shop-refresh], [data-shop-retry]')) { loadCatalog(); return; }
     const inst = t.closest('[data-shop-install]');
-    if (inst) {
-      if (state.busy) return;
-      const d = byId(inst.getAttribute('data-shop-install'));
-      if (!d) return;
-      const info = installedInfo(d, true);
-      if (info.managed && info.newer) {
-        if (info.modified) install(d, { manage: true, transferFrom: info.deckId });
-        else updateInPlace(d, info);
-      } else {
-        install(d, { manage: !info.managed });
-      }
+    if (inst && state.catalog) {
+      const id = inst.getAttribute('data-shop-install');
+      install(state.catalog.decks.find(d => d.id === id));
     }
   }
   function open() {
     if (!ensurePage()) return;
     state.open = true;
+    if (!state.catalog && !state.loading) return loadCatalog();
     if (state.catalog) refreshInstalled();
     render();
-    if (!state.catalog && !state.loading) loadCatalog(false);
   }
   function close() {
     if (!state.open) return;
@@ -602,23 +585,15 @@
     open: open,
     close: close,
     back: back,
-    _install: function (entry, opts) {
-      return install(entry, Object.assign({ manage: true }, opts || {}));
-    },
-    _loadCatalog: loadCatalog,
     _sha256Hex: sha256Hex,
     _validCatalog: validCatalog,
     _validManifest: validManifest,
     _deckFingerprint: deckFingerprint,
-    _cmpVersion: cmpVersion,
-    _installedInfo: installedInfo,
-    _refreshInstalled: refreshInstalled,
     _state: state,
-    _setCatalogUrl: function (url) { state.catalogUrl = url || DEFAULT_CATALOG_URL; state.catalog = null; state.error = ''; },
     _reset: function () {
-      state.open = false; state.expanded = null; state.catalogUrl = DEFAULT_CATALOG_URL;
+      state.open = false; state.expanded = null;
       state.catalog = null; state.loading = false; state.error = ''; state.busy = null;
-      state.status = ''; state.errors = {}; state.installed = {};
+      state.status = ''; state.percent = null; state.errors = Object.create(null); state.installed.clear();
       const page = document.getElementById('shop-page');
       if (page) page.innerHTML = '';
     }

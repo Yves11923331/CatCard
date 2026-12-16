@@ -29,8 +29,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   {
     const dom = new JSDOM(stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')), { url: 'http://localhost/', runScripts: 'dangerously' });
     const w = dom.window;
-    const files = ['js/shop.js'];
-    w.MoKa = { data: { listDecks: () => [] }, ui: { esc: s => String(s) } };
+    w.MoKa = { data: {}, ui: { esc: s => String(s) } };
     w.eval(fs.readFileSync(path.join(ROOT, 'js/shop.js'), 'utf8'));
     const S = w.MoKa.shop;
     const enc = new TextEncoder();
@@ -50,6 +49,12 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     try { S._validCatalog({ format: 1, decks: [{ id: 'x', name: 'x', pack: 'p.zip', sha256: 'a'.repeat(64), size: 999999999, tags: [] }] }); }
     catch (e) { bad3 = /40 MB/.test(e.message); }
     ok(bad3, '超过 40 MB 的牌组包被拒绝');
+    const entry = { id: 'x', name: 'x', pack: 'p.zip', sha256: 'a'.repeat(64), size: 10, cardCount: 1 };
+    let duplicate = false;
+    try { S._validCatalog({ format: 1, decks: [entry, entry] }); }
+    catch (e) { duplicate = /重复/.test(e.message); }
+    ok(duplicate, '清单不允许同一来源出现两次');
+    dom.window.close();
   }
 
   console.log('== 2. 抽屉入口、独立商店场景、下载安装与错误路径');
@@ -68,18 +73,10 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   w.MoKa.table = { init() {}, openTable() {}, hideMeaning() {}, hideCover() {}, syncPiles() {} };
   w.MoKa.editor = { init() {}, leave() {}, open() {}, back() {}, resume() {} };
   w.eval(fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8'));
-  const D = w.MoKa.data, S = w.MoKa.shop, L = w.MoKa.library;
+  const D = w.MoKa.data, S = w.MoKa.shop;
   await waitFor(() => w.MoKa.app && w.document.querySelector('#lib-home #btn-new-deck'), 'app 初始化');
 
   // 真实 ZIP：2 张牌 + 1 张图 + 牌背图
-  const deck = {
-    name: '商店测试牌组', backImage: PNG, backTemplate: null, backColor: '#8a7a3a',
-    useRev: false, hiRes: false, backEdge: true, faceEdge: true,
-    cards: [
-      { name: '测试一', keyword: '关键词', meaning: '牌义一', color: 0, image: PNG },
-      { name: '测试二', keyword: '', meaning: '', color: 1, image: null }
-    ]
-  };
   async function makePack(opts) {
     opts = opts || {};
     const z = new JSZip();
@@ -87,23 +84,22 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       app: 'moka', kind: 'moka-deck-v1', ver: 2, exportedAt: '2026-12-16T00:00:00.000Z',
       images: { 'images/0.png': 'image/png' },
       deck: {
-        name: opts.name || deck.name,
+        name: '商店测试牌组',
         backImagePath: opts.badPath ? '../evil.png' : 'images/0.png',
         backTemplate: null, backColor: '#8a7a3a', useRev: false, hiRes: false,
         backEdge: true, faceEdge: true,
         cards: [
-          { name: opts.card1Name || '测试一', keyword: '关键词', meaning: opts.meaning || '牌义一', color: 0, imagePath: 'images/0.png' },
+          { name: '测试一', keyword: '关键词', meaning: opts.meaning || '牌义一', color: 0, imagePath: 'images/0.png' },
           { name: '测试二', keyword: '', meaning: '', color: 1, imagePath: null }
         ]
       }
     };
     z.file('manifest.json', JSON.stringify(manifest));
-    z.file('images/0.png', PNG.split(',')[1], { base64: true });
+    if (!opts.missing) z.file('images/0.png', PNG.split(',')[1], { base64: true });
     return z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   }
   const goodBytes = await makePack();
-  const badPathBytes = await makePack({ badPath: true });
-  const hashOf = function (u8) { return S._sha256Hex(u8); };
+  const hashOf = u8 => crypto.createHash('sha256').update(u8).digest('hex');
   const baseUrl = 'https://yves11923331.github.io/CatCard-Store/';
   const catalog = {
     format: 1, updatedAt: '2026-12-16', store: '猫卡牌组商店',
@@ -119,7 +115,6 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   const responses = {};
   responses[baseUrl + 'catalog.json'] = catalogBytes;
   responses[baseUrl + 'packs/testdeck/1.0.0.zip'] = goodBytes;
-  responses[baseUrl + 'covers/test.png'] = new Uint8Array([0]);
   function activateCatalog(version, bytes, extraDecks) {
     const c = JSON.parse(JSON.stringify(catalog));
     c.decks[0].version = version;
@@ -134,6 +129,21 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   w.fetch = async function (url) {
     const b = responses[String(url)];
     if (!b) return { ok: false, status: 404 };
+    if (url.endsWith('.zip')) {
+      const half = Math.floor(b.length / 2);
+      let read = 0;
+      return { ok: true, body: { getReader: () => ({
+        async read() {
+          if (read++ === 0) return { value: b.subarray(0, half) };
+          if (read === 2) {
+            const bar = w.document.querySelector('.shop-status progress');
+            ok(bar && bar.value === Math.floor(100 * half / b.length), '网页流式下载按实际字节数更新进度');
+            return { value: b.subarray(half) };
+          }
+          return { done: true };
+        }, releaseLock() {}
+      }) } };
+    }
     return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };
   };
   function openShop() {
@@ -168,10 +178,15 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   ok(!!detail, '牌组卡片可展开详情');
   ok(detail.textContent.indexOf('版权与来源') >= 0 && detail.textContent.indexOf('测试许可') >= 0 && detail.textContent.indexOf('测试归属') >= 0, '详情显示作者/许可/版权说明');
   ok(!detail.querySelector('b') && !detail.querySelector('script'), '商店文本经过转义');
+  ok(detail.querySelector('.shop-desc-h') && detail.querySelectorAll('.shop-rights dd').length === 3, '简介、作者、许可、署名分区显示');
+  ok(/免费/.test(detail.querySelector('.shop-install').textContent), '初次安装按钮明确免费');
   ok(detail.querySelector('.shop-install'), '展开后有安装按钮');
 
   const before = D.listDecks().length;
+  let changes = 0;
+  D.subscribe(() => changes++);
   detail.querySelector('.shop-install').click();
+  ok(w.document.querySelector('.shop-refresh').disabled, '安装期间不允许刷新清单');
   await waitFor(() => S._state.busy === null && S._state.errors.testdeck === '' &&
     D.listDecks().some(d => d.name === '商店测试牌组'), '下载校验并安装');
   const made = D.listDecks().filter(d => d.name === '商店测试牌组')[0];
@@ -180,6 +195,8 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
   ok(made.cards[0].image.indexOf('data:image/png') === 0, '牌面图还原为 dataURL');
   ok(made.backImage && made.backImage.indexOf('data:image/png') === 0, '牌背图还原');
   ok(D.listDecks().length === before + 1, '只新增一副牌组，不改已有牌组');
+  ok(changes === 1, '首次安装与记录来源合并为一次通知');
+  ok(D.listDeckSummaries().every(d => !('cards' in d) && !('backImage' in d)), '商店索引不携带牌面或牌背');
   await waitFor(() => w.document.querySelector('.shop-deck'), '安装后列表重绘');
   ok(w.document.querySelector('.shop-badge') && /已安装/.test(w.document.querySelector('.shop-badge').textContent), '已安装的牌组在卡片上显示「已安装」标记');
   w.document.querySelector('[data-shop-toggle="testdeck"]').click();
@@ -188,19 +205,26 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
 
   console.log('== 3. 损坏包、路径穿越和拒绝不改数据');
   const count0 = D.listDecks().length;
-  const badEntry = Object.assign({}, catalog.decks[0], { id: 'badhash', sha256: '0'.repeat(64) });
-  await S._install(badEntry);
-  ok(/校验失败/.test(S._state.errors.badhash || ''), 'SHA-256 不匹配时拒绝');
+  async function tryPack(bytes, hash) {
+    const c = activateCatalog('1.0.1', bytes);
+    if (hash) {
+      c.decks[0].sha256 = hash;
+      responses[baseUrl + 'catalog.json'] = new TextEncoder().encode(JSON.stringify(c));
+    }
+    w.document.querySelector('.shop-refresh').click();
+    ok(w.document.querySelector('.shop-install').disabled, '刷新期间禁止使用过期条目');
+    await waitFor(() => !S._state.loading, '刷新损坏包清单');
+    w.document.querySelector('.shop-install').click();
+    await waitFor(() => !S._state.busy, '损坏包结束');
+    return S._state.errors.testdeck || '';
+  }
+  ok(/校验失败/.test(await tryPack(goodBytes, '0'.repeat(64))), 'SHA-256 不匹配时拒绝');
   ok(D.listDecks().length === count0, '校验失败不新增牌组');
 
-  const badManifestBytes = await makePack({ badPath: true });
-  const badEntry2 = Object.assign({}, catalog.decks[0], {
-    id: 'badpath', sha256: hashOf(badManifestBytes), size: badManifestBytes.length
-  });
-  responses[baseUrl + 'packs/testdeck/1.0.0.zip'] = badManifestBytes;
-  await S._install(badEntry2);
-  ok(/图片路径/.test(S._state.errors.badpath || ''), '路径穿越的牌组包被拒绝');
+  ok(/图片路径/.test(await tryPack(await makePack({ badPath: true }))), '路径穿越的牌组包被拒绝');
   ok(D.listDecks().length === count0, '路径穿越包不新增牌组');
+  ok(/图片缺失/.test(await tryPack(await makePack({ missing: true }))), '校验正确但缺图的包也应拒绝');
+  ok(D.findDeck(made.id).storeVersion === '1.0.0' && D.findDeck(made.id).backImage === PNG, '缺图包不覆盖本地图片和版本');
 
   console.log('== 4. 系统返回键：先收起商店卡片，再离开商店场景');
   ok(w.MoKa.app.back() === true, '商店场景里返回键先被场景自己消化');
@@ -214,11 +238,19 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
 
   console.log('== 5. Android 原生桥回传协议（Base64 通道）');
   S._reset();
-  responses[baseUrl + 'packs/testdeck/1.0.0.zip'] = goodBytes;
+  activateCatalog('1.0.0', goodBytes);
   w.CatCard = {
     shopFetch: function (id, url) {
       const b = responses[String(url)];
       setImmediate(function () {
+        if (b && url.endsWith('.zip')) {
+          const n = Math.floor(b.length / 3);
+          const bar = w.document.querySelector('.shop-status progress');
+          w.__catcardShopProgress(id, n);
+          ok(bar && bar.value === Math.floor(100 * n / b.length), '原生桥局部更新进度条，不重绘列表');
+          w.__catcardShopProgress('stale', b.length);
+          ok(bar && bar.value !== 100, '忽略其他请求的进度');
+        }
         if (b) w.__catcardShopRecv(id, '1', Buffer.from(b).toString('base64'), '');
         else w.__catcardShopRecv(id, '0', '', '网络错误 404');
       });
@@ -322,12 +354,43 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     openShop();
     await waitFor(() => S._state.catalog && w.document.querySelector('[data-store-id="legacydeck"]'), '载入旧版测试清单');
     const legacyCard = w.document.querySelector('[data-store-id="legacydeck"]');
-    ok(/旧版/.test(legacyCard.querySelector('.shop-badge').textContent), '旧版同名牌组显示「旧版」标记');
+    ok(/同名/.test(legacyCard.querySelector('.shop-badge').textContent), '同名牌组不误判为旧版安装');
     w.document.querySelector('[data-shop-toggle="legacydeck"]').click();
     await tick();
     ok(/不会自动替换/.test(w.document.querySelector('.shop-hint').textContent), '旧版牌组不会被商店自动覆盖');
     ok(/另存副本/.test(w.document.querySelector('.shop-install').textContent), '旧版牌组安装也走另存副本');
     ok(!D.findDeck(legacy.id).storeId, '仅查看详情不会把旧版牌组自动纳入商店管理');
+
+    console.log('== 10. 下载期间编辑、进度恢复与桥异常');
+    const pack13 = await makePack({ meaning: '新版牌义 1.3' });
+    activateCatalog('1.3.0', pack13);
+    w.document.querySelector('.shop-refresh').click();
+    await waitFor(() => !S._state.loading, '清单刷新至 1.3');
+    const toggle = () => w.document.querySelector('[data-shop-toggle="testdeck"]').click();
+    toggle();
+    let rid;
+    w.CatCard.shopFetch = id => { rid = id; };
+    w.document.querySelector('.shop-install').click();
+    w.__catcardShopProgress(rid, Math.ceil(pack13.length / 2));
+    toggle();
+    ok(w.document.querySelector('.shop-deck > .shop-status progress').value === 50, '收起详情仍可查看进度');
+    toggle();
+    ok(w.document.querySelector('.shop-deck-detail progress').value === 50, '重新展开保留真实进度');
+    w.MoKa.app.gotoScene('library');
+    D.updateCard(managedId, managed.cards[0].id, { meaning: '下载时修改' });
+    w.__catcardShopRecv(rid, '1', Buffer.from(pack13).toString('base64'), '');
+    await waitFor(() => !S._state.busy, '下载完成后重新核对牌组');
+    ok(D.findDeck(managedId).cards[0].meaning === '下载时修改' && D.findDeck(managedId).storeVersion === '1.2.0', '下载期间的修改不被覆盖');
+    openShop();
+    ok(/另存副本/.test(w.document.querySelector('.shop-install').textContent), '冲突后可重新选择另存副本');
+    w.document.querySelector('.shop-install').click();
+    w.__catcardShopRecv(rid, '1', '!!!', '');
+    await waitFor(() => !S._state.busy, '损坏的桥数据也会解除忙状态');
+    ok(/解码失败/.test(S._state.errors.testdeck) && !w.document.querySelector('.shop-status'), '解码异常显示重试提示并清理进度');
+    w.document.querySelector('.shop-refresh').click();
+    w.__catcardShopRecv(rid, '0', '', '网络错误');
+    await waitFor(() => !S._state.loading, '刷新失败');
+    ok(w.document.querySelector('.shop-warn') && w.document.querySelector('.shop-install:not(:disabled)'), '刷新失败保留可用清单');
   }
 
   console.log('\n----------------------------------------');

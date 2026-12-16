@@ -295,6 +295,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        // 只报实际接收的字节数。与最终结果共用请求 id，旧页面没有进度回调也可下载。
+        private void shopProgress(final String id, final int received) {
+            mainHandler.post(new Runnable() {
+                @Override public void run() {
+                    if (web == null) return;
+                    try {
+                        web.evaluateJavascript("window.__catcardShopProgress && window.__catcardShopProgress(" +
+                            org.json.JSONObject.quote(id) + "," + received + ");", null);
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
         /* ★ 牌组商店：网页在 file:// 下不能依赖跨域 fetch，这里走原生 HTTPS。
            只允许官方商店域名的 HTTPS 地址；后台线程下载，Base64 回传，不写文件、
            不改网页数据。失败或超限都明确回传，不静默截断。 */
@@ -327,14 +340,21 @@ public class MainActivity extends Activity {
                                 try {
                                     byte[] buf = new byte[16384];
                                     int n, total = 0;
+                                    long lastReport = 0;
                                     boolean tooBig = false;
                                     while ((n = in.read(buf)) != -1) {
                                         total += n;
                                         if (total > MAX_SHOP_BYTES) { tooBig = true; break; }
                                         out.write(buf, 0, n);
+                                        long now = android.os.SystemClock.elapsedRealtime();
+                                        if (now - lastReport >= 150) {
+                                            shopProgress(id, total);
+                                            lastReport = now;
+                                        }
                                     }
                                     if (tooBig) err = "安装包过大（超过 40 MB）";
                                     else {
+                                        shopProgress(id, total);
                                         b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
                                         ok = "1";
                                     }

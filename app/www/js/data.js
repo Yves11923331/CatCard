@@ -1520,6 +1520,12 @@
     if (!includeHidden) d = d.filter(function (x) { return !x || !x.hidden; });
     return clone(d);
   }
+  // 商店只需要来源和名字，不要为了画清单序列化整个高清牌库。
+  function listDeckSummaries() {
+    return loadDecks().filter(d => d && !d.hidden).map(d => ({
+      id: d.id, name: d.name, storeId: d.storeId, storeVersion: d.storeVersion
+    }));
+  }
   function findDeck(id) { return loadDecks().find(d => d.id === id); }
 
   /* ---------- 「哪些牌组上占卜桌」（本地设置，不入牌组数据） ----------
@@ -1683,13 +1689,10 @@
     return base + '(' + i + ')';
   }
 
-  // 导入: 新建一个牌组(含外部牌与牌背设置), 名字撞名时系统式加序号
-  function importDeck(deckObj) {
-    if (!deckObj || !Array.isArray(deckObj.cards)) return null;
+  // 普通导入和商店共用字段白名单、样式补全与符号清理，不继承来源标记。
+  function importedContent(deckObj, name) {
     const copy = {
-      id: uid('deck'),
-      name: uniqueDeckName(deckObj.name),
-      createdAt: Date.now(),
+      name: name,
       backImage: deckObj.backImage || null,
       backTemplate: deckObj.backTemplate || null,
       backColor: deckObj.backColor || '#8a7a3a',
@@ -1698,14 +1701,25 @@
       faceEdge: deckObj.faceEdge !== false,
       useRev: !!deckObj.useRev,
       hiRes: !!deckObj.hiRes,          // 牌组级：是否存高清大图（随导出/导入一起走）
-      cards: (deckObj.cards || []).map(function (c) {
+      cards: deckObj.cards.map(function (c) {
         var nc = withCardStyle(Object.assign({}, c));
         nc.id = uid('card');
         return nc;
       })
     };
-    cleanFakeSymbols([copy]);                                          // 导入进来的也顺手清一遍
-    loadDecks().push(copy); addToTable(copy.id); persist(); emit();   // 克隆出来的也默认上桌
+    cleanFakeSymbols([copy]);
+    return copy;
+  }
+
+  function newImportedDeck(deckObj) {
+    return Object.assign({ id: uid('deck'), createdAt: Date.now() },
+      importedContent(deckObj, uniqueDeckName(deckObj.name)));
+  }
+
+  function importDeck(deckObj) {
+    if (!deckObj || !Array.isArray(deckObj.cards)) return null;
+    const copy = newImportedDeck(deckObj);
+    loadDecks().push(copy); addToTable(copy.id); persist(); emit();
     return clone(copy);
   }
 
@@ -1717,54 +1731,41 @@
    * storeHash = 安装/上次更新时整副牌（内容+样式+图）的指纹；
    *   与当前指纹不一致就当作“用户改过”，商店更新绝不直接覆盖。
    * ============================================================ */
-  function markDeckStore(id, info) {
-    const d = findDeck(id); if (!d) return false;
-    info = info || {};
-    if (info.storeId) d.storeId = String(info.storeId);
-    if (info.storeVersion) d.storeVersion = String(info.storeVersion);
-    if (info.storeHash) d.storeHash = String(info.storeHash);
-    persist(); emit();
-    return true;
-  }
-
-  function clearDeckStore(id) {
-    const d = findDeck(id); if (!d) return false;
-    delete d.storeId; delete d.storeVersion; delete d.storeHash;
-    persist(); emit();
-    return true;
-  }
-
-  /* 商店更新：整副替换内容，但保留本机牌组 id / createdAt / hidden；
-     名字尽量跟随新版，撞别的牌组就保持原名。 */
-  function updateDeckFromStore(id, deckObj, info) {
-    if (!deckObj || !Array.isArray(deckObj.cards)) return null;
+  // 下载期间可以回牌库编辑。提交前同步复核来源、版本和内容；只在准备完成后写一次、通知一次。
+  function saveStoreDeck(deckObj, entry, info, fingerprint) {
     const decks = loadDecks();
-    const d = decks.find(function (x) { return x.id === id; });
-    if (!d) return null;
-    const newName = String(deckObj.name || '').trim();
-    if (newName && newName !== d.name && !decks.some(function (x) { return x !== d && x.name === newName; })) {
-      d.name = newName;
+    const owner = decks.find(d => d && !d.hidden && d.storeId === entry.id);
+    if (info.managed ? (!owner || owner.id !== info.deckId || String(owner.storeVersion || '') !== info.version) : owner) {
+      throw new Error('本机牌组来源或版本已变更，请重新确认');
     }
-    d.backImage = deckObj.backImage || null;
-    d.backTemplate = deckObj.backTemplate || null;
-    d.backColor = deckObj.backColor || '#8a7a3a';
-    d.backEdge = deckObj.backEdge !== false;
-    d.faceEdge = deckObj.faceEdge !== false;
-    d.useRev = !!deckObj.useRev;
-    d.hiRes = !!deckObj.hiRes;
-    d.cards = (deckObj.cards || []).map(function (c) {
-      var nc = withCardStyle(Object.assign({}, c));
-      nc.id = uid('card');
-      return nc;
-    });
-    if (info) {
-      if (info.storeId) d.storeId = String(info.storeId);
-      if (info.storeVersion) d.storeVersion = String(info.storeVersion);
-      if (info.storeHash) d.storeHash = String(info.storeHash);
+    const replace = info.newer && !info.modified;
+    let next;
+    if (replace) {
+      if (!owner.storeHash || owner.storeHash !== fingerprint(owner)) {
+        throw new Error('下载期间牌组已修改，未覆盖。请另存新版副本');
+      }
+      const name = deckObj.name.trim();
+      const clash = decks.some(d => d !== owner && d.name === name);
+      next = importedContent(deckObj, name && !clash ? name : owner.name);
+    } else {
+      next = newImportedDeck(deckObj);
     }
-    cleanFakeSymbols([d]);
+    if (!owner || info.newer) {
+      next.storeId = entry.id;
+      next.storeVersion = String(entry.version || '1.0.0');
+      next.storeHash = fingerprint(next);
+    }
+    if (replace) {
+      Object.assign(owner, next); // 保留本机 id、创建时间、位置与上桌状态
+    } else {
+      decks.push(next);
+      addToTable(next.id);
+      if (info.newer) {
+        delete owner.storeId; delete owner.storeVersion; delete owner.storeHash;
+      }
+    }
     persist(); emit();
-    return clone(d);
+    return next.name;
   }
 
   // 设置牌组是否启用“正逆位”
@@ -1980,12 +1981,12 @@
     uid, clone,
     initImages, ready, flushPersist,
     imageStoreMode: function () { return useIdb ? 'idb' : 'inline'; },   // 'idb'=IndexedDB 无容量限制；'inline'=内嵌 localStorage(约 5MB 上限)
-    listDecks, findDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,
+    listDecks, listDeckSummaries, findDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,
     getThumbBack, setThumbBack,
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
     appendCardsToDeck, uniqueDeckName, importDeck, withCardStyle, cardStyleDefaults, setUseRev, setDeckHiRes,
-    markDeckStore, clearDeckStore, updateDeckFromStore,
+    saveStoreDeck, imgHash,
     addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,

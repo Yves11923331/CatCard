@@ -1007,6 +1007,52 @@
   function cancelCardMeaningTimer(tc) {
     if (tc && tc._meaningTimer) { clearTimeout(tc._meaningTimer); tc._meaningTimer = 0; }
   }
+  // 看图方向只属于桌上这一张牌，不改抽牌结果、牌义或牌库数据。
+  function toggleViewTurn(tc) {
+    tc.viewTurned = !tc.viewTurned;
+    if (tc.el) tc.el.classList.toggle('is-turned', tc.viewTurned);
+    if (!tc.el || tc.uid === _pendingBackUid) {
+      els.meaningLayer.querySelectorAll('.mh-face .cv-card, .mv-face').forEach(function (face) {
+        face.classList.toggle('is-rev', !!tc.rev !== tc.viewTurned);
+      });
+    }
+  }
+
+  // 长按和原有拖动/双击共用指针。第二指按在牌外也要撤销计时。
+  function bindViewTurn(el, tc, canStart) {
+    let timer = 0, held = false, pid, x, y;
+    function cancel() {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = 0;
+      document.removeEventListener('pointerdown', cancel, true);
+      global.removeEventListener('blur', cancel);
+    }
+    function finish(e) { if (e.pointerId === pid) cancel(); }
+    el.addEventListener('pointerdown', function (e) {
+      if (e.isPrimary === false || e.button !== 0) return;
+      held = false;
+      if (!canStart(e)) return;
+      pid = e.pointerId; x = e.clientX; y = e.clientY;
+      document.addEventListener('pointerdown', cancel, true);
+      global.addEventListener('blur', cancel);
+      timer = setTimeout(function () {
+        cancel();
+        if (!el.isConnected || el.closest('.is-hidden, .is-locked')) return;
+        held = true;
+        tc._tapAt = 0;
+        toggleViewTurn(tc);
+      }, 480);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (timer && e.pointerId === pid && Math.hypot(e.clientX - x, e.clientY - y) > TAP_SLOP) cancel();
+    });
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', finish);
+    el.addEventListener('lostpointercapture', finish);
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    return function () { return held; };
+  }
   function bindCardPointer(el, tc) {
     let sx = 0, sy = 0, ox = 0, oy = 0;
     let dragging = false, moved = false;
@@ -1021,6 +1067,7 @@
        牌被甩到别处；随后第二根手指抬起时位移只有几像素 → 被当成"点按"→ 牌又被翻开。
        现在只接受第一个 pointerId，move/up 也只认它。 */
     let activePid = null;
+    const wasHeld = bindViewTurn(el, tc, () => tc.flipped && activePid === null && !cardsLocked);
     el.addEventListener('pointerdown', function (e) {
       if (activePid !== null) return;          // 已经有手指在操作这张牌了，忽略后来者
       activePid = e.pointerId;
@@ -1083,7 +1130,7 @@
         return;
       }
       el.style.transform = '';
-      onCardTap(tc, e.clientX, e.clientY);
+      if (!wasHeld()) onCardTap(tc, e.clientX, e.clientY);
     });
     el.addEventListener('pointercancel', function (e) {
       if (e.pointerId !== activePid) return;
@@ -1123,12 +1170,13 @@
         if (seq !== cardTapSeq) return;
         if (!session || session.tableCards.indexOf(tc) < 0) return;
         _pendingBackUid = tc.uid;
-        openMeaning(tc.card, tc.rev, tc.deckId);
+        openMeaning(tc);
       }, DOUBLE_TAP_MS);
     }
   }
   let _meaningOpenedAt = 0;
-  function openMeaning(card, rev, deckId) {
+  function openMeaning(tc) {
+    const { card, rev, deckId } = tc;
     const layer = els.meaningLayer;
     const dk = deckId ? D.findDeck(deckId) : null;
     _meaningOpenedAt = Date.now();
@@ -1141,8 +1189,8 @@
           // 牌面缩略图：点它（或右边那个放大镜）进全屏查看器。
           // 缩略图本身就是"这里能放大"的暗示，比只放一个图标更直白。
           // 逆位时加 is-rev —— 只倒置内层 .mv-inner，不动盒子本身。
-          '<div class="mh-face" id="mh-face" role="button" tabindex="0" aria-label="放大查看牌面">' +
-            '<div class="cv-card' + (rev ? ' is-rev' : '') + '"><div class="mv-inner">' + UI.faceHTML(card, { deck: dk }) + '</div></div>' +
+          '<div class="mh-face" id="mh-face" role="button" tabindex="0" aria-label="点按放大，长按旋转牌面">' +
+            '<div class="cv-card' + (!!rev !== !!tc.viewTurned ? ' is-rev' : '') + '"><div class="mv-inner">' + UI.faceHTML(card, { deck: dk }) + '</div></div>' +
           '</div>' +
           '<div style="flex:1;min-width:0">' +
             '<div class="mh-name">' + UI.esc(card.name || card.keyword || '猫卡') + '</div>' +
@@ -1166,8 +1214,13 @@
       '</div>';
     layer.classList.remove('is-hidden');
     layer.querySelector('.btn-close').addEventListener('click', hideMeaning);
-    const openV = function () { openViewer(card, rev, deckId); };
-    layer.querySelector('#mh-face').addEventListener('click', openV);
+    const openV = function () { openViewer(card, rev, deckId, tc); };
+    const thumb = layer.querySelector('#mh-face');
+    const wasHeld = bindViewTurn(thumb, tc, function (e) {
+      try { thumb.setPointerCapture(e.pointerId); } catch (err) {}
+      return true;
+    });
+    thumb.addEventListener('click', function (e) { if (!wasHeld() || e.detail === 0) openV(); });
     layer.querySelector('#mh-lens').addEventListener('click', openV);
   }
 
@@ -1178,7 +1231,8 @@
    *   · 逆位：只给 .mv-inner 加 rotate(180deg)，不碰外面的 .tcard（项目硬规则）
    * ============================================================ */
   let _viewerOpenedAt = 0;
-  function openViewer(card, rev, deckId) {
+  function openViewer(card, rev, deckId, tc) {
+    tc = tc || { rev: rev };
     const layer = els.meaningLayer;
     const dk = deckId ? D.findDeck(deckId) : null;
     if (!layer || layer.querySelector('.mv')) return;   // 已经开着
@@ -1200,15 +1254,15 @@
       '</div>' +
       '<div class="mv-stage" id="mv-stage">' +
         '<div class="mv-zoom" id="mv-zoom">' +
-          '<div class="cv-card mv-face' + (rev ? ' is-rev' : '') + '">' +
+          '<div class="cv-card mv-face' + (!!rev !== !!tc.viewTurned ? ' is-rev' : '') + '">' +
             '<div class="mv-inner">' + UI.faceHTML(vcard, { deck: dk }) + '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="mv-hint">双指缩放 · 双击复位 · 点空白处关闭</div>';
+      '<div class="mv-hint">长按旋转 180° · 双指缩放 · 双击复位 · 点空白关闭</div>';
     layer.appendChild(v);
     v.querySelector('#mv-close').addEventListener('click', function () { closeViewer(); });
-    bindViewerGestures(v);
+    bindViewerGestures(v, tc);
   }
 
   // 关掉查看器；返回 true 表示"确实关了一个"（返回键靠这个决定要不要吃掉这次返回）
@@ -1219,7 +1273,7 @@
     return true;
   }
 
-  function bindViewerGestures(v) {
+  function bindViewerGestures(v, tc) {
     const stage = v.querySelector('#mv-stage');
     const zoom = v.querySelector('#mv-zoom');
     // 上限从 4× 收到 2.5×：1440 的大图在 2× 正好 1:1，2.5× 只超一点；
@@ -1268,6 +1322,9 @@
       } else start = null;
     }
 
+    const wasHeld = bindViewTurn(stage, tc, function (e) {
+      return ids().length === 0 && Date.now() - _viewerOpenedAt >= 300 && insideCard(e.clientX, e.clientY);
+    });
     stage.addEventListener('pointerdown', function (e) {
       if (Date.now() - _viewerOpenedAt < 300) return;   // 刚打开那一下别当交互
       ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -1309,7 +1366,7 @@
       // 没动过的单击：点在**牌面以外**（空白处）才关闭 —— 点牌面留给"双击复位"。
       // ★ 用坐标判断，不用 e.target：setPointerCapture 之后事件一律被重定向到 stage，
       //   e.target 已经不是手指底下那个元素了。
-      if (wasSingle && !moved && !noClose) {
+      if (wasSingle && !moved && !noClose && !wasHeld()) {
         if (!insideCard(e.clientX, e.clientY)) closeViewer();
       } else rearm();
     }

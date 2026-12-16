@@ -904,12 +904,52 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(!ce.classList.contains('flipped'), '发牌时是背面朝上');
   tapOn(ce);
   ok(ce.classList.contains('flipped'), '★ 轻点一下 → 加 .flipped（翻面这个状态真的发生了）');
+  const originalRev = ce.classList.contains('rev');
+  function turnEvent(el, type, x = 100, id = 1) {
+    const event = new window.MouseEvent(type, { clientX: x, clientY: 100, bubbles: true });
+    Object.defineProperty(event, 'pointerId', { value: id });
+    el.dispatchEvent(event);
+  }
+  async function holdToTurn(el) {
+    turnEvent(el, 'pointerdown');
+    await wait(530);
+    turnEvent(el, 'pointerup');
+  }
+  await holdToTurn(ce);
+  ok(ce.classList.contains('is-turned') && ce.classList.contains('rev') === originalRev, '长按翻开的牌只旋转看图方向，松手保留正逆位');
   /* 现在是「快速双击 = 撤回」；看牌义要等过双击窗口再点第二下。 */
   await wait(340);
+  ok(doc.querySelector('#meaning-layer').classList.contains('is-hidden'), '长按不会顺带打开牌义');
   tapOn(ce);
   await wait(340);
   ok(!doc.getElementById('meaning-layer').classList.contains('is-hidden'), '等过双击窗口再点 → 打开牌义层');
+  const thumb = doc.querySelector('#mh-face');
+  ok(thumb.querySelector('.cv-card').classList.contains('is-rev') !== originalRev, '牌义缩略图沿用桌面的看图方向');
+  await holdToTurn(thumb);
+  thumb.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 }));
+  ok(!doc.querySelector('.mv') && !ce.classList.contains('is-turned'), '再长按缩略图转回，不误开放大图');
+  doc.querySelector('#mh-lens').click();
+  const stage = doc.querySelector('#mv-stage');
+  doc.querySelector('#mv-zoom').getBoundingClientRect = () => ({ left: 60, top: 50, right: 250, bottom: 340 });
+  await wait(340);
+  turnEvent(stage, 'pointerdown');
+  turnEvent(stage, 'pointerdown', 200, 2);
+  await wait(530);
+  turnEvent(stage, 'pointerup', 200, 2);
+  turnEvent(stage, 'pointerup');
+  ok(!ce.classList.contains('is-turned'), '双指缩放时不会触发长按');
+  await holdToTurn(stage);
+  ok(doc.querySelector('.mv-face').classList.contains('is-rev') !== originalRev && ce.classList.contains('is-turned'), '长按大图同步旋转桌面和查看器');
+  ok(!!doc.querySelector('.mv-title em') === originalRev && !!doc.querySelector('.mh-rev') === originalRev, '查看方向不影响逆位标签');
+  turnEvent(stage, 'pointerdown', 15);
+  turnEvent(stage, 'pointerup', 15);
+  ok(!doc.querySelector('.mv'), '长按后点空白仍能关闭大图');
   window.MoKa.table.hideMeaning();
+  turnEvent(ce, 'pointerdown');
+  turnEvent(ce, 'pointermove', 155);
+  await wait(530);
+  turnEvent(ce, 'pointerup', 155);
+  ok(ce.classList.contains('is-turned'), '拖牌越过阈值再停顿也不会意外转向');
 
   /* ★ 2026-12-15 用户：快速双击同一张牌 = 撤回已发出的牌，并放回来源牌堆。 */
   T.resetSession(false);
