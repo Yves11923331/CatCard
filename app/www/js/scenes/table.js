@@ -70,6 +70,10 @@
     bindTrayOrb();           // 选牌台按钮：点一下就进选牌台（单动作）
     els.btnTrayClose.addEventListener('click', trayClose);
     els.trayGrid.addEventListener('click', onTrayCardClick);
+    els.pileStrip.addEventListener('click', function (e) {
+      const item = e.target.closest('.pile-item');
+      if (item) onPileItemClick(item.dataset.id);
+    });
     bindTableTools();
     applyTableMode();
     /* ⚠ 2026-09-21 修的坑：这里原来还有一条
@@ -191,7 +195,7 @@
     renderPileStrip();
     // ★ 选牌台也要一起刷：牌组张数/名单变了之后，开着（或切场景回来还开着的）选牌台
     //   标题会停在旧数字上（自跑测试种子 42 抓到的：标题「剩 8 张」vs 实际 9 张）。
-    renderTrayGrid();
+    refreshTray();
     // 一个都不勾：桌上有牌就只给引导（★不动已发出的牌），桌上没牌才走 renderNoDeck（它会清桌）
     if (!merged.length) {
       if (session.tableCards.length) {
@@ -221,39 +225,33 @@
   }
 
   /* ---------- 底部牌堆栏 ---------- */
+  // 只计数时不分配剩余牌数组。与随机抽牌一样按实时名单判断，不用 cardCount 快照。
+  function remainingCount(pile, deck) {
+    if (!deck) return 0;
+    if (!pile.drawn.size) return deck.cards.length;
+    let left = 0;
+    for (const card of deck.cards) if (!pile.drawn.has(card.id)) left++;
+    return left;
+  }
+
+  function pileHTML(pile, deck, left) {
+    return UI.pileItemHTML(deck, {
+      left, active: pile.deckId === session.activePileId, name: pile.name, id: pile.deckId
+    });
+  }
+
   function renderPileStrip() {
     if (!session || !els.pileStrip) return;
-    if (!session.piles.length) {
-      els.pileStrip.innerHTML = '<div class="pile-empty">先去「牌库」建一副牌</div>';
-      /* ★ 2026-09-21：这里原来直接 return，跳过了下面那句 updateTrayCount() ——
-         于是"牌组全被取消勾选"之后，右下角那颗选牌台按钮还挂着上一次的数字
-         （实测残留 "36"），点进去只得到一句"还没有牌堆"。牌堆栏重画了就得同步角标。 */
-      updateTrayCount();
-      updateDeckUI();
-      updateDeckName();          // P5-B：一堆都不剩 → 顶栏名字也清掉
-      return;
-    }
+    let activeLeft = 0;
     const html = session.piles.map(function (p) {
       const d = D.findDeck(p.deckId);
-      /* 剩余张数与选牌台走同一个实时口径，而不是用上次同步的数量快照相减。 */
-      const left = pileRemainingCards(p).length;
-      /* ★ 2026-10-20 重构：一摞牌的 HTML 现在只有**一处**（和周易页共用 UI.pileItemHTML）。
-         厚度层 / 牌背图 / 内置模板 / 剩余张数角标都在 ui.js 里拼；
-         两页以前各拼一份，历史上就漏过一次 .ps-tpl。 */
-      return UI.pileItemHTML(d, {
-        left: left,
-        active: p.deckId === session.activePileId,
-        name: p.name,
-        id: p.deckId
-      });
+      const left = remainingCount(p, d);
+      if (p.deckId === session.activePileId) activeLeft = left;
+      return pileHTML(p, d, left);
     }).join('');
-    els.pileStrip.innerHTML = html;
-    updateTrayCount();
-    updateDeckName();            // P5-B：切堆/抽牌/数据变化都从同一条路刷新顶栏名字
-
-    els.pileStrip.querySelectorAll('.pile-item').forEach(function (item) {
-      item.addEventListener('click', function () { onPileItemClick(item.dataset.id); });
-    });
+    els.pileStrip.innerHTML = html || '<div class="pile-empty">先去「牌库」建一副牌</div>';
+    updateTrayCount(activeLeft); // 撤下最后一副也要清角标和顶栏名
+    updateDeckName();
   }
 
   function onPileItemClick(deckId) {
@@ -264,7 +262,7 @@
       renderPileStrip();
       // ★ 切堆也要刷选牌台：不刷的话选牌台还显示上一个堆的牌和剩余数
       //   （真机上选牌台是全屏层、盖住了牌堆栏，所以点不到；但状态不一致迟早出事）
-      renderTrayGrid();
+      refreshTray();
       hideCover();
 
       return;
@@ -936,8 +934,7 @@
     if (tc.el && tc.el.parentNode) tc.el.parentNode.removeChild(tc.el);
     if (_pendingBackUid === tc.uid) _pendingBackUid = null;
     renderPileStrip();
-    renderTrayGrid();
-    updateTrayCount();
+    refreshTray();
     showFieldTip();
     UI.toast('已撤回「' + ((tc.card && (tc.card.name || tc.card.keyword)) || '猫卡') + '」');
     return true;
@@ -963,20 +960,37 @@
       else UI.toast('「' + pile.name + '」抽完了，点「重来」洗回满副');
       return;
     }
-    const pick = RND.pick(remaining);
-    pile.drawn.add(pick.id);
-    const drawnCard = dealToDesk(pick);
-    renderPileStrip();
-    // ★ 必须一起刷选牌台：onDraw 抽走的那张牌如果不在选牌台里同步成空槽，
-    //   它就会以"可点的牌"的样子留在那儿 —— 再点它，onTrayCardClick 里
-    //   pileRemainingCards().find() 找不到 → 直接 return，那一格点了没反应。
-    //   （真机上选牌台是全屏层、盖住了牌堆栏，所以这条路径目前点不到；
-    //     但状态不一致留着迟早出事，而且会让走查偶发失败。）
-    renderTrayGrid();
+    drawCard(pile, RND.pick(remaining));
     hideCover();
   }
 
-  // (全发按钮已移除)
+  // 手选和随机抽牌共用一次实时计数。只替换当前堆，保留其它牌堆的牌背节点。
+  function drawCard(pile, card, tile) {
+    pile.drawn.add(card.id);
+    dealToDesk(card, true, pile.deckId);
+    const deck = D.findDeck(pile.deckId);
+    const left = remainingCount(pile, deck);
+    const item = els.pileStrip.querySelector('.pile-item.is-active');
+    if (item && item.dataset.id === pile.deckId) {
+      item.outerHTML = pileHTML(pile, deck, left);
+      updateTrayCount(left);
+    } else {
+      renderPileStrip();
+    }
+    if (!trayOpen || !updateTrayHeader(deck, left)) return;
+    // 选牌台打开时也可能从牌堆栏抽牌，此时按 ID 找格子，不拼 CSS 选择器。
+    if (!tile) {
+      for (const el of els.trayGrid.children) {
+        if (el.dataset.id === card.id) { tile = el; break; }
+      }
+    }
+    if (!tile) { renderTrayGrid(); return; }
+    // 洗牌时不在固定槽里的牌（后加、先抽后撤回）只在未抽时追加到末尾。
+    if (tile.hasAttribute('data-appended')) { tile.remove(); return; }
+    const slot = document.createElement('div');
+    slot.className = 'tray-slot';
+    tile.replaceWith(slot);
+  }
 
 
   /* ---------- 拖牌 vs 点按 ---------- */
@@ -1322,11 +1336,12 @@
     if (!session) return;
     const pile = activePile();
     if (!pile) { UI.toast('还没有牌堆'); return; }
-    if (!pileRemainingCards(pile).length) { UI.toast('当前牌堆已抽完，点「重来」或换一副'); return; }
+    const cards = pileRemainingCards(pile);
+    if (!cards.length) { UI.toast('当前牌堆已抽完，点「重来」或换一副'); return; }
     // ★ 2026-10-15：同理 —— 会开选牌台就说明人已经上手了，教程层别留在下面罩着桌面（见 onDraw 的注释）
     if (!pullTutSeen()) { tutLockUntil = 0; closePullTut(true, true); markPullTutSeen(); }
-    autoShuffleIfNeeded(pile);      // ★ 这一局第一次点开：自动洗牌
-    renderTrayGrid();
+    autoShuffleIfNeeded(pile, cards);      // ★ 这一局第一次点开：自动洗牌
+    renderTrayGrid(cards);
     els.trayLayer.classList.remove('is-hidden');
     trayOpen = true;
   }
@@ -1337,47 +1352,47 @@
   // 设置页改「缩略牌背」时调它：选牌台开着就重画一遍
   function refreshTray() { if (trayOpen) renderTrayGrid(); }
 
-  function renderTrayGrid() {
+  function updateTrayHeader(deck, left) {
+    els.trayTitle.textContent = '选牌台 · ' + (deck.name || '未命名') + ' · ' +
+      (left ? '剩 ' + left + ' 张' : '已抽完');
+    if (!left) els.trayGrid.innerHTML = '<div class="tray-empty">这副抽完啦 🎉<br>收起后点「重来」洗回，或切到其它牌堆</div>';
+    return left > 0;
+  }
+
+  function renderTrayGrid(cards) {
     const pile = activePile();
     if (!pile) return;
     const deck = D.findDeck(pile.deckId);
     if (!deck) return;
-    const cards = pileRemainingCards(pile);
+    if (!cards) cards = pileRemainingCards(pile);
     /* ★ 2026-10-15：标题带上**牌堆名**。选牌台是 z-index:200 的全屏层，一开就把底下
        唯一能看出"现在哪一堆"的牌堆栏整个盖住，而标题原来只有一句"剩 N 张" ——
        用户在满屏牌背里挑牌，压根不知道这些牌属于哪副牌组（deck 明明已经取到了）。
        下面还有一条更暗的坑：牌堆被换掉时 activePileId 会被静默改写，标题只变了个数字。 */
-    els.trayTitle.textContent = '选牌台 · ' + (deck.name || '未命名') + ' · 剩 ' + cards.length + ' 张';
-    if (!cards.length) {
-      els.trayGrid.innerHTML = '<div class="tray-empty">这副抽完啦 🎉<br>收起后点「重来」洗回，或切到其它牌堆</div>';
-      els.trayTitle.textContent = '选牌台 · ' + (deck.name || '未命名') + ' · 已抽完';
-      return;
-    }
+    if (!updateTrayHeader(deck, cards.length)) return;
     const edgeCls = (deck.backEdge !== false) ? ' is-edge' : '';   // 纸边跟着这副牌组的设定
-    // ★ 小牌背也跟着这副牌组的**模板**走（划杠那副就该是划杠）。
-    //   不能还是那颗 ✦ —— 选牌台是用户看得最多的地方。其它模板保持原样（它们是叠层纹）。
-    const tplCls = '';
     // ★ 跟着这副牌组的牌背走：自己的图 > 内置模板 > ✦（2026-09-20 补：以前只认模板，
     //   用户自己放的图在选牌台根本不显示）
     const backMark = UI.backThumbImg(deck, 'tc-img') + UI.backThumbInner(deck, 'tc-tpl', 'tc-logo');
-    const slotHTML = function (card) {
+    const slotHTML = function (card, appended) {
       if (pile.drawn.has(card.id)) return '<div class="tray-slot"></div>';
-      return '<div class="tray-card' + tplCls + edgeCls + '" data-id="' + UI.esc(card.id) + '">' + backMark + '</div>';
+      return '<div class="tray-card' + edgeCls + '" data-id="' + UI.esc(card.id) + '"' +
+        (appended ? ' data-appended' : '') + '>' + backMark + '</div>';
     };
     if (pile.trayFill && pile.trayOrder && pile.trayOrder.length) {
       // 洗过牌：槽位顺序**固定**为那次洗牌的结果。洗牌那一下已经把空位补齐（牌都在前排），
       // 之后每抽一张只是把该槽位变成空槽，其余牌一律不动 —— 这就是"填充是一次性的"。
-      const byId = {};
-      deck.cards.forEach(function (c) { byId[c.id] = c; });
-      const seen = {}, cells = [];
+      const byId = new Map(), cells = [];
+      deck.cards.forEach(function (c) { byId.set(c.id, c); });
       pile.trayOrder.forEach(function (id) {
-        if (byId[id] && !seen[id]) { seen[id] = 1; cells.push(byId[id]); }
+        const card = byId.get(id);
+        if (card) { cells.push(slotHTML(card, false)); byId.delete(id); }
       });
-      cards.forEach(function (c) { if (!seen[c.id]) cells.push(c); });   // 洗牌之后新加的牌接在后面
-      els.trayGrid.innerHTML = cells.map(slotHTML).join('');
+      cards.forEach(function (c) { if (byId.has(c.id)) cells.push(slotHTML(c, true)); });
+      els.trayGrid.innerHTML = cells.join('');
     } else {
       // 未洗牌：按牌堆原始顺序铺满槽位，抽走的显示为空槽（不补位，其余牌不动）
-      els.trayGrid.innerHTML = deck.cards.map(slotHTML).join('');
+      els.trayGrid.innerHTML = deck.cards.map(c => slotHTML(c, false)).join('');
     }
   }
 
@@ -1385,61 +1400,28 @@
   // 之后每抽一张只留一个空槽，不再自动重排（这就是"填充是一次性的"）。
   // ★ 2026-09-18：不再有「洗牌」按钮，改成**自动** ——
   //   进 App / 点「重来」之后，第一次点开选牌台时洗一次；每副牌堆每局只洗一次。
-  function shufflePile(pile) {
-    if (!pile) return false;
-    const ids = pileRemainingCards(pile).map(function (c) { return c.id; });
-    if (!ids.length) return false;
-    pile.trayOrder = shuffled(ids);
+  function autoShuffleIfNeeded(pile, cards) {
+    if (pile.autoShuffled) return;
+    pile.trayOrder = RND.shuffle(cards.map(c => c.id));
     pile.trayFill = true;              // 只表示"槽位顺序用这次洗牌结果"，不代表每次重排
     pile.autoShuffled = true;
-    return true;
   }
-  function autoShuffleIfNeeded(pile) {
-    if (!pile || pile.autoShuffled) return;   // 这一局已经洗过 → 不重复洗（抽走的牌位要留住）
-    shufflePile(pile);
-  }
-
-
-
-  // 洗牌：Fisher-Yates 本体已收进 js/random.js（crypto 随机源 + 拒绝采样），
-  // 这里只留一个别名，选牌台/走查都还按老名字调。
-  function shuffled(ids) { return RND.shuffle(ids); }
 
   function onTrayCardClick(e) {
+    if (!trayOpen) return;
     const tile = e.target.closest ? e.target.closest('.tray-card') : null;
-    if (!tile) return;
-    if (!session) return;
+    if (!tile || tile.parentNode !== els.trayGrid) return;
     const pile = activePile();
     if (!pile) return;
     const id = tile.dataset.id;
-    const card = pileRemainingCards(pile).find(c => c.id === id);
-    if (!card) return;
-    pile.drawn.add(id);
-    const drawnCard = dealToDesk(card);
-    // 选牌台手点发牌: 不再弹「已发出」提示(用户要求去掉, 牌本身已落桌可见)
-    // 抽走后该格留空(不自动补位), 其余牌原地不动
-    renderTrayGrid();
-    renderPileStrip();
-    updateTrayCount();
+    if (pile.drawn.has(id)) return;
+    const deck = D.findDeck(pile.deckId);
+    const card = deck && deck.cards.find(c => c.id === id);
+    if (card) drawCard(pile, card, tile);
   }
 
   /* ---------- UI 同步 ---------- */
-  function updateDeckUI() {
-    if (!session) return;
-    const pile = activePile();
-    const left = pile ? pileRemainingCards(pile).length : 0;
-    els.trayBtnCount.textContent = left;
-    els.btnTray.classList.toggle('is-hidden', !pile || left === 0);
-  }
-  function updateTrayCount() {
-    if (!session || !els.trayBtnCount) return;
-    const pile = activePile();
-    // ★ 用"实时剩余数"而不是 pile.cardCount - drawn.size：
-    //   cardCount 是会话开始/上次 syncPiles 时的**快照**，而 renderPileStrip 里的
-    //   剩余数用的是 d.cards.length（实时）—— 两个来源一过期就会互相打架
-    //   （牌堆栏显示 0、右下角角标显示 -1 这种）。统一成实时那条。
-    const live = pile ? pileRemainingCards(pile) : null;
-    const left = live ? live.length : 0;
+  function updateTrayCount(left) {
     els.trayBtnCount.textContent = left;
     els.btnTray.classList.toggle('is-hidden', left === 0);
   }

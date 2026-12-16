@@ -34,8 +34,6 @@
   /* ============================================================
    * 常量表（模块级 —— 别塞进函数体：构建 120 的线上报错就是这么来的）
    * ============================================================ */
-  const FS_RATIO = { name: 13 / 90, kw: 10 / 90 };   // 必须与 ui.js FIT 一致
-
   /* 样式大类（2026-10-02 定的 6 组，沿用） */
   const BGSTYLE_GROUPS = [
     ['素净', ['none', 'plain', 'underline', 'twinline', 'outline']],
@@ -158,6 +156,22 @@
     return String(v).toUpperCase();
   }
   const IMG_FILTER_NAMES = { none: '原图', dim: '压暗', dark: '更暗', blur: '模糊', gray: '黑白', warm: '暖调' };
+  /* 局部样式剪贴板：只带外观字段，绝不带卡名 / 关键词 / 牌义 / 图片。
+     字段来源是数据层的样式默认值（与 STYLE_KEYS 同一份语义），再补上 kwWrap2，
+     这样将来加样式字段时不会只跟一部分。 */
+  const STYLE_CLIP_KEY = 'catcard.editor.styleclip.v1';
+  const STYLE_COPY_KEYS = Object.keys(D.cardStyleDefaults()).concat(['kwWrap2']);
+  function readStyleClip() {
+    try {
+      const raw = localStorage.getItem(STYLE_CLIP_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+      o.kwWrap2 = o.kwWrap2 === true; // 旧剪贴板省略此字段时代表单行
+      return o;
+    } catch (e) { return null; }
+  }
+  let styleClip = readStyleClip();
 
   /* ============================================================
    * 状态
@@ -165,6 +179,7 @@
   let pageEl = null;            // #lib-editor
   let deckId = null;
   let cardId = null;            // null = 新建
+  let editSession = null;      // 区分重开同一张卡；写入尚未确认的新卡也只分配一次 ID
   let draft = null;             // 唯一草稿（withCardStyle 补齐过的整卡）
   let sel = 'name';             // 'name' | 'kw'
   let scene = 'write';          // 'write'（文字）| 'look'（外观）
@@ -175,7 +190,6 @@
   let cleanSnap = null;         // 打开时的快照（判"是否已回到原状"）
   let dirty = false;
   let draftTimer = null;
-  let previewTimer = null;     // 文字预览刷新（离开/重渲染时统一清）
   let sheetHideTimer = null;   // ⋯ 面板收起后的隐藏定时器
   const MAX_UNDO = 50;
   const DRAFT_KEY = 'catcard.editor.draft.v1';
@@ -196,13 +210,13 @@
   /* ============================================================
    * 草稿
    * ============================================================ */
-  function buildDraft(deck, card) {
+  function buildDraft(deck, card, inheritFrom) {
     if (card) return D.withCardStyle(Object.assign({}, card));
     /* 新建：沿用上一张的**样式、符号与图片**，文字/牌义/牌面句清空。
        ⚠ 内容字段（faceText/art/band）是内容不是样式，不许从上一张带过来；
        symbol/symbolImg 按牌组身份沿用（与下方显式赋值保持一致）；
        builtinHash 等内置指纹不许带——新卡是用户卡，不是内置卡。 */
-    const last = deck.cards.length ? deck.cards[deck.cards.length - 1] : null;
+    const last = inheritFrom || (deck.cards.length ? deck.cards[deck.cards.length - 1] : null);
     const base = D.withCardStyle(Object.assign({}, last || {}));
     delete base.builtinHash; delete base.builtinImgHash; delete base.renamedFrom;
     return D.withCardStyle(Object.assign({}, base, {
@@ -223,11 +237,12 @@
   function restore(s) {
     draft = D.withCardStyle(Object.assign(JSON.parse(s.fields), { image: s.image, imageHi: s.imageHi }));
   }
-  function sameAsClean() {
-    if (!cleanSnap) return false;
+  function matchesSnapshot(s) {
+    if (!s) return false;
     const now = snap();
-    return now.image === cleanSnap.image && now.imageHi === cleanSnap.imageHi && now.fields === cleanSnap.fields;
+    return now.image === s.image && now.imageHi === s.imageHi && now.fields === s.fields;
   }
+  function sameAsClean() { return matchesSnapshot(cleanSnap); }
   function refreshDirty() { dirty = !sameAsClean(); }
 
   /* 命令栈：每次**离散操作**（按钮/滑条松手/拖动结束/捏合结束/输入框失焦）提交一步 before 快照 */
@@ -301,7 +316,19 @@
   function persistSoon() {
     if (draftMuted) return;
     cancelDraftWrite();
+    showDraftStatus('编辑中');
     draftTimer = setTimeout(writeDraft, 500);
+  }
+  function showDraftStatus(text, warn) {
+    const label = pageEl && pageEl.querySelector('#ed-draft-status');
+    if (!label) return;
+    if (label.textContent !== text) label.textContent = text;
+    label.classList.toggle('is-warn', !!warn);
+  }
+  function flushDraft() {
+    if (draftTimer === null || draftMuted) return;
+    cancelDraftWrite();
+    writeDraft();
   }
   /* ★ 2026-10-15 修：清草稿必须**连挂起的定时器一起清**。
      原来只 removeItem、不管 draftTimer —— 于是"改动 → 500ms 内点保存/选不保存/删卡"
@@ -314,39 +341,59 @@
   function cancelDraftWrite() {
     if (draftTimer !== null) { clearTimeout(draftTimer); draftTimer = null; }
   }
-  function removeStoredDraft() {
-    try { localStorage.removeItem(DRAFT_KEY); } catch (e) {}
+  // 已有卡按「牌组 + 卡」分槽，新卡按牌组分槽。旧版单槽只在归属匹配时读/删。
+  function draftSlot(id = cardId) { return DRAFT_KEY + ':' + JSON.stringify([deckId, id]); }
+  function matchingDraft(key, id = cardId) {
+    try {
+      const o = JSON.parse(localStorage.getItem(key));
+      return o && o.deckId === deckId && o.cardId === id && o.draft &&
+        typeof o.draft === 'object' && !Array.isArray(o.draft) ? o : null;
+    } catch (e) { return null; }
+  }
+  function finishDraftTransfer() {
+    // 新卡写入期间继续输入：新 ID 槽成功后再释放原槽。失败时原稿仍可恢复。
+    if (editSession.rekey) {
+      localStorage.removeItem(draftSlot(null));
+      editSession.rekey = false;
+    }
+    if (editSession.legacy) {
+      if (matchingDraft(DRAFT_KEY, editSession.legacy.id)) localStorage.removeItem(DRAFT_KEY);
+      editSession.legacy = null;
+    }
+  }
+  function removeMatchingDraft() {
+    try {
+      localStorage.removeItem(draftSlot());
+      finishDraftTransfer();
+    } catch (e) { showDraftStatus('草稿未清除', true); }
   }
   function clearDraft() {
     cancelDraftWrite();
     draftMuted = true;
-    removeStoredDraft();
-  }
-  function removeMatchingDraft() {
-    const saved = readDraft();
-    if (saved && saved.deckId === deckId && saved.cardId === cardId) removeStoredDraft();
+    removeMatchingDraft();
   }
   function writeDraft() {
     draftTimer = null;
-    if (draftMuted) return;
+    if (draftMuted) return false;
     if (sameAsClean()) {
       // 撤销或手动改回库内原状：清掉这张卡的旧草稿，但不静音之后的编辑。
       removeMatchingDraft();
-      return;
+      showDraftStatus('');
+      return true;
     }
     try {
-      const slim = JSON.parse(JSON.stringify(draft));
-      slim.imageHi = null;   // 高清大图不进草稿（localStorage 配额），恢复时提示重选
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ deckId: deckId, cardId: cardId, draft: slim, t: Date.now() }));
-    } catch (e) { /* 配额满等：静默，不打断编辑 */ }
+      // 先剥离高清图，避免为丢弃它而把整张大图序列化两遍。
+      const slim = Object.assign({}, draft, { imageHi: null });
+      localStorage.setItem(draftSlot(), JSON.stringify({ deckId, cardId, draft: slim, t: Date.now() }));
+      finishDraftTransfer();
+      showDraftStatus('草稿已存');
+      return true;
+    } catch (e) { showDraftStatus('草稿未存', true); return false; }
   }
   function readDraft() {
-    try {
-      const raw = localStorage.getItem(DRAFT_KEY);
-      if (!raw) return null;
-      const o = JSON.parse(raw);
-      return (o && o.deckId && o.draft) ? o : null;
-    } catch (e) { return null; }
+    const legacy = matchingDraft(DRAFT_KEY);
+    if (legacy) editSession.legacy = { id: cardId };
+    return matchingDraft(draftSlot()) || legacy;
   }
 
   function commitActiveText() {
@@ -362,7 +409,16 @@
 
   function init() {
     pageEl = document.getElementById('lib-editor');
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) flushDraft(); });
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', function () {
+        if (!draft || !pageEl.classList.contains('is-active')) return;
+        paintBlock('name'); paintBlock('kw'); syncFsDock(); refreshPreviews();
+      });
+    }
     baseVH = window.innerHeight || 0;
+    baseVW = window.innerWidth || 0;
     window.addEventListener('resize', function () { syncKb(); fitBigCard(); syncMeaningFull(); scheduleMeaningMeasure(); });
     window.addEventListener('pointermove', onWindowMove);
     window.addEventListener('pointerup', onWindowUp);
@@ -376,6 +432,7 @@
      ★ 键盘只改 --ed-vh 这一个高度输入；坞高由 CSS 跟内容走（height:auto）。
      焦点被键盘挡住的那部分交给 .ed-scroll 自己滚（见 bindEvents 的 focusin）。 */
   let baseVH = 0;      // 打开编辑器时的整屏可视高：键盘弹出后 innerHeight 也会缩，不能拿它当基准
+  let baseVW = 0;
   let revealTimer = null;   // 焦点滚动的合并定时器（键盘动画期间会连续 resize）
   let meaningMeasureTimer = null;
   let meaningLong = false;     // 缓存：牌义在当前普通高度下是否放不下
@@ -386,20 +443,30 @@
     if (meaningMeasureTimer !== null) { clearTimeout(meaningMeasureTimer); meaningMeasureTimer = null; }
   }
   function teardown() {
+    closeProof(false);
+    sheetOpen = false;
+    lastTap = { t: 0, x: 0, y: 0, kind: null };
     cancelMeaningMeasure();
     if (stageRO) { try { stageRO.disconnect(); } catch (e) {} stageRO = null; }
     if (revealTimer !== null) { clearTimeout(revealTimer); revealTimer = null; }
-    if (previewTimer !== null) { clearTimeout(previewTimer); previewTimer = null; }
     if (sheetHideTimer !== null) { clearTimeout(sheetHideTimer); sheetHideTimer = null; }
   }
   function syncKb() {
     if (!pageEl) return;
     const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    if (!baseVH || h > baseVH) baseVH = h;      // 转屏/键盘收起 → 更新基准
+    // 转屏或分屏改变了布局宽度，不要拿竖屏高度推断横屏键盘。
+    if (Math.abs(window.innerWidth - baseVW) > 32) {
+      baseVW = window.innerWidth;
+      baseVH = window.innerHeight || h;
+    }
+    const typing = pageEl.classList.contains('is-editing') || pageEl.classList.contains('is-kb-mz');
     const wasKb = pageEl.classList.contains('is-kb');
-    const kb = h < baseVH * 0.82;
+    // 桌面拖动窗口下边缘不是软键盘。手机失焦后保留键盘态直到高度恢复。
+    if (!baseVH || h > baseVH || (!typing && !wasKb)) baseVH = h;
+    const kb = (typing || wasKb) && h < baseVH * 0.82;
     pageEl.style.setProperty('--ed-vh', Math.round(h) + 'px');
     pageEl.classList.toggle('is-kb', kb);
+    if (!kb && pageEl.classList.contains('is-active')) syncComposeLayout();
     if (kb) revealActiveInScroll();                   // 焦点控件交给 .ed-scroll 滚进可见区
     // 键盘刚收起：按缓存的「长牌义」状态恢复满高判断（键盘态期间由 is-kb 负责）
     if (wasKb && !kb) { syncMeaningFull(); scheduleMeaningMeasure(); }
@@ -430,6 +497,11 @@
     }
     // 键盘态自己就有牌义满高规则；等键盘收起再由 syncKb 叫回来重判。
     if (pageEl.classList.contains('is-kb')) return false;
+    // 宽屏已经有独立的右侧写作区，不需要再把画布让出去做「仿键盘满高」。
+    if (wideCompose()) {
+      if (was) pageEl.classList.remove('is-mz-full');
+      return was;
+    }
     // 正在改卡名/关键词时，布局该让给输入条（CSS 也会用 :not(.is-editing) 挡住）。
     if (pageEl.classList.contains('is-editing')) return false;
 
@@ -466,8 +538,33 @@
       syncMeaningFull();
     }, delay == null ? 140 : delay);
   }
+  function setMeaningOpen(open) {
+    if (!pageEl) return;
+    const btn = pageEl.querySelector('#ed-mz-toggle');
+    pageEl.classList.toggle('is-mz-open', !!open);
+    if (btn) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.classList.toggle('is-open', open);
+    }
+    if (!open) pageEl.classList.remove('is-mz-full');
+    else syncMeaningFull();
+    if (open && !meaningMeasured) scheduleMeaningMeasure(0);
+  }
+  const composeMedia = window.matchMedia && window.matchMedia('(min-width: 700px), (min-width: 520px) and (max-height: 540px)');
+  function wideCompose() { return !!(composeMedia && composeMedia.matches); }
+  let composeWide = null;
+  function syncComposeLayout() {
+    const wide = wideCompose();
+    if (wide === composeWide) return;
+    composeWide = wide;
+    cardBaseW = 0;
+    // 仅跨断点时切换默认状态，不在同一布局内反复覆盖手动折叠或收起正在输入的牌义。
+    setMeaningOpen(wide || pageEl.classList.contains('is-kb-mz'));
+  }
 
-  async function open(deckId0, cardId0) {
+  async function open(deckId0, cardId0, opts) {
+    opts = opts || {};
+    if (deckId0 !== deckId || (cardId0 || null) !== cardId) flushDraft();
     teardown();
     const deck = D.findDeck(deckId0);
     if (!deck) { L.goHome(); return; }
@@ -476,20 +573,25 @@
     draftMuted = true;
     deckId = deckId0;
     cardId = cardId0 || null;
+    const session = editSession = { pendingId: null, saving: false };
 
     /* 草稿恢复：上次编辑没保存（闪退/误退）→ 问一句 */
     const saved = readDraft();
     let restored = false;
-    if (saved && saved.deckId === deckId && saved.cardId === cardId) {
+    if (saved) {
       restored = await UI.confirmDialog({
         icon: '↩', title: '恢复上次未保存的编辑？',
         sub: '你上次编辑这张卡时没有保存，要接着改吗？（草稿里新选的高清大图需重选）',
-        okText: '恢复', cancelText: '不要了'
+        okText: '恢复', cancelText: '不要了', distinguishDismiss: true
       });
-      if (!restored) removeStoredDraft(); // 只拒绝旧草稿，不影响本次自动保存
+      if (session !== editSession) return;
+      if (restored === null) { L.goDeck(deckId); return; }
+      if (!restored) removeMatchingDraft();
     }
     const card = cardId ? deck.cards.find(function (c) { return c.id === cardId; }) : null;
-    draft = buildDraft(deck, card);
+    draft = buildDraft(deck, card, restored ? null : opts.inheritFrom);
+    // 普通「添加」仍沿用上张图片；连续创作只带视觉设置，不复制图片内容。
+    if (opts.fromSave && !card && !restored) { draft.image = null; draft.imageHi = null; }
     cleanSnap = snap(); // 即便恢复了草稿，也要与库内原状（或新卡初始状态）比较
     if (restored) {
       draft = D.withCardStyle(saved.draft);
@@ -501,9 +603,17 @@
     baseVH = window.innerHeight || baseVH;
     undoStack = []; redoStack = [];
     sel = 'name'; scene = 'write'; bgCat = '素净'; imgMode = false;
-    showHint = !cardId;      // 新卡才显示操作教程（旧卡已经会用了，别占一行）
+    showHint = !cardId && !opts.fromSave;      // 新卡才显示操作教程（保存后连续新建不再重复打扰）
     L._go('editor');
     render();
+    if (restored && dirty) showDraftStatus('已恢复草稿');
+    /* 从「保存并新建下一张」进来时，光标直接落到卡名 —— 连做卡片少点一次。 */
+    if (opts.focusName) {
+      requestAnimationFrame(function () {
+        if (!pageEl || !pageEl.classList.contains('is-active')) return;
+        focusInput('name');
+      });
+    }
   }
 
   /* 从牌背设定页回来：草稿还在，直接重画（别重建草稿） */
@@ -515,6 +625,9 @@
 
   /* 系统返回键 / 「‹」按钮：有未保存改动先确认 */
   async function back() {
+    if (exporting) return true;
+    if (closeProof()) return true;
+    if (editSession && editSession.saving) { UI.toast('正在写入，请稍等'); return true; }
     /* ★★ 2026-10-15 修（这一条会**静默吃掉用户刚敲的字**）：
        dirty 只在 commit()/undo()/redo() 里刷新，而卡名 / 关键词 / 牌义三个输入框
        要**失焦（blur）**才会走到 commit。系统返回键**不会让输入框失焦** ——
@@ -550,11 +663,8 @@
   const P = function () { return sel === 'kw' ? 'kw' : 'name'; };
   /* 字号适配唯一入口：wrap2 / wide 必须和台面同一口径（漏传会让标签失真、两行关键词退成单行） */
   function fitOf(kind, auto) {
-    const Pk = (kind === 'kw') ? 'kw' : 'name';
-    return UI.fitFs(Pk, Pk === 'kw' ? draft.keyword : draft.name, draft[Pk + 'Fs'],
-      auto === undefined ? draft.autoFit !== false : auto,
-      Pk === 'kw' && draft.kwWrap2 === true,
-      !!(draft[Pk + 'Font'] && draft[Pk + 'Font'] !== 'sys'));
+    const text = kind === 'kw' ? (draft.keyword || '关键词') : (draft.name || '卡名');
+    return UI.fitCardText(draft, kind, text, auto);
   }
 
   function render() {
@@ -563,7 +673,7 @@
     teardown();
     const isNew = !cardId;
     /* #lib-editor 是常驻节点，类不会随 innerHTML 重建，先把上一张可能留下的状态清掉。 */
-    pageEl.classList.remove('is-mz-open', 'is-mz-full');   // 新 DOM 里牌义默认收起
+    pageEl.classList.remove('is-mz-open', 'is-mz-full', 'is-editing', 'is-kb-mz');
     meaningLong = false; meaningMeasured = false; cardBaseW = 0; cardScale = 1;
     if (pointerFrame) cancelAnimationFrame(pointerFrame);
     pointerFrame = 0; latestPointerEvent = null;
@@ -575,8 +685,14 @@
         '<button type="button" class="btn-mini ed-ico" id="ed-back" aria-label="返回">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>' +
         '</button>' +
-        '<div class="lib-title">' + (isNew ? '新猫卡' : '编辑猫卡') +
-          '<em class="ed-head-sub">' + UI.esc(deck.name || '') + ' · ' + (isNew ? ('第 ' + (deck.cards.length + 1) + ' 张') : (deck.cards.length + ' 张')) + '</em></div>' +
+        '<div class="lib-title ed-title">' +
+          '<span class="ed-title-main">' + (isNew ? '新猫卡' : '编辑猫卡') + '</span>' +
+          '<span class="ed-head-meta">' +
+            '<em class="ed-head-sub">' + UI.esc(deck.name || '') + '</em>' +
+            '<span class="ed-index">第 ' + (isNew ? deck.cards.length + 1 : deck.cards.findIndex(c => c.id === cardId) + 1) + ' 张</span>' +
+            '<span id="ed-draft-status" role="status"></span>' +
+          '</span>' +
+        '</div>' +
         '<button type="button" class="btn-mini ed-ico" id="ed-more" aria-label="更多操作" title="更多" aria-expanded="false">' +
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.4" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18.6" cy="12" r="1.35"/></svg>' +
         '</button>' +
@@ -637,7 +753,7 @@
 
         /* —— 文字场景：牌义（折叠，默认收起，不抢画布） —— */
         '<div class="ed-write" id="ed-write">' +
-          (showHint ? '<div class="et-tip ed-guide" id="ed-guide">起手三件事：① 上方改字（双击牌面上的字也行） ② 画布拖位置 / 双指调字号 ③ 点上方短线切到「外观」换风格' + ((isNew && deck.cards.length) ? '（已沿用上一张样式，可单独改）' : '') + '</div>' : '') +
+          (showHint ? '<div class="et-tip ed-guide" id="ed-guide">点牌面改字，拖动移位，双指调字号。' + (deck.cards.length ? (draft.image ? '已沿用上一张的样式和图片。' : '已沿用上一张的样式。') : '') + '</div>' : '') +
           '<button type="button" class="ed-write-mz" id="ed-mz-toggle" aria-expanded="false" aria-controls="ed-mz-body">' +
             '<span>牌义</span><em id="ed-mz-count">0 字</em>' +
             '<svg class="ed-write-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
@@ -665,8 +781,8 @@
               '<button type="button" class="seg-btn" data-target="name">卡名</button>' +
               '<button type="button" class="seg-btn" data-target="kw">关键词</button>' +
             '</span>' +
-            '<input class="input ed-quick-in" id="ed-name" maxlength="12" placeholder="这张卡的名字" value="' + UI.esc(draft.name || '') + '" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off">' +
-            '<input class="input ed-quick-in" id="ed-keyword" maxlength="8" placeholder="一个词或短语" value="' + UI.esc(draft.keyword || '') + '" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off" hidden>' +
+            '<input class="input ed-quick-in" id="ed-name" aria-label="卡名，最多12字" maxlength="12" placeholder="这张卡的名字" value="' + UI.esc(draft.name || '') + '" enterkeyhint="next" autocomplete="off" spellcheck="false" autocapitalize="off">' +
+            '<input class="input ed-quick-in" id="ed-keyword" aria-label="关键词，最多8字" maxlength="8" placeholder="一个词或短语" value="' + UI.esc(draft.keyword || '') + '" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off" hidden>' +
             '<button type="button" class="ed-qon" id="ed-kw-toggle" aria-pressed="true" title="这块字上不上牌面" aria-label="这块字上不上牌面">' +
               '<svg class="ed-qon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S5.8 5.8 12 5.8 21.5 12 21.5 12 18.2 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>' +
               '<svg class="ed-qon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S5.8 5.8 12 5.8 21.5 12 21.5 12 18.2 18.2 12 18.2 2.5 12 2.5 12Z"/><path d="M4 4l16 16"/></svg>' +
@@ -696,7 +812,7 @@
             '<div class="ed-pane" data-pane="text" hidden>' +
             /* —— 字号（常显） —— */
             '<section class="ed-sec">' +
-              '<div class="ed-sec-h is-static"><span class="ed-sec-t">字号</span><b class="ed-sec-v" id="ed-fs-v"></b></div>' +
+              '<div class="ed-sec-h is-static"><button type="button" class="ed-sec-t" id="ed-size-target">卡名字号</button><b class="ed-sec-v" id="ed-fs-v"></b></div>' +
               '<div class="ed-sec-b">' +
                 /* ★ 2026-11-29（用户：「自动适配和手动整合成一个开关」）：
                    两个 44 高的分段按钮换成一颗开关 —— 开 = 自动适配，关 = 手动。 */
@@ -714,11 +830,12 @@
                     /* ★ 2026-11-29（用户：组合件很漂亮，但「自动」两个字可以删掉）：
                        状态由组件上方那行小字反馈（「78% 自动」/「78% 手动」），开关自己不再写字。 */
                     '<button type="button" class="ed-switch" id="ed-fit" role="switch" aria-checked="true"' +
-                      ' aria-label="自动适配字号" title="开：按字数自动缩字号；关：手动拖滑条">' +
+                      ' aria-label="自动适配字号" title="按实际字宽适配；手动时也会保护牌面边界">' +
                       '<span class="ed-switch-track"><span class="ed-switch-knob"></span></span>' +
                     '</button>' +
                   '</span>' +
                 '</div>' +
+                '<button type="button" id="ed-wrap-two" aria-pressed="false" hidden>长关键词允许两行</button>' +
               '</div>' +
             '</section>' +
 
@@ -840,6 +957,12 @@
                   }).join('') +
                 '</div>' +
               '</div>' +
+              /* 质感强度只在真的选了纹理后出现 —— 默认保持简单，需要微调时再露出来。 */
+              '<div class="ed-row" id="ed-texa-row" hidden>' +
+                '<span class="ed-lb">强度</span>' +
+                '<input type="range" id="ed-texa" min="0" max="100" step="1" aria-label="质感强度">' +
+                '<span class="ed-vv" id="ed-texa-v"></span>' +
+              '</div>' +
               '<div class="et-tip">底色 / 质感每张卡独立；整副统一去「底子」。纸边在牌背设定页管。</div>' +
             '</section>' +
             '</div>' +
@@ -883,8 +1006,23 @@
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>' +
           '</button>' +
           '<span class="ed-foot-grow"></span>' +
+          '<button type="button" id="ed-proof-open" aria-haspopup="dialog">预览</button>' +
           '<button type="button" class="btn-mini btn-done ed-foot-next" id="ed-scene-next">下一步：外观</button>' +
         '</div>' +
+        '<dialog id="ed-proof" aria-label="牌面预览">' +
+          '<div id="ed-proof-top">' +
+            '<div class="ed-proof-head"><strong>牌面预览</strong><span id="ed-proof-note">当前效果</span></div>' +
+            '<button type="button" id="ed-proof-close">返回编辑</button>' +
+          '</div>' +
+          '<div id="ed-proof-stage"><div class="cv-card" id="ed-proof-card"></div></div>' +
+          '<div id="ed-proof-tools">' +
+            '<span class="ed-proof-seg" role="group" aria-label="对照对象">' +
+              '<button type="button" id="ed-proof-current" aria-pressed="true">当前</button>' +
+              '<button type="button" id="ed-proof-original" aria-pressed="false"' + (isNew ? ' hidden' : '') + '>原卡</button>' +
+            '</span>' +
+            '<button type="button" id="ed-proof-small" aria-pressed="false">实际大小</button>' +
+          '</div>' +
+        '</dialog>' +
 
         /* ★ 2026-11-14（第三轮）：顶栏 ⋯ 打开的「更多」底部面板。
            原来它是内容页最底下的一条折叠组 —— 位置不对：导出/复制/删卡是全局动作，
@@ -905,8 +1043,15 @@
                 '重做' +
               '</button>' +
             '</div>' +
+            '<button type="button" class="ed-sheet-item ed-sheet-lead" id="ed-save-new">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="4" width="11" height="15.5" rx="2.2"/><path d="M5.5 7.5v10A2 2 0 0 0 7.5 20h7.5"/><path d="M14 12h4M16 10v4"/></svg>' +
+              '保存并新建下一张</button>' +
             '<button type="button" class="ed-sheet-item" id="ed-export-face">导出牌面图</button>' +
             '<button type="button" class="ed-sheet-item" id="ed-export-back">导出牌背图</button>' +
+            '<div class="ed-sheet-style">' +
+              '<button type="button" class="ed-sheet-chip" id="ed-copy-style">复制卡面样式</button>' +
+              '<button type="button" class="ed-sheet-chip" id="ed-paste-style">粘贴样式</button>' +
+            '</div>' +
             (cardId ? '<button type="button" class="ed-sheet-item" id="ed-clone-card">复制这张卡</button>' : '') +
             '<button type="button" class="ed-sheet-item" id="ed-goto-back">设置牌背</button>' +
             (cardId ? '<button type="button" class="ed-sheet-item is-danger" id="ed-del-card">删除这张卡</button>' : '') +
@@ -916,12 +1061,17 @@
 
     bindEvents();
     paintFace();
+    syncStyleClipUi();
     fitBigCard();
     dockSync();
     syncUndoBtns();
     setImgMode(false);
     setScene(scene, true);
     syncKb();
+    /* 宽屏：把牌义默认摊开，右侧成为真正的写作区，而不是一大片空白面板。
+       窄屏仍然默认收起（让牌面占满视觉）；jsdom 没有 matchMedia 时不会触发。 */
+    composeWide = null;
+    syncComposeLayout();
     /* ★ 首帧校正 + 自动收敛：工具坞内容（底子横条 / 展开的组）会把画布挤矮，
        必须等这一帧布局落定后再算一次，并让 ResizeObserver 接管后续变化。 */
     requestAnimationFrame(function () {
@@ -932,18 +1082,12 @@
     scheduleMeaningMeasure(100);   // 首帧之后在后台量一次，点开时直接命中缓存
   }
 
-  /* 39 款样式的实况预览网格：每格直接用当前文字渲染真实 chip（ui.js previewChip） */
+  /* 只建立按钮骨架。真正打开样式时才绘制当前分类，不在每次改字、切字体时重建 39 格。 */
   function styleGridHTML() {
-    const kind = P();
-    const txt = sel === 'kw' ? (draft.keyword || '关键词') : (draft.name || '卡名');
     return BGSTYLE_GROUPS.map(function (g) {
       return g[1].map(function (id) {
-        const cardFor = Object.assign({}, D.withCardStyle(draft), {});
-        cardFor[kind === 'kw' ? 'kwBgStyle' : 'nameBgStyle'] = id;
-        const chip = UI.previewChip(kind, cardFor, txt);
-        const bg = (draft.faceBg) ? 'background:' + draft.faceBg + ';' : '';
         return '<button type="button" class="ed-bgcell" data-bgstyle="' + id + '" data-bgcat="' + g[0] + '">' +
-          '<span class="ed-bgcell-pv" style="--card-w:56px;' + bg + '">' + chip + '</span>' +
+          '<span class="ed-bgcell-pv" style="--card-w:56px" aria-hidden="true"></span>' +
           '<em>' + (BGSTYLE_NAMES[id] || id) + '</em></button>';
       }).join('');
     }).join('');
@@ -958,9 +1102,9 @@
   function themeMiniHTML(t) {
     const p = t.patch || {};
     const bg = (p.faceBg != null ? p.faceBg : '#ffffff');
-    const tex = p.faceTex ? ('background-image:url(assets/tex/' + p.faceTex + '.png);background-size:cover;') : '';
-    return '<span class="ed-theme-pv" style="background:' + bg + '">' +
-      '<span class="ed-theme-tex" style="' + tex + '"></span>' +
+    const tex = p.faceTex ? '<span class="fc-tex is-tex-' + p.faceTex + '" style="background-image:url(assets/tex/' +
+      p.faceTex + '.png);opacity:' + (p.faceTexA / 100) + '"></span>' : '';
+    return '<span class="ed-theme-pv" style="background:' + bg + '">' + tex +
     '</span>';
   }
   function themeIsActive(t) {
@@ -989,13 +1133,7 @@
     if (!draft.keyword) { const c = node.querySelector('.fc-chip.fc-keyword'); if (c) c.classList.add('is-ph'); }
     applySel();
     /* P1-03 / 2026-11-19：关掉的块压暗 + title 说明；状态类由 v3.css 画，不再写行内 opacity。 */
-    [['name', 'nameOn', '卡名'], ['kw', 'kwOn', '关键词']].forEach(function (it) {
-      const w = node.querySelector('.fc-wrap[data-kind="' + it[0] + '"]');
-      if (!w) return;
-      const off = draft[it[1]] === false;
-      w.classList.toggle('is-off', off);
-      w.title = off ? (it[2] + '不上牌面（编辑页仍显示，方便调样式）') : '';
-    });
+    paintOnOff();
     bindGestures();
   }
 
@@ -1007,36 +1145,77 @@
   }
 
   /* 拖动/滑条路径：只改已有节点的 style，绝不重建 DOM（手势三原则） */
-  function paintBlock(kind) {
+  function paintBlock(kind, cachedFit, wrapEl, chipEl) {
     if (!pageEl || !draft) return;
-    const wrap = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"]');
+    const wrap = wrapEl || pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"]');
     if (!wrap) return;
     const Pk = kind === 'kw' ? 'kw' : 'name';
     /* 位置必须和台面用同一份算法（UI.effNameVy / UI.wrapPosStyle） */
-    const fit0 = fitOf(kind);
+    const fit0 = cachedFit || fitOf(kind);
     const vy0 = (kind === 'name') ? UI.effNameVy(draft, draft) : draft.kwVy;
     const PS = UI.wrapPosStyle(kind, vy0, fit0.wrap, fit0.pin);
     wrap.style.top = PS.top; wrap.style.bottom = PS.bottom; wrap.style.transform = PS.transform;
-    const hs = UI.hStyle(draft[Pk + 'H']);
+    const hs = UI.hStyle(draft[Pk + 'H'], draft[Pk + 'BgStyle']);
     wrap.style.justifyContent = hs.jc;
-    wrap.style.paddingLeft = hs.side === 'left' ? (hs.pad + '%') : '';
-    wrap.style.paddingRight = hs.side === 'right' ? (hs.pad + '%') : '';
-    const chip = wrap.querySelector('.fc-chip');
+    const chip = chipEl || wrap.querySelector('.fc-chip');
     if (chip) {
-      chip.style.transform = hs.shift ? ('translateX(' + hs.shift + '%)') : '';
-      chip.style.fontSize = 'calc(var(--card-w, 90px) * ' + (FS_RATIO[Pk] * (fit0.fs / 100)).toFixed(5) + ')';
-      chip.style.whiteSpace = fit0.wrap ? 'normal' : 'nowrap';
-      chip.style.wordBreak = fit0.wrap ? 'break-word' : '';
+      chip.style.transform = hs.shift;
+      if (chip.matches('.is-bar, .is-bg-plate')) chip.style.setProperty('--fc-align', UI.hPct(draft[Pk + 'H']));
+      UI.setChipSize(chip, kind, fit0);
+    }
+  }
+
+  /* 改样式 / 字体 / 字重时只替换这一块字，不重建整张牌：图片与质感层保持原节点，
+     不会因为调一个边框就重新解析 img、闪一下。字块仍由 UI.previewChip 生成 ——
+     与台面同一份渲染，不会出现"编辑器里一个样、台面上另一个样"。 */
+  function paintChip(kind) {
+    if (!pageEl || !draft) return;
+    const wrap = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"]');
+    if (!wrap) { paintFace(); return; }
+    const text = kind === 'kw' ? (draft.keyword || '关键词') : (draft.name || '卡名');
+    const tpl = document.createElement('template');
+    tpl.innerHTML = UI.previewChip(kind, draft, text);
+    const next = tpl.content.firstElementChild;
+    if (!next) { paintFace(); return; }
+    const old = wrap.querySelector('.fc-chip');
+    if (old) old.replaceWith(next); else wrap.appendChild(next);
+    next.classList.toggle('is-ph', !(kind === 'kw' ? draft.keyword : draft.name));
+    paintBlock(kind);
+  }
+
+  /* 「上牌面」开关只改压暗态：编辑页始终把两块字画出来，没必要为此重建牌面。 */
+  function paintOnOff() {
+    if (!pageEl || !draft) return;
+    [['name', 'nameOn', '卡名'], ['kw', 'kwOn', '关键词']].forEach(function (it) {
+      const w = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + it[0] + '"]');
+      if (!w) return;
+      const off = draft[it[1]] === false;
+      w.classList.toggle('is-off', off);
+      w.title = off ? (it[2] + '不上牌面（编辑页仍显示，方便调样式）') : '';
+    });
+  }
+
+  function paintTextureAlpha() {
+    if (!pageEl || !draft) return;
+    const a = Math.max(0, Math.min(100, parseFloat(draft.faceTexA)));
+    const op = (isNaN(a) ? 45 : a) / 100;
+    const layer = pageEl.querySelector('#ed-card .fc-tex');
+    if (layer) {
+      layer.style.opacity = op.toFixed(2);
+      layer.style.display = op > 0 ? '' : 'none';
+    } else if (draft.faceTex && op > 0) {
+      paintFace();
     }
   }
 
   function paintText(kind) {
-    const chip = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"] .fc-chip');
+    const wrap = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"]');
+    const chip = wrap && wrap.querySelector('.fc-chip');
     const value = kind === 'name' ? draft.name : draft.keyword;
     if (!chip) { paintFace(); return; }
     chip.textContent = value || (kind === 'name' ? '卡名' : '关键词');
     chip.classList.toggle('is-ph', !value);
-    paintBlock(kind);
+    paintBlock(kind, null, wrap, chip);
     if (sel === kind) syncFsDock(kind);
   }
 
@@ -1065,13 +1244,17 @@
        放到「屏宽 88%、上限 460」—— 412 屏 330→362、360 屏 310→316，上下留白仍对称
        （412 屏 71px），比原来饱满一档；再往上就该左右贴边了，留这点呼吸它才像张牌。
        牌面所有字号都按 --card-w 等比算（红线），放大不会走形。 */
-    const cap = (scene === 'write' && !kb) ? 470 : 224;
+    /* 宽屏两栏时牌面所在的画布变窄：按「画布宽度」而不是窗口宽度收敛，
+       否则横屏/平板上牌会横向撑出画布。外观页也允许在宽屏长得更像一张牌。 */
+    const cap = (scene === 'write' && !kb) ? 470 : 320;
     const ratio = (scene === 'write' && !kb) ? 0.92 : 0.66;
-    const w = Math.max(1, Math.floor(Math.min(cap, (window.innerWidth || 360) * ratio, avail / 1.5)));
+    const stageW = stage.clientWidth || window.innerWidth || 360;
+    const rulerLimit = scene === 'look' && !kb ? stageW - 108 : stageW;
+    const w = Math.max(1, Math.floor(Math.min(cap, stageW * ratio, rulerLimit, avail / 1.5)));
     const card = pageEl.querySelector('#ed-card');
     /* 牌义展开时牌面排版宽度保持不变，只整体缩放：卡名/关键词不重排、字体重栅格化 */
     const meaningOpen = scene === 'write' && pageEl.classList.contains('is-mz-open');
-    if (meaningOpen && cardBaseW > 0 && card) {
+    if (meaningOpen && !wideCompose() && cardBaseW > 0 && card) {
       const scale = Math.min(1, w / cardBaseW);
       stage.style.setProperty('--card-w', cardBaseW + 'px');
       card.style.setProperty('--card-w', cardBaseW + 'px');
@@ -1096,9 +1279,10 @@
     const stage = pageEl && pageEl.querySelector('#ed-stage');
     if (!stage || typeof ResizeObserver === 'undefined') return;
     if (stageRO) { try { stageRO.disconnect(); } catch (e) {} stageRO = null; }
-    let last = -1, fitRaf = 0;
+    let last = '';
+    let fitRaf = 0;
     stageRO = new ResizeObserver(function () {
-      const h = stage.clientHeight;
+      const h = stage.clientWidth + 'x' + stage.clientHeight;
       if (h === last) return;
       last = h;
       if (fitRaf) return;
@@ -1117,27 +1301,40 @@
        data-v + top，数字和游标不可能各走各的。
        三条改位置的路径全都经过这个函数（dockSync / 拖尺 applyY / 直接拖牌面上的字），
        4~96 → 0~100% 的映射也只在这里算一次。 */
-  function syncYRuler(vy) {
-    var cur = pageEl && pageEl.querySelector('#ed-yr-cur');
+  function syncYRuler(vy, refs) {
+    var cur = (refs && refs.yrCur) || (pageEl && pageEl.querySelector('#ed-yr-cur'));
     if (!cur) return;
     var v = Math.max(4, Math.min(96, Math.round(vy || 0)));
     /* ★ 第三轮：尺子变短了，4..96 铺满整条轨道（这样手指和圆点 1:1，不会越拖越偏） */
     cur.style.top = (((v - 4) / 92) * 100).toFixed(2) + '%';
     cur.setAttribute('data-v', v);              /* ← 游标旁那个常显数字的唯一来源 */
-    var ruler = pageEl.querySelector('#ed-yruler');
+    var ruler = (refs && refs.yrRl) || pageEl.querySelector('#ed-yruler');
     if (ruler) ruler.setAttribute('aria-valuenow', v);
   }
 
   /* 横尺游标：H 三档 → 0% / 50% / 100%（和竖尺同一套「一个函数管位置」） */
-  function syncHRuler(h) {
-    const cur = pageEl && pageEl.querySelector('#ed-hr-cur');
-    const rl = pageEl && pageEl.querySelector('#ed-align');
-    const val = pageEl && pageEl.querySelector('#ed-pos-v');
+  function syncHRuler(h, refs) {
+    const cur = (refs && refs.hrCur) || (pageEl && pageEl.querySelector('#ed-hr-cur'));
+    const rl = (refs && refs.hrRl) || (pageEl && pageEl.querySelector('#ed-align'));
+    const val = (refs && refs.posV) || (pageEl && pageEl.querySelector('#ed-pos-v'));
     if (!cur) return;
     const pct = UI.hPct(h);
     cur.style.left = pct + '%';
     if (rl) rl.setAttribute('aria-valuenow', String(pct));
     if (val) val.textContent = Math.round(pct) + '%';
+  }
+  /* 一次拖动里这些参照元素不会变：按下时取一次，拖动帧里不再逐帧 querySelector。 */
+  function captureDragRefs() {
+    return {
+      yrCur: pageEl.querySelector('#ed-yr-cur'),
+      yrRl: pageEl.querySelector('#ed-yruler'),
+      hrCur: pageEl.querySelector('#ed-hr-cur'),
+      hrRl: pageEl.querySelector('#ed-align'),
+      posV: pageEl.querySelector('#ed-pos-v'),
+      gL: pageEl.querySelector('#ed-g-l'),
+      gR: pageEl.querySelector('#ed-g-r'),
+      gH: pageEl.querySelector('#ed-g-h')
+    };
   }
 
   /* ★ 2026-11-17：字号滑条 + 标签的**唯一**口径（dockSync 与「文字块捏合」共用）。
@@ -1149,7 +1346,8 @@
     if (!pageEl || !draft) return;
     const Pk = (kind === 'kw' || (!kind && sel === 'kw')) ? 'kw' : 'name';
     const auto = draft.autoFit !== false;
-    const real = Math.round(fitOf(Pk).fs);
+    const fit = fitOf(Pk);
+    const real = Math.round(fit.fs);
     /* 标签用 clamp 过的 stored 而不是裸 draft：草稿万一越界，滑条与标签也不会打架 */
     const raw = Math.round(parseFloat(draft[Pk + 'Fs']));
     const stored = Math.max(20, Math.min(200, isNaN(raw) ? (Pk === 'kw' ? 76 : 100) : raw));
@@ -1158,6 +1356,15 @@
     const lab = pageEl.querySelector('#ed-fs-v');
     if (lab) lab.textContent = auto ? (real + '% 自动')
       : (stored + '% 手动' + (real < stored ? ' · 实际 ' + real + '%' : ''));
+    const target = Pk === 'kw' ? '关键词' : '卡名';
+    setTxtNow('#ed-size-target', target + '字号');
+    pageEl.querySelector('#ed-size-target').setAttribute('aria-label', target + '字号，切换到' + (Pk === 'kw' ? '卡名' : '关键词'));
+    if (fs) fs.setAttribute('aria-valuetext', target + ' ' + lab.textContent + (fit.wrap ? '，换行' : ''));
+    const two = pageEl.querySelector('#ed-wrap-two');
+    two.hidden = Pk !== 'kw';
+    two.setAttribute('aria-pressed', String(auto && draft.kwWrap2 === true));
+    two.textContent = !auto ? '启用自动适配并允许两行' :
+      (draft.kwWrap2 ? (fit.wrap ? '允许两行 · 已换行' : '允许两行 · 当前一行') : '长关键词允许两行');
   }
 
   function dockSync() {
@@ -1202,9 +1409,10 @@
 
     /* 摘要值 */
     syncFsDock();                     /* ★ 滑条 + 字号标签统一口径（手动模式绑草稿值） */
-    setTxt('#ed-font-v', (FONT_NAME[String(draft[Pk + 'Font'] || 'sys')] || '系统') + ' · ' +
+    const targetName = Pk === 'kw' ? '关键词' : '卡名';
+    setTxt('#ed-font-v', targetName + ' · ' + (FONT_NAME[String(draft[Pk + 'Font'] || 'sys')] || '系统') + ' · ' +
       ({ 400: '常规', 600: '中', 700: '粗' }[draft[Pk + 'Weight'] || 700]));
-    setTxt('#ed-style-v', BGSTYLE_NAMES[String(draft[Pk + 'BgStyle'] || 'soft')] || '柔光');
+    setTxt('#ed-style-v', targetName + ' · ' + (BGSTYLE_NAMES[String(draft[Pk + 'BgStyle'] || 'soft')] || '柔光'));
     const texObj = TEX_LIST.filter(function (t) { return t.id === (draft.faceTex || null); })[0];
     setTxt('#ed-face-v', faceBgName(draft.faceBg) + ' · ' + (texObj ? texObj.name : '平色'));
     setTxt('#ed-img-v', draft.image ? ('有图 · ' + (IMG_FILTER_NAMES[draft.imgFilter] || '原图')) : '无图');
@@ -1284,6 +1492,12 @@
     pageEl.querySelectorAll('#ed-texes .ed-tex').forEach(function (b) {
       b.classList.toggle('is-sel', (b.dataset.tex || null) === (draft.faceTex || null));
     });
+    /* 质感强度只在选了纹理时出现；数值用 0~100，与渲染层的 opacity 同一口径。 */
+    const texARow = pageEl.querySelector('#ed-texa-row');
+    if (texARow) texARow.hidden = !draft.faceTex;
+    const texA = pageEl.querySelector('#ed-texa');
+    if (texA) texA.value = (draft.faceTexA == null ? 45 : draft.faceTexA);
+    setTxt('#ed-texa-v', Math.round(draft.faceTexA == null ? 45 : draft.faceTexA) + '%');
     /* ★ 2026-11-14：缩略图底色改由 CSS 给中性纸张底（见 v3.css），不再跟着 faceBg 走 ——
        faceBg 是纯白时 soft-light 会把纹理整片抹平，选纹理会变成一排白方块。 */
 
@@ -1294,12 +1508,17 @@
   }
 
   function refreshPreviews() {
-    if (!pageEl || scene !== 'look') return;   // 写场景里这整块是 display:none，别白算
-    const grid = pageEl.querySelector('#ed-bgstyle');
-    if (grid) {
-      grid.innerHTML = styleGridHTML();
-      rebindGrid();
-    }
+    if (!pageEl || scene !== 'look' || !pageEl.querySelector('#ed-tabs [data-pane="style"].is-on')) return;
+    const kind = P();
+    const text = kind === 'kw' ? (draft.keyword || '关键词') : (draft.name || '卡名');
+    const sample = Object.assign({}, draft);
+    pageEl.querySelectorAll('#ed-bgstyle .ed-bgcell').forEach(function (b) {
+      if (b.dataset.bgcat !== bgCat) return;
+      const pv = b.querySelector('.ed-bgcell-pv');
+      sample[kind + 'BgStyle'] = b.dataset.bgstyle;
+      pv.style.background = draft.faceBg || '';
+      pv.innerHTML = UI.previewChip(kind, sample, text);
+    });
   }
 
   function repaintAll() {
@@ -1328,8 +1547,41 @@
   function paintFaceColor() {
     const face = pageEl.querySelector('#ed-card .tcard-face');
     if (!face) return;
-    face.style.setProperty('--fc-face', draft.faceBg);
-    face.style.setProperty('--fc-plain-ink', UI.textOn(draft.faceBg));
+    if (draft.faceBg) {
+      face.style.setProperty('--fc-face', draft.faceBg);
+      face.style.setProperty('--fc-plain-ink', UI.textOn(draft.faceBg));
+    } else {
+      face.style.removeProperty('--fc-face');
+      face.style.removeProperty('--fc-plain-ink');
+    }
+  }
+
+  /* ---------- 卡面样式剪贴板（只复制外观，不动内容） ---------- */
+  function syncStyleClipUi() {
+    if (!pageEl) return;
+    const paste = pageEl.querySelector('#ed-paste-style');
+    if (!paste) return;
+    paste.disabled = !styleClip;
+    paste.title = styleClip ? '把最近复制的卡面样式套到这张卡' : '还没有复制过样式';
+  }
+  function copyStyleClip() {
+    if (!draft) return;
+    const copied = { kwWrap2: false };
+    STYLE_COPY_KEYS.forEach(function (k) { if (draft[k] !== undefined) copied[k] = draft[k]; });
+    styleClip = copied;
+    try { localStorage.setItem(STYLE_CLIP_KEY, JSON.stringify(copied)); } catch (e) {}
+    syncStyleClipUi();
+    UI.toast('已复制卡面样式');
+  }
+  function pasteStyleClip() {
+    if (!draft || !styleClip) { UI.toast('还没有复制过样式'); return; }
+    const before = snap();
+    STYLE_COPY_KEYS.forEach(function (k) {
+      if (styleClip[k] !== undefined) draft[k] = styleClip[k];
+    });
+    repaintAll();
+    commit(before);
+    UI.toast('已套用复制的样式');
   }
 
   /* 自定义色输入框的"外观"：原生控件整个透明，颜色画在外层那个圆点上（见 v3.css） */
@@ -1359,6 +1611,7 @@
    * 事件
    * ============================================================ */
   function bindEvents() {
+    bindProof();
     /* ★ 2026-11-14（第三轮）：面板铺满 —— 点击 / **上滑铺满** / **下滑收回** 都行。
        用户实测「上滑铺满没生效」：上一版只绑了 click，手势一个都没接。 */
     /* ★ 2026-11-14（第三轮）：位置尺本身也能拖 —— 上下拖它 = 调当前文字块的上下位置
@@ -1433,6 +1686,7 @@
         pageEl.querySelectorAll('.ed-pane').forEach(function (pn) {
           pn.hidden = (pn.dataset.pane !== want);
         });
+        if (want === 'style') refreshPreviews();
         if (sc) sc.scrollTop = offsets[want] || 0;
       });
     }
@@ -1453,14 +1707,8 @@
     /* 牌义折叠：文字场景里默认收起，点开才占画布 */
     const mzBtn = pageEl.querySelector('#ed-mz-toggle');
     if (mzBtn) mzBtn.addEventListener('click', function () {
-      const bod = pageEl.querySelector('#ed-mz-body');
       const open = !pageEl.classList.contains('is-mz-open');
-      pageEl.classList.toggle('is-mz-open', open);
-      mzBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      mzBtn.classList.toggle('is-open', open);
-      if (!open) pageEl.classList.remove('is-mz-full');
-      else syncMeaningFull();
-      if (open && !meaningMeasured) scheduleMeaningMeasure(0);
+      setMeaningOpen(open);
       /* ★ 2026-12-15 用户：展开牌义只是「看」——不能顺手弹键盘。
          键盘只跟焦点走：想看就展开看，想改再点一下正文框。 */
     });
@@ -1496,7 +1744,7 @@
       const before = snap();
       const key = (sel === 'name') ? 'nameOn' : 'kwOn';
       draft[key] = (draft[key] === false);
-      paintFace(); dockSync(); commit(before);
+      paintOnOff(); dockSync(); commit(before);
     });
 
     /* —— 底子：主题 ——
@@ -1519,7 +1767,12 @@
         pageEl.querySelectorAll('#ed-themes .ed-theme').forEach(function (x) {
           x.classList.toggle('is-pending', x === b);
         });
-        if (applyBar) applyBar.hidden = false;
+        if (applyBar) {
+          applyBar.hidden = false;
+          // 主题横滑后再点选，避免确认条被上方吸顶的分组栏遮挡。
+          const sc = pageEl.querySelector('.ed-scroll');
+          if (sc) sc.scrollTop = 0;
+        }
       });
     });
     const applyYes = pageEl.querySelector('#ed-apply-yes');
@@ -1615,6 +1868,17 @@
 
     /* —— 字号 —— */
     const fsEl = pageEl.querySelector('#ed-fs');
+    pageEl.querySelector('#ed-size-target').addEventListener('click', function () {
+      select(sel === 'name' ? 'kw' : 'name');
+    });
+    pageEl.querySelector('#ed-wrap-two').addEventListener('click', function () {
+      if (sel !== 'kw') return;
+      const before = snap();
+      draft.kwWrap2 = draft.autoFit === false || !draft.kwWrap2;
+      draft.autoFit = true;
+      paintBlock('name'); paintBlock('kw');
+      dockSync(); refreshPreviews(); commit(before);
+    });
     let fsBefore = null;
     fsEl.addEventListener('input', function () {
       if (!fsBefore) fsBefore = snap();
@@ -1627,10 +1891,10 @@
       }
       draft[P() + 'Fs'] = parseFloat(this.value) || 100;
       paintBlock('name'); paintBlock('kw');
-      dockSync();
-      /* ★ 2026-11-17：标签已由 dockSync → syncFsDock 统一写（手动模式带「实际 xx%」），别在这儿覆盖 */
+      syncFsDock();
+      pageEl.querySelector('#ed-fit').setAttribute('aria-checked', 'false');
     });
-    fsEl.addEventListener('change', function () { commit(fsBefore); fsBefore = null; });
+    fsEl.addEventListener('change', function () { commit(fsBefore); fsBefore = null; dockSync(); });
     const fitSwEl = pageEl.querySelector('#ed-fit');
     if (fitSwEl) {
       fitSwEl.addEventListener('click', function () {
@@ -1692,14 +1956,14 @@
       b.addEventListener('click', function () {
         const before = snap();
         draft[P() + 'Font'] = b.dataset.font;
-        repaintAll(); commit(before);
+        paintChip(sel); refreshPreviews(); dockSync(); commit(before);
       });
     });
     pageEl.querySelectorAll('#ed-weight .seg-btn').forEach(function (b) {
       b.addEventListener('click', function () {
         const before = snap();
         draft[P() + 'Weight'] = parseInt(b.dataset.w, 10);
-        repaintAll(); commit(before);
+        paintChip(sel); refreshPreviews(); dockSync(); commit(before);
       });
     });
 
@@ -1709,9 +1973,16 @@
         /* ★ 2026-10-05 的坑：分类切换绝不能把"用户刚点的分组"重置回卡片当前分组 */
         bgCat = b.dataset.bgcat;
         dockSync();
+        refreshPreviews();
       });
     });
-    rebindGrid();
+    pageEl.querySelector('#ed-bgstyle').addEventListener('click', function (e) {
+      const b = e.target.closest('.ed-bgcell');
+      if (!b) return;
+      const before = snap();
+      draft[P() + 'BgStyle'] = b.dataset.bgstyle;
+      paintChip(sel); refreshPreviews(); dockSync(); commit(before);
+    });
     bindLiveColor(pageEl.querySelector('#ed-bg'), function (value) { draft[P() + 'Bg'] = value; }, paintChipColors);
     bindLiveColor(pageEl.querySelector('#ed-bga'), function (value) {
       const amount = parseFloat(value) || 0;
@@ -1724,7 +1995,7 @@
       b.addEventListener('click', function () {
         const before = snap();
         draft.faceBg = b.dataset.facebg || null;
-        repaintAll(); commit(before);
+        paintFaceColor(); refreshPreviews(); dockSync(); commit(before);
       });
     });
     bindLiveColor(pageEl.querySelector('#ed-facebg-custom'), function (value) { draft.faceBg = value; }, paintFaceColor);
@@ -1746,6 +2017,22 @@
         repaintAll(); commit(before);
       });
     });
+    const texAEl = pageEl.querySelector('#ed-texa');
+    if (texAEl) {
+      let texBefore = null;
+      texAEl.addEventListener('input', function () {
+        if (!draft.faceTex) return;
+        if (!texBefore) texBefore = snap();
+        draft.faceTexA = Math.max(0, Math.min(100, parseFloat(this.value) || 0));
+        setTxtNow('#ed-texa-v', Math.round(draft.faceTexA) + '%');
+        paintTextureAlpha();
+      });
+      texAEl.addEventListener('change', function () {
+        if (!texBefore) return;
+        const before = texBefore; texBefore = null;
+        refreshPreviews(); dockSync(); commit(before);
+      });
+    }
 
     /* —— 图片 —— */
     pageEl.querySelector('#ed-pick-img').addEventListener('click', function () {
@@ -1774,7 +2061,7 @@
       b.addEventListener('click', function () {
         const before = snap();
         draft.imgFilter = b.dataset.filter;
-        paintFace(); dockSync();
+        paintImg(); dockSync();
         commit(before);
       });
     });
@@ -1792,39 +2079,25 @@
     const meEl = pageEl.querySelector('#ed-meaning');
     let txtBefore = null;
     let composing = false;
-    function cancelPreviewTimer() {
-      clearTimeout(previewTimer);
-      previewTimer = null;
-    }
-    function scheduleTextPreviews() {
-      cancelPreviewTimer();
-      if (composing || scene !== 'look') return;   // 输入条只在写场景出现；切到外观时 refreshPreviews 兜底
-      previewTimer = setTimeout(function () {
-        previewTimer = null;
-        if (!nameEl.isConnected) return;
-        const kind = P();
-        const text = kind === 'kw' ? (draft.keyword || '关键词') : (draft.name || '卡名');
-        const style = D.withCardStyle(draft);
-        pageEl.querySelectorAll('#ed-bgstyle .ed-bgcell').forEach(function (cell) {
-          const preview = cell.querySelector('.ed-bgcell-pv');
-          style[kind + 'BgStyle'] = cell.dataset.bgstyle;
-          if (preview) preview.innerHTML = UI.previewChip(kind, style, text);
-        });
-      }, 120);
-    }
     [nameEl, kwEl].forEach(function (el) {
-      el.addEventListener('compositionstart', function () { composing = true; cancelPreviewTimer(); });
-      el.addEventListener('compositionend', function () { composing = false; scheduleTextPreviews(); });
+      el.addEventListener('compositionstart', function () { composing = true; });
+      el.addEventListener('compositionend', function () { composing = false; });
       el.addEventListener('keydown', function (e) {
         /* 输入法组字中的 Enter 是「选词」，不能当成「完成」把输入框收掉 */
         if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !composing) {
           e.preventDefault();
-          el.blur();   // 输入法「完成」= 落字并提交，不换行
+          el.blur();
+          if (el === nameEl && scene === 'write' && nameEl.value.trim()) {
+            select('kw'); kwEl.focus({ preventScroll: true });
+          }
         }
       });
     });
     function armTxt() { if (!txtBefore) txtBefore = snap(); }
-    function disarmTxt() { if (txtBefore) { commit(txtBefore); txtBefore = null; } }
+    function disarmTxt() {
+      const before = txtBefore; txtBefore = null;
+      if (before && !matchesSnapshot(before)) commit(before);
+    }
     /* ★ 2026-11-29：不管是从牌面上双击进来的，还是直接点输入条，
        只要焦点落在卡名/关键词上，就算「正在改字」——
        牌上那块打编辑框、键盘态收起牌义行（见 v3.css 的 is-kb.is-editing）。 */
@@ -1840,7 +2113,6 @@
       draft.name = this.value;
       persistSoon();          // ★ 见下方 back() 的注释：敲进去的字也要进草稿
       paintText('name');
-      scheduleTextPreviews();
     });
     nameEl.addEventListener('blur', disarmTxt);
     kwEl.addEventListener('focus', armTxt);
@@ -1848,7 +2120,6 @@
       draft.keyword = this.value;
       persistSoon();
       paintText('kw');
-      scheduleTextPreviews();
     });
     kwEl.addEventListener('blur', disarmTxt);
     meEl.addEventListener('focus', armTxt);
@@ -1880,7 +2151,8 @@
       const sheetMaskEl = pageEl.querySelector('#ed-sheet-mask');
       sheetBox.addEventListener('pointerdown', function (e) {
         if (!sheetOpen) return;
-        if (e.target.closest('.ed-sheet-item, .ed-sheet-hist')) return;   // 按钮/历史行上不拖
+        /* 内容可滚动后只从顶部抓手起拖：手指在按钮/内容区下滑，应该滚内容而不是关面板。 */
+        if (!e.target.closest('.ed-sheet-h')) return;
         sy0 = e.clientY; sdy = 0;
         sheetBox.classList.add('is-drag');
         try { sheetBox.setPointerCapture(e.pointerId); } catch (err) {}
@@ -1910,8 +2182,22 @@
       sheetBox.addEventListener('pointerup', sheetEnd);
       sheetBox.addEventListener('pointercancel', sheetEnd);
     }
-    pageEl.querySelector('#ed-export-face').addEventListener('click', function () { commitActiveText(); setSheet(false); exportCardFace(); });
-    pageEl.querySelector('#ed-export-back').addEventListener('click', function () { commitActiveText(); setSheet(false); exportCardBack(); });
+    pageEl.querySelector('#ed-export-face').addEventListener('click', () => exportCard(false));
+    pageEl.querySelector('#ed-export-back').addEventListener('click', () => exportCard(true));
+    pageEl.querySelector('#ed-save-new').addEventListener('click', function () {
+      commitActiveText();
+      setSheet(false);
+      saveCard(true);
+    });
+    pageEl.querySelector('#ed-copy-style').addEventListener('click', function () {
+      commitActiveText();
+      copyStyleClip();
+    });
+    pageEl.querySelector('#ed-paste-style').addEventListener('click', function () {
+      commitActiveText();
+      pasteStyleClip();
+      setSheet(false);
+    });
     const cloneBtn = pageEl.querySelector('#ed-clone-card');
     if (cloneBtn) cloneBtn.addEventListener('click', function () {
       commitActiveText();
@@ -1972,19 +2258,6 @@
     revealTimer = setTimeout(function () { revealTimer = null; revealInScroll(sc, a); }, 80);
   }
 
-  /* 网格每次重绘后要重绑点击（全量重绘路径） */
-  function rebindGrid() {
-    pageEl.querySelectorAll('#ed-bgstyle .ed-bgcell').forEach(function (b) {
-      b.addEventListener('click', function () {
-        const before = snap();
-        draft[P() + 'BgStyle'] = b.dataset.bgstyle;
-        paintFace();
-        dockSync();
-        commit(before);
-      });
-    });
-  }
-
   function setTxtNow(id, v) { const n = pageEl.querySelector(id); if (n) n.textContent = v; }
 
   /* 顶栏 ⋯「更多」面板：开/关只切 hidden + is-open，动作都在 DOM 里常驻（测试也方便） */
@@ -2001,6 +2274,8 @@
       /* 清掉拖拽留下的行内样式（拖到一半又点开时，别从半空开始） */
       if (box) box.style.transform = '';
       if (mask) mask.style.opacity = '';
+      if (box) box.scrollTop = 0;
+      syncStyleClipUi();
       sheet.hidden = false;
       syncUndoBtns();   // ★ 2026-11-28：撤销/重做搬进面板后，开面板先对一次可用态
       /* ★ 2026-11-14（第五轮）：先强制回流，再双 rAF 加 is-open ——
@@ -2024,8 +2299,7 @@
    * ★ 2026-11-28（流程重设计 · 方案 A）：两个场景
    * ------------------------------------------------------------
    * 文字：只露「输入条 + 牌义」，画布放大给到眼睛，工具坞退成一条输入条。
-   * 外观：只露「工具坞 + 输入条」，牌义收起，画布让位给工具。
-   * 两个场景里输入条都常驻 —— 换场景不用回去找「改字在哪」。
+   * 外观：只露工具坞，点牌面选目标；回到文字页再输入。
    * ============================================================ */
   function setScene(next, silent) {
     scene = (next === 'look') ? 'look' : 'write';
@@ -2117,10 +2391,15 @@
 
     if (ids.length === 1) {
       /* 第一根手指：进入拖动 */
+      const dragCard = pageEl.querySelector('#ed-card');
       gDrag = { wrap: wrap, kind: kind, pointerId: e.pointerId,
                 sx: e.clientX, sy: e.clientY,
                 baseVy: draft[(kind === 'kw' ? 'kw' : 'name') + 'Vy'],
-                dragging: false, before: null };
+                dragging: false, before: null,
+                /* 一次拖动里牌面尺寸与字号适配都不变：按下时取一次，拖动帧里只做纯样式更新。 */
+                cardRect: dragCard ? dragCard.getBoundingClientRect() : null,
+                fit: fitOf(kind), chip: wrap.querySelector('.fc-chip'),
+                refs: captureDragRefs(), guideKey: '', lastH: null };
       try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
     } else if (ids.length === 2) {
       /* 第二根手指：若按在同一块上 → 放弃拖动转捏合缩放 */
@@ -2130,15 +2409,10 @@
         const kind0 = wrap0.dataset.kind;
         gDrag = null;
         /* 自动适配开着 → 捏合直接切手动，起点 = 当前实际字号（画面不跳） */
-        if (draft.autoFit !== false) {
-          draft.autoFit = false;
-          draft.nameFs = Math.round(fitOf('name', true).fs);
-          draft.kwFs = Math.round(fitOf('kw', true).fs);
-        }
         const fit0 = fitOf(kind0);
         gPinch = { wrap: wrap0, kind: kind0,
-                   dist0: Math.hypot(a.x - b.x, a.y - b.y),
-                   fs0: fit0.fs, before: snap() };
+                    dist0: Math.hypot(a.x - b.x, a.y - b.y),
+                   fs0: fit0.fs, before: null, chip: wrap0.querySelector('.fc-chip') };
         const stage = pageEl.querySelector('#ed-stage');
         if (stage) stage.classList.add('is-pinching');
       }
@@ -2161,8 +2435,10 @@
     const ids = Object.keys(gPtr);
     if (ids.length === 1) {
       /* 走到这里 fcimg 必定非空（灰底落点只在"已有手指压在图上"时才放行） */
+      const dragCard = pageEl.querySelector('#ed-card');
       iDrag = { pointerId: e.pointerId, sx: e.clientX, sy: e.clientY,
-                baseX: draft.imgX || 0, baseY: draft.imgY || 0, dragging: false, before: null };
+                baseX: draft.imgX || 0, baseY: draft.imgY || 0, dragging: false, before: null,
+                cardRect: dragCard ? dragCard.getBoundingClientRect() : null };
       try { fcimg.setPointerCapture(e.pointerId); } catch (err) {}
     } else if (ids.length === 2) {
       const a = gPtr[ids[0]], b = gPtr[ids[1]];
@@ -2226,10 +2502,20 @@
       const a = gPtr[ids[0]], b = gPtr[ids[1]];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       if (gPinch.dist0 < 1) return;
+      if (!gPinch.before) {
+        if (Math.abs(dist - gPinch.dist0) < 4) return;
+        gPinch.before = snap();
+        if (draft.autoFit !== false) {
+          draft.nameFs = Math.round(fitOf('name', true).fs);
+          draft.kwFs = Math.round(fitOf('kw', true).fs);
+          draft.autoFit = false;
+          paintBlock(gPinch.kind === 'kw' ? 'name' : 'kw');
+        }
+      }
       let fs = gPinch.fs0 * dist / gPinch.dist0;
       fs = Math.max(20, Math.min(200, Math.round(fs)));
       draft[(gPinch.kind === 'kw' ? 'kw' : 'name') + 'Fs'] = fs;
-      paintBlock(gPinch.kind);
+      paintBlock(gPinch.kind, null, gPinch.wrap, gPinch.chip);
       /* ★ 2026-11-17：捏合和滑条共用一个字号字段 —— 统一走 syncFsDock()，
          否则滑条停在旧值、标签也只有裸 fs 一个数（被宽度上限压住时看不出「实际」）。
          只调这一个函数、不调整个 dockSync：这是每帧都跑的高频路径。 */
@@ -2248,19 +2534,29 @@
         if (stage) stage.classList.add('is-dragging');
       }
       const Pk = gDrag.kind === 'kw' ? 'kw' : 'name';
-      const cardEl = pageEl.querySelector('#ed-card');
-      const r = cardEl.getBoundingClientRect();
+      const r = gDrag.cardRect;
+      if (!r) return;
       if (r.height < 1) return;
       let vy = Math.max(4, Math.min(96, gDrag.baseVy + dy / r.height * 100));
       const snapY = Math.abs(vy - 50) < 4;
       if (snapY) vy = 50;
       const relX = (e.clientX - r.left) / r.width;
-      const h = relX < .35 ? 'l' : (relX > .65 ? 'r' : 'c');
+      /* 与画布下的横尺同一套五档：拖过左/左中/中/右中/右就换一档。
+         以前直接拖字只有 0/50/100 三档，尺子却能停五档，两边各说各话。 */
+      const h = relX < .12 ? 'l' : (relX < .37 ? 'lm' : (relX > .88 ? 'r' : (relX > .63 ? 'rm' : 'c')));
       draft[Pk + 'Vy'] = Math.round(vy);
       draft[Pk + 'H'] = h;
-      paintBlock(gDrag.kind);
-      syncYRuler(vy);
-      guideOn(snapY, h);
+      paintBlock(gDrag.kind, gDrag.fit, gDrag.wrap, gDrag.chip);
+      syncYRuler(vy, gDrag.refs);
+      if (gDrag.lastH !== h) {
+        gDrag.lastH = h;
+        syncHRuler(h, gDrag.refs);
+      }
+      const guideKey = (snapY ? '1' : '0') + h;
+      if (gDrag.guideKey !== guideKey) {
+        gDrag.guideKey = guideKey;
+        guideOn(snapY, h, gDrag.refs);
+      }
       return;
     }
 
@@ -2288,8 +2584,8 @@
         iDrag.dragging = true;
         if (!iDrag.before) iDrag.before = snap();
       }
-      const cardEl = pageEl.querySelector('#ed-card');
-      const r = cardEl.getBoundingClientRect();
+      const r = iDrag.cardRect;
+      if (!r) return;
       if (r.width < 1) return;
       const x = Math.max(-100, Math.min(100, iDrag.baseX + dx / r.width * 100));
       const y = Math.max(-100, Math.min(100, iDrag.baseY + dy / r.height * 100));
@@ -2307,6 +2603,8 @@
     const x = Math.max(-100, Math.min(100, parseFloat(draft.imgX) || 0));
     const y = Math.max(-100, Math.min(100, parseFloat(draft.imgY) || 0));
     img.style.transform = 'translate(' + x + '%,' + y + '%) scale(' + (s / 100) + ')';
+    const f = String(draft.imgFilter || 'none');
+    img.style.filter = (UI.IMG_FILTERS && UI.IMG_FILTERS[f]) || '';
   }
 
   function onWindowUp(e) {
@@ -2368,9 +2666,11 @@
     }
   }
 
-  function guideOn(snapY, h) {
+  function guideOn(snapY, h, refs) {
     if (!pageEl) return;
-    const gL = pageEl.querySelector('#ed-g-l'), gR = pageEl.querySelector('#ed-g-r'), gH = pageEl.querySelector('#ed-g-h');
+    const gL = (refs && refs.gL) || pageEl.querySelector('#ed-g-l');
+    const gR = (refs && refs.gR) || pageEl.querySelector('#ed-g-r');
+    const gH = (refs && refs.gH) || pageEl.querySelector('#ed-g-h');
     if (gH) gH.classList.toggle('on', !!snapY);
     if (gL) gL.classList.toggle('on', h === 'l');
     if (gR) gR.classList.toggle('on', h === 'r');
@@ -2381,9 +2681,62 @@
   }
 
   function select(kind) {
+    const changed = sel !== kind;
     sel = kind;
     applySel();
     dockSync();
+    if (changed && scene === 'look') refreshPreviews();
+  }
+
+  // 预览只读取草稿和打开时的快照，不替换编辑画布，不写牌库，也不进撤销栈。
+  function closeProof(restoreFocus) {
+    const dlg = pageEl && pageEl.querySelector('#ed-proof');
+    if (!dlg || !dlg.hasAttribute('open')) return false;
+    if (dlg.close) dlg.close(); else dlg.removeAttribute('open');
+    dlg.querySelector('#ed-proof-card').textContent = '';
+    if (restoreFocus !== false) pageEl.querySelector('#ed-proof-open').focus({ preventScroll: true });
+    return true;
+  }
+  function previewFields(src) {
+    return Object.assign({}, src, { name: (src.name || '').trim(), keyword: (src.keyword || '').trim() });
+  }
+  function bindProof() {
+    const dlg = pageEl.querySelector('#ed-proof');
+    const card = dlg.querySelector('#ed-proof-card');
+    const original = dlg.querySelector('#ed-proof-original');
+    const current = dlg.querySelector('#ed-proof-current');
+    const note = dlg.querySelector('#ed-proof-note');
+    const small = dlg.querySelector('#ed-proof-small');
+    function paint(originalOn) {
+      original.setAttribute('aria-pressed', String(originalOn));
+      if (current) current.setAttribute('aria-pressed', String(!originalOn));
+      if (note) note.textContent = originalOn ? '原卡 · 打开时' : '当前牌面';
+      const src = originalOn ? Object.assign(JSON.parse(cleanSnap.fields), { image: cleanSnap.image }) : draft;
+      card.innerHTML = UI.faceHTML(previewFields(src), { deck: D.findDeck(deckId) });
+    }
+    pageEl.querySelector('#ed-proof-open').addEventListener('click', function () {
+      commitActiveText();
+      paint(false);
+      small.setAttribute('aria-pressed', 'false');
+      card.removeAttribute('style');
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+      dlg.querySelector('#ed-proof-close').focus({ preventScroll: true });
+    });
+    original.addEventListener('click', () => paint(true));
+    if (current) current.addEventListener('click', () => paint(false));
+    small.addEventListener('click', function () {
+      const on = small.getAttribute('aria-pressed') !== 'true';
+      small.setAttribute('aria-pressed', String(on));
+      if (on) card.style.setProperty('--card-w', (global.MoKa.settings ? global.MoKa.settings.getCardW() : 100) + 'px');
+      else card.style.removeProperty('--card-w');
+    });
+    dlg.querySelector('#ed-proof-close').addEventListener('click', () => closeProof());
+    dlg.addEventListener('cancel', e => { e.preventDefault(); closeProof(); });
+    dlg.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation(); // 别让壳层再退一层，误弹「不保存」
+      closeProof();
+    });
   }
 
   /* ============================================================
@@ -2434,82 +2787,68 @@
     inp.addEventListener('blur', off);
   }
 
-  /* ============================================================
-   * 导出：Java 端 WebView 截图（保真 100%），存 Download/猫卡/
-   * ------------------------------------------------------------
-   * 流程：临时藏掉工具坞等遮挡 → 等两帧布局稳定 → 取牌面矩形
-   *       （CSS px × devicePixelRatio = 物理像素）→ CatCard.capturePNG
-   *       → 恢复界面。
-   * 存到 Download（MediaStore.Downloads），不写 DCIM/Pictures —— 不溢出相册。
-   * ============================================================ */
-  function bridgeOk() {
-    return typeof window.CatCard !== 'undefined' && typeof window.CatCard.capturePNG === 'function';
-  }
-  async function captureCardRegion(fileName) {
-    const dock = pageEl.querySelector('.ed-dock');
-    const bar = pageEl.querySelector('#ed-imgbar');
-    [dock, bar].forEach(function (n) { if (n) n.classList.add('is-export-hide'); });
-    await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
-    fitBigCard();
-    await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
-    const cardEl = pageEl.querySelector('#ed-card');
-    const r = cardEl.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    let res = '导出失败';
-    try {
-      res = String(window.CatCard.capturePNG(fileName,
-        Math.round(r.left * dpr), Math.round(r.top * dpr),
-        Math.round(r.width * dpr), Math.round(r.height * dpr)));
-    } catch (e) { res = '导出失败：' + ((e && e.message) || e); }
-    [dock, bar].forEach(function (n) { if (n) n.classList.remove('is-export-hide'); });
-    fitBigCard();
-    return res;
-  }
-  async function exportCardFace() {
-    if (!bridgeOk()) { UI.toast('导出需在猫卡 App 内使用'); return; }
-    UI.toast('正在导出…');
-    /* ★ 2026-11-19：导出必须 = 台面真值。编辑页为了能调样式会强制渲染卡名/关键词并压暗，
-       直接截屏会把「已关掉」的那块也带进 PNG。这里临时按真值重渲染，截完再 paintFace() 复原。 */
-    const cardEl = pageEl.querySelector('#ed-card');
-    const saved = cardEl ? cardEl.innerHTML : '';
-    if (cardEl) {
-      const dkE = D.findDeck(deckId);
-      cardEl.innerHTML = UI.faceHTML(D.withCardStyle(draft), { edge: !dkE || dkE.faceEdge !== false, deck: dkE });
+  // 原生截的是窗口，不是 DOM。用独立、不透明的顶层画布隔开菜单动画、选框、提示和满高牌义。
+  let exporting = false;
+  async function exportCard(back) {
+    if (exporting) return;
+    commitActiveText(); setSheet(false);
+    if (!window.CatCard || typeof window.CatCard.capturePNG !== 'function') {
+      UI.toast('导出需在猫卡 App 内使用'); return;
     }
-    let res = '导出失败';
-    try {
-      res = await captureCardRegion('猫卡-' + (draft.name || '未命名') + '-牌面.png');
-    } finally {
-      if (cardEl) { cardEl.innerHTML = saved; paintFace(); }
-    }
-    UI.toast(res.indexOf('失败') >= 0 ? res : ('已导出：' + res));
-  }
-  async function exportCardBack() {
-    if (!bridgeOk()) { UI.toast('导出需在猫卡 App 内使用'); return; }
     const deck = D.findDeck(deckId);
     if (!deck) return;
-    UI.toast('正在导出…');
-    const cardEl = pageEl.querySelector('#ed-card');
-    const saved = cardEl.innerHTML;
-    const back = { image: deck.backImage, template: deck.backTemplate,
-                   color: deck.backColor || '#8a7a3a', edge: deck.backEdge !== false };
-    let res = '导出失败';
+    const session = editSession;
+    const stage = document.createElement('div');
+    const card = document.createElement('div');
+    stage.id = 'ed-export-stage'; card.className = 'cv-card';
+    stage.appendChild(card);
+    const view = previewFields(draft);
+    const name = '猫卡-' + (view.name || (back ? deck.name : '未命名')) + (back ? '-牌背.png' : '-牌面.png');
+    let timeout;
+    exporting = true;
     try {
-      cardEl.innerHTML = UI.backHTML(deck.name, back);
-      res = await captureCardRegion('猫卡-' + (draft.name || deck.name) + '-牌背.png');
+      card.innerHTML = back ? UI.backHTML(deck.name, {
+        image: deck.backImage, template: deck.backTemplate,
+        color: deck.backColor || '#8a7a3a', edge: deck.backEdge !== false
+      }) : UI.faceHTML(view, { deck });
+      document.body.appendChild(stage);
+      const dpr = window.devicePixelRatio || 1;
+      // 取设备像素的 2:3 整数倍，避免独立取整引入白边；不再受外观页工具区高度限制。
+      const unit = Math.floor(Math.min((stage.clientWidth - 4) / 2, (stage.clientHeight - 4) / 3) * dpr);
+      card.style.setProperty('--card-w', (unit * 2 / dpr) + 'px');
+      const images = Array.from(card.querySelectorAll('img'));
+      const bg = back ? deck.backImage : (card.querySelector('.fc-tex') && 'assets/tex/' + draft.faceTex + '.png');
+      if (bg) { const img = new Image(); img.src = bg; images.push(img); }
+      card.getBoundingClientRect(); // 触发字体请求后再等 fonts.ready
+      await Promise.race([
+        Promise.all([document.fonts && document.fonts.ready, ...images.map(img => img.decode())]),
+        new Promise((_, reject) => { timeout = setTimeout(reject, 5000); })
+      ]);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (editSession !== session || !pageEl.classList.contains('is-active') || document.hidden) return;
+      const r = card.getBoundingClientRect();
+      const x = Math.round(r.left * dpr), y = Math.round(r.top * dpr);
+      if (unit < 16 || Math.round(r.width * dpr) !== unit * 2 || Math.round(r.height * dpr) !== unit * 3 ||
+          x < 0 || y < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 ||
+          !stage.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) {
+        UI.toast('导出失败：请待画面稳定后重试'); return;
+      }
+      const result = window.CatCard.capturePNG(name, x, y, unit * 2, unit * 3);
+      UI.toast(result === name ? '已导出：' + name : '导出失败，请检查存储空间后重试');
+    } catch (_) {
+      UI.toast('导出失败，请检查图片并重试');
     } finally {
-      cardEl.innerHTML = saved;
-      paintFace();
+      clearTimeout(timeout);
+      stage.remove(); exporting = false;
     }
-    UI.toast(res.indexOf('失败') >= 0 ? res : ('已导出：' + res));
   }
 
   /* ============================================================
    * 保存
    * ============================================================ */
-  let savingCard = false;
-  async function saveCard() {
-    if (savingCard) return;
+  async function saveCard(continueNew) {
+    const session = editSession;
+    if (!session || session.saving) return;
     /* ★ P0-08：新建空白卡不许静默入库（60→61 且 name="" 那种）。
        只拦「真的一张白纸」：卡名/关键词/牌义/图片全空；编辑已有卡不拦。 */
     const targetDeck = D.findDeck(deckId);
@@ -2533,7 +2872,10 @@
       UI.toast('先给这张卡起个名字');
       return;
     }
-    savingCard = true;
+    const submitted = snap();
+    const button = pageEl.querySelector('#ed-save');
+    button.disabled = true; button.setAttribute('aria-busy', 'true');
+    session.saving = true;
     try {
     /* ★ 手写白名单（红线：卡片字段漏一处 = 保存后丢字段，历史上漏过 6 次）：
        id/name/keyword/symbol/symbolImg/faceText/meaning/color/image/imageHi/art/band
@@ -2579,24 +2921,44 @@
     if (draft.fx !== undefined) fields.fx = draft.fx;
     if (draft.fxStamp !== undefined) fields.fxStamp = draft.fxStamp;
     if (draft.color) fields.color = draft.color;
-    let saved = null;
-    if (cardId) saved = D.updateCard(deckId, cardId, fields);
-    else saved = D.addCard(deckId, fields);
+    const id = cardId || session.pendingId;
+    const saved = id ? D.updateCard(deckId, id, fields) : D.addCard(deckId, fields);
     if (!saved) {
       UI.toast('保存失败：这张卡或牌组已不存在，草稿仍保留');
       return;
     }
-    const status = await D.flushPersist();
+    // addCard 在持久化前已推入内存，失败后重试必须更新同一张，不能再次追加。
+    if (!cardId) session.pendingId = saved.id;
+    let status;
+    try { status = await D.flushPersist(); } catch (_) { status = null; }
+    if (session !== editSession || draftMuted) return;
     if (!status || !status.ok || status.unresolvedImgs) {
-      UI.toast('保存未能完整写入手机，草稿仍保留；请检查存储提示后重试', 4000);
+      cancelDraftWrite();
+      UI.toast(writeDraft() ? '保存未能完整写入手机，草稿仍保留；请检查存储提示后重试' :
+        '保存失败，最新修改未能暂存。请勿退出，检查存储空间后重试', 4000);
       return;
     }
-    if (!cardId) cardId = saved.id;
+    if (!matchesSnapshot(submitted)) {
+      if (!cardId) { session.rekey = true; cardId = saved.id; }
+      cleanSnap = submitted;
+      refreshDirty(); cancelDraftWrite();
+      UI.toast(writeDraft() ? '已保存上一版，刚才的新修改仍在草稿中' :
+        '已保存上一版，最新修改未能暂存。请勿退出，再次保存');
+      return;
+    }
     clearDraft();
     dirty = false;
+    if (continueNew) {
+      UI.toast('已保存，继续下一张');
+      await open(deckId, null, { inheritFrom: saved, fromSave: true, focusName: true });
+      return;
+    }
     UI.toast('已保存');
     L.goDeck(deckId);
-    } finally { savingCard = false; }
+    } finally {
+      session.saving = false;
+      button.disabled = false; button.removeAttribute('aria-busy');
+    }
   }
 
   /* ---------- 对外接口 ---------- */

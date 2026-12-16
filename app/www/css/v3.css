@@ -1380,6 +1380,8 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
      是 Font Boosting 最爱的目标；弹窗和主牌面共用 faceHTML，锁在这里两边一起兜住。 */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* 小牌上 5.56px 的字若逐个取整为 6px，原本四字的一行会挤成三字。 */
+  text-rendering: geometricPrecision;
   border-radius: calc(var(--card-w, 90px) * .067);
   color: #fff;
   font-weight: 700;
@@ -1613,6 +1615,14 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 .fc-chip.is-bar.fc-keyword, .fc-chip.is-bg-plate.fc-keyword {
   min-height: calc(var(--u) * 15.3);
 }
+/* 横尺只分配通条里剩余的空白，背景不跟着移动，文字也不被挤窄。 */
+.fc-chip.is-bar::before, .fc-chip.is-bg-plate::before,
+.fc-chip.is-bar::after, .fc-chip.is-bg-plate::after {
+  content: ''; flex-basis: 0; flex-grow: var(--fc-align, 50);
+}
+.fc-chip.is-bar::after, .fc-chip.is-bg-plate::after { flex-grow: calc(100 - var(--fc-align, 50)); }
+.fc-chip.is-bg-hex::before, .fc-chip.is-bg-hex::after { min-width: calc(var(--u) * 9); }
+.fc-chip.is-bg-plate::before, .fc-chip.is-bg-plate::after { min-width: calc(var(--u) * 2); }
 
 /* 卷轴 scroll —— 上下两道细线夹住文字，不画底 —— 天头地脚 */
 .fc-chip.is-bg-scroll{border-radius:0;background:transparent;color:#3a3226;
@@ -3123,10 +3133,7 @@ html[data-ui-theme="dark"] .ed-tex-pv .ed-tex-img.is-lt { mix-blend-mode: screen
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 26%, transparent);
   transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
 }
-.ed-theme-pv .ed-theme-tex {
-  position: absolute; inset: 0; background-size: cover; background-position: center;
-  opacity: .55; mix-blend-mode: multiply; pointer-events: none;
-}
+.ed-theme-pv { isolation: isolate; }
 /* 牌面里不放任何东西：底色 + 质感 + 一圈纸边高光就够了。
    名字在牌下面那行小字（.ed-theme em）。 */
 .ed-theme em { font-style: normal; font-size: 11px; color: var(--ink-3); letter-spacing: .01em; }
@@ -3239,8 +3246,13 @@ html[data-ui-theme="dark"] .ed-sheet-mask { background: rgba(0, 0, 0, .52); }
 .ed-imgbar .btn-mini { min-width: 44px; min-height: 44px;   /* ★ 2026-11-06 40 → 44 */ padding: 8px 14px; font-size: 13px; }
 .ed-imgbar .ed-img-sca { font-variant-numeric: tabular-nums; font-weight: 800; }
 
-/* 导出截图时：藏掉一切会挡住牌面的东西（Java 端截视口裁剪牌面矩形） */
-.is-export-hide { display: none !important; }
+/* 导出时单独绘制，不复用可能被折叠的编辑画布。 */
+#ed-export-stage {
+  position: fixed; inset: 0; z-index: 2147483647;
+  display: grid; place-items: center; overflow: hidden; touch-action: none;
+  background: var(--panel);
+}
+#ed-export-stage .cv-card { box-shadow: none; }
 
 /* 顶栏按钮放大到 44px（画布页老规矩：App 通用 .btn-mini 只有 ~31px 点不中） */
 .ed-head .btn-mini { min-width: 44px; min-height: 44px; padding: 11px 12px; font-size: 14px; }
@@ -4185,8 +4197,7 @@ html.booting body > *:not(#splash) { opacity: 0; }
    ------------------------------------------------------------
    两个场景代替三个页签：
      写内容（is-write）= 只露「输入条 + 牌义」，画布吃满，工具坞退成一条；
-     调样子（is-look） = 只露「输入条 + 工具坞」，画布让位，牌义收起。
-   两个场景里输入条都常驻 —— 改字永远是 0 屏，不再需要先猜「改字在哪一页」。
+     调样子（is-look） = 工具坞，画布让位，牌义与输入条收起。
    ============================================================ */
 
 /* —— 顶栏副标题：牌组名 · 第几张（不换行，挤掉就省略） —— */
@@ -4627,22 +4638,17 @@ html[data-ui-theme="dark"] #lib-editor.is-editing #ed-card .fc-wrap.is-sel::befo
   #lib-editor .ed-group { font-size: 11.5px; gap: 2px; }
   #lib-editor .ed-group svg { width: 15px; height: 15px; }
 }
-/* 极窄（≤340）：只留图标，字收成 0 —— 仍可点，靠 aria-label 读屏 */
-@media (max-width: 340px) {
-  #lib-editor .ed-group { font-size: 0; gap: 0; }
-  #lib-editor .ed-group svg { width: 18px; height: 18px; }
-}
 
 /* ============================================================
    ★ 2026-11-29（用户定：钉死高度，按最高那组）
    ------------------------------------------------------------
    原来 `.ed-scroll` 是 max-height:36vh —— 内容少的组撑不满，坞就矮一截，
    于是切子选项时画布跟着伸缩（实测 331 ↔ 393，差 82px），看着像在抖。
-   现在改成**固定高度**：五组共用 36vh，内容多的组在坞内滚动，短的组底部留白。
+   现在改成**固定高度**：五组共用同一视口公式，内容多的组在坞内滚动。
    画布因此恒为同一尺寸，切组时一像素不动。
    ============================================================ */
 #lib-editor .ed-scroll {
-  height: clamp(220px, 36vh, 340px);
+  height: clamp(160px, calc(38vh - 48px), 314px);
   max-height: none;
   flex: 0 0 auto;
   overflow-y: auto;
@@ -4651,3 +4657,459 @@ html[data-ui-theme="dark"] #lib-editor.is-editing #ed-card .fc-wrap.is-sel::befo
 /* 键盘弹起时工具区让位（键盘占了下半屏，工具也点不到） */
 #lib-editor.is-kb .ed-scroll { display: none; }
 #lib-editor.is-kb .ed-groups { display: none; }
+
+/* 编辑页：留在原位对照，不让预览的牌面继承编辑手势。 */
+#ed-draft-status { margin-left: 8px; color: var(--ink-3); font-size: 11px; font-weight: 500; }
+#ed-draft-status.is-warn { color: var(--danger); }
+#ed-fs-v { max-width: 65%; font-variant-numeric: tabular-nums; }
+#ed-size-target {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0 6px 0 0; background: transparent; border: 0; font-family: inherit; cursor: pointer;
+}
+#ed-size-target::after { content: '⇄'; color: var(--ink-2); font-weight: 400; }
+#ed-proof-open, #ed-wrap-two, #ed-proof button {
+  min-height: 44px; border: 0; background: transparent; color: var(--ink-2);
+  font-family: inherit; font-size: 13px; font-weight: 600; padding: 0 12px;
+  border-radius: 12px; white-space: nowrap; cursor: pointer;
+}
+#ed-proof-open { margin-right: 4px; background: var(--accent-soft); color: var(--ink); }
+#ed-wrap-two { width: 100%; text-align: left; padding: 0; }
+#ed-wrap-two::before { content: '○'; margin-right: 7px; }
+#ed-wrap-two[aria-pressed="true"] { color: var(--ink); }
+#ed-wrap-two[aria-pressed="true"]::before { content: '✓'; }
+#ed-proof:not([open]), #ed-wrap-two[hidden], #ed-proof button[hidden] { display: none; }
+#ed-proof[open] {
+  position: fixed; inset: 0; z-index: 500; display: flex; flex-direction: column;
+  box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; border: 0; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+  color: var(--ink); background: var(--panel);
+}
+#ed-proof-top, #ed-proof-tools {
+  display: flex; flex: none; justify-content: space-between; align-items: center;
+  padding: 6px 12px 6px 20px; gap: 10px;
+}
+#ed-proof-top strong { font-size: 16px; }
+#ed-proof-tools { justify-content: center; padding: 10px 12px; }
+#ed-proof-tools button { box-shadow: inset 0 0 0 1px var(--line-hard); }
+#ed-proof-tools button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+#ed-proof-stage {
+  display: grid; place-items: center; flex: 1 1 auto; min-height: 0; overflow: auto;
+  background: var(--bg); border-block: 1px solid var(--line);
+}
+#ed-proof-card { --card-w: min(86vw, 460px, calc((100vh - 168px) / 1.5)); }
+#ed-proof-card .fc-wrap { pointer-events: none; }
+#ed-proof-open:active, #ed-proof button:active, #ed-wrap-two:active { opacity: .68; }
+
+/* ============================================================
+   ★ 2026-12-16 编辑猫卡 · 视觉与效率升级
+   ------------------------------------------------------------
+   这一轮不改「文字 / 外观」两场景、不复活抽屉、也不把两条场景线改成文字标签。
+   只做三件事：
+     1) 把画布、纸边、控件和排版层级收得更干净，让牌仍然是唯一主角；
+     2) 补上批量做牌真正需要的效率动作（保存并新建、样式复制粘贴、质感强度）；
+     3) 宽屏 / 横屏改成「画布 + 工具」两栏，不再把牌挤成一条缝。
+   ============================================================ */
+#lib-editor {
+  --ed-stage-bg: color-mix(in srgb, var(--bg) 96%, var(--ink) 4%);
+  --ed-stage-dot: color-mix(in srgb, var(--ink) 5%, transparent);
+  --ed-card-shadow: 0 1px 2px rgba(20, 24, 30, .05), 0 16px 34px rgba(20, 24, 30, .08);
+  --ed-sel-bg: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+html[data-ui-theme="dark"] #lib-editor {
+  --ed-stage-bg: #101316;
+  --ed-stage-dot: rgba(255, 255, 255, .045);
+  --ed-card-shadow: 0 1px 2px rgba(0, 0, 0, .32), 0 18px 36px rgba(0, 0, 0, .26);
+}
+
+/* —— 顶栏：标题 + 元信息两层，草稿状态不再插进标题里去挤布局 —— */
+#lib-editor .ed-head { background: var(--panel) !important; }
+#lib-editor .ed-title {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  gap: 2px; min-width: 0; line-height: 1.12;
+}
+#lib-editor .ed-title-main {
+  display: block; max-width: 100%;
+  font-size: 18px; font-weight: 700; letter-spacing: .02em; line-height: 1.2;
+  white-space: nowrap;
+}
+#lib-editor .ed-head-meta {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; max-width: 100%;
+  font-size: 11px; line-height: 1.3; color: var(--ink-3);
+}
+#lib-editor .ed-head-sub {
+  display: block; min-width: 0; flex: 0 1 auto;
+  font-size: 11.5px; line-height: 1.3; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#lib-editor #ed-draft-status {
+  flex: 0 0 auto; margin-left: 0;
+  font-size: 11.5px; line-height: 1.3; font-weight: 500; color: var(--ink-2);
+  white-space: nowrap;
+}
+#lib-editor .ed-index { flex: none; white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+#lib-editor #ed-draft-status:empty { display: none; }
+#lib-editor .ed-index::before, #lib-editor #ed-draft-status:not(:empty)::before {
+  content: '·'; margin-right: 5px; color: var(--ink-3);
+}
+#lib-editor #ed-draft-status.is-warn { color: var(--danger); }
+/* 顶栏「更多」和「完成」之间留一点呼吸，窄屏标题仍然优先让位 */
+#lib-editor .ed-head .btn-done { flex: none; }
+
+/* —— 场景线：保留两条线，但收紧上下留白、让线的层次更低 —— */
+#lib-editor .ed-scenes { height: 12px; background: var(--panel); }
+#lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+
+/* —— 画布：一张安静的、有空间感的「工作台」 —— */
+#lib-editor .ed-stage {
+  background-color: var(--ed-stage-bg);
+  background-image: radial-gradient(circle at 1px 1px, var(--ed-stage-dot) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+#lib-editor #ed-card {
+  box-shadow: 0 0 0 1px var(--line-hard), var(--ed-card-shadow) !important;
+}
+#lib-editor #ed-card .fc-wrap.is-sel::before {
+  /* 在深色主题的浅卡、浅色主题的深卡上都留一圈相反明度的细边。 */
+  filter: drop-shadow(0 0 1px var(--panel)) drop-shadow(0 0 1px var(--panel));
+}
+#lib-editor .cv-stage .cv-card { border-radius: var(--card-r, 8px); }
+#lib-editor.is-editing #ed-card .fc-wrap.is-sel::after {
+  background: var(--ed-sel-bg);
+}
+/* 画布里的两条参考线现在只作为拖动时的轻提示，不喧宾夺主 */
+#lib-editor .cv-guide.on { opacity: .55 !important; }
+
+/* —— 位置尺：刻度、读数、游标统一到同一种轻重 —— */
+#lib-editor .ed-yruler { right: 0; height: min(120px, 55%); }
+#lib-editor .ed-yr-ln, #lib-editor .ed-hr-ln {
+  background: var(--line-hard);
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+#lib-editor .ed-yr-ln { width: 1.5px; }
+#lib-editor .ed-yr-cur::after { right: 8px; font-size: 11px; }
+#lib-editor .ed-pb-reset { color: var(--ink-2); }
+#lib-editor .ed-hr::before { content: ''; position: absolute; inset: -7px 0; }
+#lib-editor .ed-yr-cur { width: 3px; height: 19px; border-radius: 2px; }
+#lib-editor .ed-hr-cur { width: 3px; height: 19px; border-radius: 2px; }
+#lib-editor .ed-hr-tick { background: color-mix(in srgb, var(--ink) 40%, transparent); }
+#lib-editor .ed-hr-tick.is-mid { background: var(--ink-2); }
+
+/* —— 工具分组：选中的那段只用墨色和一条短线说话，不再叠一层灰底 —— */
+#lib-editor .ed-groups {
+  padding: 7px 8px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+#lib-editor .ed-group { border-radius: 9px; white-space: nowrap; color: var(--ink-2); font-weight: 500; }
+#lib-editor .ed-group.is-on { background: transparent; color: var(--ink); }
+#lib-editor .ed-group.is-on svg { opacity: 1; }
+#lib-editor .ed-group svg { opacity: 1; }
+#lib-editor .ed-group.is-on::after { width: 18px; height: 2px; bottom: 3px; }
+
+/* —— 工具面板的文字层级：小标题更像「栏目标签」，摘要值更像状态 —— */
+#lib-editor .ed-sec-t,
+#lib-editor .ed-look-t {
+  font-size: 12px; font-weight: 600; color: var(--ink-2);
+  letter-spacing: .08em;
+}
+#lib-editor .ed-look-v,
+#lib-editor .ed-sec-v { color: var(--ink-2); }
+#lib-editor .ed-sec-h { min-height: 30px; }
+#lib-editor .ed-sec { padding: 14px 0 5px; }
+#lib-editor .ed-look { margin-bottom: 16px; }
+#lib-editor .ed-look-h { margin-bottom: 10px; }
+#lib-editor .ed-pane > .ed-look:first-child,
+#lib-editor .ed-pane > .ed-sec:first-child { padding-top: 10px; }
+
+/* —— 主题：把微缩牌拉回严格 2:3，并让横滑有轻微的吸附感 —— */
+#lib-editor .ed-themes {
+  scroll-snap-type: x proximity;
+  padding: 4px 2px 6px;
+  gap: 12px;
+}
+#lib-editor .ed-theme { width: 50px; scroll-snap-align: start; }
+#lib-editor .ed-theme-pv { height: 75px; }
+#lib-editor .ed-theme em, #lib-editor .ed-tex em, #lib-editor .ed-bgcell em { font-size: 11.5px; color: var(--ink-2); }
+#lib-editor .ed-theme.is-sel em, #lib-editor .ed-tex.is-sel em { color: var(--ink); }
+#lib-editor .ed-theme.is-sel .ed-theme-pv { transform: translateY(-2px); }
+#lib-editor #ed-theme-all { margin-top: 9px; }
+/* 短视口：把批量操作移到同一行，避免主题名或半个按钮卡在底栏下方。 */
+@media (max-height: 800px) {
+  #lib-editor #ed-look-theme {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; margin: 0; padding-top: 1px;
+  }
+  #lib-editor #ed-look-theme .ed-look-h { margin: 0; }
+  #lib-editor #ed-look-theme #ed-base-v { margin-left: 0; }
+  #lib-editor #ed-theme-all { grid-area: 1 / 2; margin: 0; height: 40px !important; }
+  #lib-editor #ed-themes, #lib-editor #ed-apply { grid-column: 1 / -1; margin: 0; min-width: 0; }
+  #lib-editor #ed-apply { padding: 4px 6px; }
+  #lib-editor #ed-themes { padding-top: 6px; }
+}
+
+/* —— 字体 / 样式 / 底色：选中态统一成细墨线，不再比别的控件重一档 —— */
+#lib-editor .ed-font.is-sel,
+#lib-editor .ed-bgcell.is-sel,
+#lib-editor .ed-tex.is-sel .ed-tex-pv {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+#lib-editor .ed-font.is-sel { color: var(--ink); background: var(--accent-soft); }
+#lib-editor .ed-bgcell.is-sel { box-shadow: 0 0 0 1.5px var(--accent); }
+#lib-editor .ed-bgcell.is-sel em { color: var(--ink); font-weight: 600; }
+#lib-editor .ed-bgcell { border-radius: 9px; }
+#lib-editor .ed-bgcell-pv { height: 46px; }
+#lib-editor .ed-font { border-radius: 11px; }
+#lib-editor .ed-cbtn.is-sel::before,
+#lib-editor .ed-swatch.is-sel::before { box-shadow: 0 0 0 1.5px var(--ink); }
+
+/* 质感强度：只有选了纹理才出现 */
+#lib-editor #ed-texa-row[hidden] { display: none; }
+#lib-editor #ed-texa-row { padding-top: 1px; }
+#lib-editor #ed-texa-row .ed-lb { margin-right: 2px; }
+
+/* —— 牌义栏：和工具坞用同一套层次，收起时也更像一张「内容卡」 —— */
+#lib-editor .ed-write-mz { padding: 0 16px; }
+#lib-editor .ed-write-body { padding: 0 16px 12px; }
+#lib-editor .ed-write-mz em { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+#lib-editor .ed-guide { color: var(--ink-2); }
+
+/* —— 底栏：撤销重做更稳，预览和前进保持清晰的层级 —— */
+#lib-editor .ed-foot { gap: 4px; padding-left: 10px; padding-right: 10px; }
+#lib-editor .ed-fico { border-radius: 10px; color: var(--ink-2); }
+#lib-editor .ed-fico:not([disabled]):active { background: var(--accent-soft); }
+#lib-editor .ed-fico[disabled] { opacity: .26; }
+#lib-editor .ed-foot-next { padding: 0 17px !important; }
+#lib-editor #ed-proof-open { background: var(--fill); color: var(--ink-2); }
+#lib-editor #ed-proof-open:active { background: var(--line); }
+
+/* —— 更多面板：把「保存并新建下一张」提到最显眼处；样式复制粘贴并排 —— */
+#lib-editor .ed-sheet-box { max-height: calc(var(--ed-vh, 100vh) - 28px); }
+#lib-editor .ed-sheet-box {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#lib-editor .ed-sheet-h { touch-action: none; padding: 5px 0 7px; }
+#lib-editor .ed-sheet-h i { cursor: grab; }
+#lib-editor .ed-sheet-lead {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 2px 0 4px;
+  border: 1px solid var(--line) !important; border-radius: 12px;
+  background: var(--fill); color: var(--ink);
+  font-weight: 700;
+}
+#lib-editor .ed-sheet-lead svg { width: 18px; height: 18px; opacity: .75; flex: none; }
+#lib-editor .ed-sheet-style {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px; padding: 8px 0;
+  border-top: 1px solid var(--line-soft);
+}
+#lib-editor .ed-sheet-chip {
+  height: 44px; min-width: 0;
+  border: 0; border-radius: 10px;
+  background: var(--fill); color: var(--ink-2);
+  font: 600 12.5px/1 inherit;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#lib-editor .ed-sheet-chip:active { background: var(--line); color: var(--ink); }
+#lib-editor .ed-sheet-chip:disabled { opacity: .38; cursor: default; }
+
+/* 矮横屏（568×320 / 844×390 这类）：更多面板改两列，不靠一条条往下滚；
+   条目仍是 44+ 的触控区，危险操作整行独占。 */
+@media (max-height: 520px) and (min-width: 520px) {
+  #lib-editor .ed-sheet-box {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
+    padding-top: 4px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  #lib-editor .ed-sheet-h,
+  #lib-editor .ed-sheet-hist,
+  #lib-editor .ed-sheet-lead,
+  #lib-editor .ed-sheet-style,
+  #lib-editor .ed-sheet-box .is-danger { grid-column: 1 / -1; }
+  #lib-editor .ed-sheet-h { padding-top: 0; padding-bottom: 4px; }
+  #lib-editor .ed-sheet-hist { padding: 0 0 6px; margin-bottom: 0; }
+  #lib-editor .ed-sheet-lead { margin: 2px 0 4px; }
+  #lib-editor .ed-sheet-item { min-height: 46px; }
+  #lib-editor .ed-sheet-style { padding: 4px 0; }
+  #lib-editor .ed-sheet-chip { height: 44px; }
+}
+
+/* —— 预览：留出更像展示的空间；当前 / 原卡用同一颗分段开关切换 —— */
+#lib-editor #ed-proof-top {
+  padding: 12px 16px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#lib-editor .ed-proof-head { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#lib-editor #ed-proof-top strong { font-size: 17px; letter-spacing: .02em; }
+#lib-editor #ed-proof-note { font-size: 11.5px; color: var(--ink-3); letter-spacing: .01em; }
+#lib-editor #ed-proof-close { color: var(--ink-2); font-size: 13px; }
+#lib-editor #ed-proof-stage {
+  background-color: var(--ed-stage-bg);
+  background-image: radial-gradient(circle at 1px 1px, var(--ed-stage-dot) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+#lib-editor #ed-proof-card {
+  --card-w: min(86vw, 460px, calc((100vh - 186px) / 1.5));
+  box-shadow: 0 0 0 1px var(--line-hard), var(--ed-card-shadow) !important;
+}
+#lib-editor #ed-proof-tools {
+  justify-content: center; gap: 12px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--panel);
+}
+#lib-editor .ed-proof-seg {
+  display: inline-flex; gap: 0; padding: 3px;
+  border-radius: 10px; background: var(--fill);
+}
+#lib-editor .ed-proof-seg button,
+#lib-editor #ed-proof-small {
+  min-height: 44px; height: 44px; padding: 0 14px;
+  border: 0 !important; border-radius: 8px;
+  background: transparent !important; color: var(--ink-2) !important;
+  box-shadow: none !important;
+  font: 600 12.5px/1 inherit;
+}
+#lib-editor .ed-proof-seg button[aria-pressed="true"],
+#lib-editor #ed-proof-small[aria-pressed="true"] {
+  background: var(--ink) !important; color: var(--panel) !important;
+}
+#lib-editor .ed-proof-seg button[hidden] { display: none; }
+
+/* —— 窄屏：给顶栏标题和底栏动作留出更多余地 —— */
+@media (max-width: 380px) {
+  #lib-editor .ed-title-main { font-size: 17px; }
+  #lib-editor .ed-foot { padding-left: 6px; padding-right: 6px; }
+  #lib-editor .ed-foot-next { padding: 0 13px !important; font-size: 12.5px !important; }
+  #lib-editor .ed-theme { width: 48px; }
+  #lib-editor .ed-theme-pv { height: 72px; }
+}
+/* 320 宽不再把工具组名字收成 0：五个仅图标的按钮很难分辨「底子 / 牌面 / 图片」。
+   10.5px 的两个字仍然放得下，可发现性比省那几像素重要。 */
+@media (max-width: 340px) {
+  #lib-editor .ed-group { font-size: 11.5px; gap: 2px; padding: 0; }
+  #lib-editor .ed-group svg { width: 14px; height: 14px; }
+}
+@media (max-height: 640px) {
+  #lib-editor .ed-groups { padding-block: 2px; margin-bottom: 0; }
+  #lib-editor .ed-theme { width: 44px; gap: 3px; }
+  #lib-editor .ed-theme-pv { height: 66px; }
+  #lib-editor #ed-themes { padding-block: 4px; }
+  #lib-editor.is-look .ed-scroll { height: clamp(142px, 31vh, 194px); }
+}
+/* 与 editor.js 的 composeMedia 保持一致。网页窄横窗也分栏，手机竖屏仍单栏。 */
+@media (min-width: 700px), (min-width: 520px) and (max-height: 540px) {
+  #lib-editor .ed-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(306px, 38vw, 420px);
+    width: 100%; max-width: 1360px;
+    margin-left: auto; margin-right: auto;
+    background: var(--panel);
+  }
+  #lib-editor.is-write .ed-body { grid-template-rows: minmax(0, 1fr) auto auto; }
+  #lib-editor.is-look .ed-body { grid-template-rows: minmax(0, 1fr) auto; }
+  #lib-editor .ed-stage {
+    grid-column: 1; grid-row: 1 / -1;
+    min-height: 0;
+    padding: 10px 0;
+  }
+  #lib-editor.is-write .ed-write {
+    display: flex; flex-direction: column;
+    min-height: 0;
+    grid-column: 2; grid-row: 1;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  #lib-editor .ed-dock {
+    grid-column: 2;
+    align-self: stretch;
+    max-height: none;
+    border-left: 1px solid var(--line);
+  }
+  #lib-editor.is-write .ed-dock { grid-row: 2; border-top: 1px solid var(--line); }
+  #lib-editor.is-look .ed-dock { grid-row: 1; border-top: 0; border-radius: 0; }
+  #lib-editor .ed-foot {
+    grid-column: 2;
+    border-left: 1px solid var(--line);
+  }
+  #lib-editor.is-write .ed-foot { grid-row: 3; }
+  #lib-editor.is-look .ed-foot { grid-row: 2; }
+  #lib-editor.is-look .ed-dock {
+    display: flex; flex-direction: column;
+    min-height: 0;
+  }
+  #lib-editor.is-look .ed-scroll {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+  #lib-editor .ed-group { padding: 0; gap: 2px; }
+  #lib-editor .ed-foot { padding-inline: 6px; }
+  #lib-editor .ed-foot-next { padding-inline: 11px !important; }
+  /* 宽屏写作：牌义默认展开成右侧写作区，输入框吃满余下高度。 */
+  #lib-editor.is-write .ed-write-body {
+    flex: 1 1 auto; min-height: 0;
+  }
+  #lib-editor.is-write.is-mz-open .ed-write-body {
+    display: flex; flex-direction: column;
+    flex: 1 1 auto; min-height: 0;
+  }
+  #lib-editor.is-write.is-mz-open .ed-write-body .textarea {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+  }
+  /* 键盘 / 长牌义满高时回到单栏，避免两套布局互相干扰。 */
+  #lib-editor.is-kb .ed-body,
+  #lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-body {
+    display: flex; flex-direction: column;
+  }
+  #lib-editor.is-kb .ed-stage,
+  #lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-stage { grid-column: auto; grid-row: auto; }
+  #lib-editor.is-kb .ed-write,
+  #lib-editor.is-kb .ed-dock,
+  #lib-editor.is-kb .ed-foot,
+  #lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-write,
+  #lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-dock,
+  #lib-editor.is-write.is-mz-full:not(.is-kb):not(.is-editing) .ed-foot {
+    grid-column: auto; grid-row: auto;
+    border-left: 0;
+  }
+}
+
+/* 网页侧栏有高度时不用横向拖动找主题；手机保留单排，工具组不会撑高。 */
+@media (min-width: 700px) and (min-height: 541px) {
+  #lib-editor #ed-themes {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+    gap: 14px 8px; justify-items: center; overflow: visible; scroll-snap-type: none;
+  }
+  #lib-editor #ed-themes .ed-theme { width: 50px; }
+  #lib-editor #ed-themes .ed-theme-pv { height: 75px; }
+  #lib-editor .ed-scroll { scrollbar-width: thin; }
+  #lib-editor .ed-scroll::-webkit-scrollbar { display: block; width: 5px; }
+  #lib-editor .ed-scroll::-webkit-scrollbar-thumb { background: var(--line-hard); border-radius: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #lib-editor .ed-theme-pv,
+  #lib-editor .ed-scene { transition: none; }
+}
+
+/* 超宽桌面：整页（标题 / 场景线 / 画布 / 工具）一起居中，避免只有内容栏居中、顶栏还贴在屏幕两头。 */
+@media (min-width: 1400px) {
+  #lib-editor {
+    width: 100%;
+    max-width: 1360px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  #lib-editor .ed-body { max-width: none; }
+}

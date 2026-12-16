@@ -45,74 +45,88 @@
   // 牌面渲染（v3）：无符号/无主题色条/无简介
   // 内容 = 卡名(必显) + 关键词(单卡可开关)；
   // 各自可设 垂直位置%(0上~100下)、水平对齐(l/c/r)、字号%、文字背景色/透明度
-  /* ---------- 「按文字长度自动适配」（2026-09-20 晚，用户要的）----------
-     牌面可用文字宽度 = 牌宽的 62.2%；一个汉字的宽度 ≈ 字号。
-     名字字号 = 牌宽 × 13/90、关键词 = × 10/90 → 一行分别放得下 4.3 / 5.6 个字。
-     autoFit（默认开）：超过这个字数就按比例缩，**保证一行放得下**（最低缩到 25%，
-     再长的极端情况才允许换行）；关掉就用用户设的字号（可能换行/顶出去）。
-     ★ 只影响"画出来"，卡片数据一个字没动。 */
-  /* ★ 2026-09-21 修 bug：以前按"一行能放几个字"估（名字 4.3 字），太乐观 ——
-     5 个字缩到 86% 时刚好占满 62.1%，只剩 0.1% 余量，实际就折行了；
-     名字块锚在"14%、中线对齐"，一折行就顶出牌面被裁掉 → 用户看到"显示不了"。
-     现在改成**按可用宽度反推**：可用 62.2%，只用 60%（留安全余量），
-     再长的极端情况才允许换行 —— 换行时 block() 会把它贴住上/下边，不再顶出去。 */
-  /* 可用文字宽度：短名字用默认内边距（牌宽 62%）；
-     超过 4 个字时 block() 会把外框缩进和内边距都收窄 → 可用宽度提到 **80%**。
-     这样 5~6 个字**根本不用缩**（0.72 / 0.87 倍以内），更不存在"挤到折行被裁"。 */
-  /* advance = 一个字的推进量 = 汉字 1.00 em（实测量过）+ 字距 .06em + 抗锯齿余量 ≈ 1.10 em */
-  /* ★★ 2026-10-05：safe 从 0.60 收到 0.57 —— 内容是「文字 + 左右各 10% 牌宽的 padding」，
-     border-box 之后可用内容宽是 82.2% - 20% = 62.2% 牌宽；原来按 60% 估只剩 2.2% 余量，
-     真机字体比 Linux 稍宽就踩线（关键词 8 字＝易经「群贤毕至少长咸集」那批）。留 5.2% 余量。 */
+  // 字号始终是牌宽的比例。无 Canvas 的环境保留原有保守估算；测量结果不写回牌库。
   var FIT = { name: 13 / 90, kw: 10 / 90, safe: 0.57, floor: 0.25, adv: 1.10 };
   // 字号范围：20%~200%（2026-09-20 晚放宽下限，用户要求）
   function clampFs(v, fb) { v = parseFloat(v); return isNaN(v) ? fb : Math.max(20, Math.min(200, v)); }
   function textLen(txt) { return Array.from(String(txt || '')).length; }
-  /* 返回 { fs, wrap }：fs 是"实际用的百分比"，wrap=true 表示缩到底还得换行 */
-  function fitFs(kind, text, baseFs, autoFit, wrap2, wide) {
-    var fs = clampFs(baseFs == null ? (kind === 'name' ? 100 : 76) : baseFs, 100);
-    /* ★ 2026-09-21 修的坑：这里原来 autoFit===false 就直接 `return { fs: fs, wrap: true }`。
-       而 `wrap:true` 在 block() 里的含义是"**缩到底还是放不下**，所以别按中线定位、贴边放" ——
-       手动模式的用户明明是在自己摆位置（vy 滑条/拖动），却被当成"放不下"，
-       于是 posStyle 走成 top:4% / bottom:4%，**用户设的 vy 整段丢掉**
-       （编辑页预览用的是自己那套 top:vy%，所以"编辑页摆好的位置"和"台面上看到的"还不一样）。
-       ★ 正解是把两件事分开：`wrap` 只表示"文字要不要换行"（手动模式仍然允许，长了不至于被裁），
-         `pin` 才表示"要不要放弃 vy、贴边放"（手动模式一律 false）。
-         以后再有"某个模式特殊处理"，记得看这两个字段各自被 block() 用在哪。 */
-    /* ★★ 2026-09-28（用户："其实我还是想要一行排下的"）：
-       手动模式（关掉「自动适配」）原来直接 `wrap:true` 就折行了 —— 可用户的诉求是**一行放下**。
-       现在的规矩：**一行永远是第一目标，放不下就缩字号**；折行只在"缩到地板（25%）还不够"时兜底。
-       手动模式仍然有区别：`kwWrap2` 牌组（英雄之旅那种"宁可折两行也别缩成蚂蚁"）的折行逻辑
-       只在你开着「自动适配」时生效；关掉 = 字号你说了算，**但也不会让你溢出牌面**。 */
-    var lim0 = FIT.safe / (Math.max(1, textLen(text)) * (kind === 'name' ? FIT.name : FIT.kw) * FIT.adv) * 100;
-    if (wide) lim0 *= 0.94;                    // 楷/宋那两款内嵌字比系统黑体宽，留一手
-    if (autoFit === false) {
-      if (lim0 >= fs) return { fs: fs, wrap: false, pin: false };
-      if (lim0 >= FIT.floor * 100) return { fs: lim0, wrap: false, pin: false };
-      return { fs: FIT.floor * 100, wrap: true, pin: false };   // 缩到底还放不下 → 才折行
+  let pen, families;
+  const advances = new Map();
+  function initMetrics() {
+    if (pen !== undefined) return pen;
+    pen = null;
+    if (!global.CanvasRenderingContext2D || !global.document || !document.body) return null;
+    // 一次批量读取实际字体栈和 em 字距，不在输入、拖动或逐张画牌时读布局。
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;contain:strict';
+    try {
+      const fonts = Object.keys(FONT_CLS);
+      fonts.forEach(id => {
+        const n = document.createElement('span');
+        n.className = 'fc-chip' + FONT_CLS[id]; n.style.fontSize = '100px'; box.appendChild(n);
+      });
+      document.body.appendChild(box);
+      families = Object.create(null);
+      fonts.forEach((id, i) => {
+        const s = global.getComputedStyle(box.children[i]);
+        families[id] = { family: s.fontFamily, spacing: (parseFloat(s.letterSpacing) || 0) / 100 };
+      });
+      pen = document.createElement('canvas').getContext('2d');
+    } catch (_) { pen = null; } finally { box.remove(); }
+    return pen;
+  }
+
+  // 净宽 = .fc-wrap 82.2% − 两端各 10%；通条用负 margin 恢复全宽，再扣各自边框和内边距。
+  // hex 的斜边还会切到字角。留出小牌边框、取整和字形外伸的余量。
+  const BAR_WIDTH = { plate: .96, scroll: .88, label: .77, hex: .56, notch: .82,
+    ribbon2: .76, sidebar: .798, double: .832, stitch: .844, sqring: .842 };
+  function measureLimit(kind, text, st) {
+    const ft = families[st[kind + 'Font']] || families.sys;
+    const bg = st[kind + 'BgStyle'];
+    const room = (Object.prototype.hasOwnProperty.call(BAR_WIDTH, bg) ? BAR_WIDTH[bg] : (BG_BAR[bg] ? .80 : .622)) - .032;
+    const fixed = kind === 'name' && ['amour', 'lovearmour'].includes(st.styleKey);
+    const font = clampW(st[kind + 'Weight']) + ' 100px ' + ft.family;
+    const key = font + '\n' + text;
+    let em = advances.get(key);
+    if (em === undefined) {
+      pen.font = font;
+      em = pen.measureText(text).width / 100;
+      if (advances.size >= 512) advances.delete(advances.keys().next().value);
+      if (text.length <= 128) advances.set(key, em);
     }
-    var base = kind === 'name' ? FIT.name : FIT.kw;      // 一个字 ≈ 字号 × base/字号比例
-    var len = textLen(text);
-    if (len <= 0) return { fs: fs, wrap: false };
-    /* ★ 一张牌一张牌地缩：**字号不必一样**（用户 2026-09-21 的原话）。
-       可用宽度 62.2%（实测量过：汉字 = 1.00 em/字），只用 60% 留余量。
-       ★ 取 min(用户设的字号, 放得下所需的上限) —— 所以用户手动调小的字号**不会再被乘一遍**。 */
-    /* ★ 2026-09-23（英雄之旅那副）：`wrap2` = 「宁可折两行，也别缩成蚂蚁」。
-       有些牌组的关键词天生很长（如阶段名「跨越归返的门槛」7 个字），
-       一行放得下要缩到 59% → 90px 牌面上只有 5.9px，等于看不清。
-       这些卡在 JSON 里写 kwWrap2: true → 这里改成**按两行算可用宽度**：
-       缩到两行放得下为止（最低仍受 FIT.floor 兜底），而不是一路缩到一行。 */
-    if (wrap2) {
-      var limit1 = FIT.safe / (len * base * FIT.adv) * 100;          // 一行放得下允许的最大字号
-      if (limit1 >= fs) return { fs: fs, wrap: false };              // ★ 一行就放得下 → 照常按 vy 定位，别贴底
-      var limit2 = (FIT.safe * 2) / (len * base * FIT.adv) * 100;    // 一行放不下 → 按两行算（可用宽度翻倍）
-      if (limit2 >= fs) return { fs: fs, wrap: true };               // 原字号、两行放得下
-      if (limit2 >= FIT.floor * 100) return { fs: limit2, wrap: true };
-      return { fs: FIT.floor * 100, wrap: true };
+    const n = textLen(text);
+    const width = em + (fixed ? 0 : n * ft.spacing);
+    return Math.max(0, room - (fixed ? n * .024 : 0)) * 100 / (FIT[kind] * Math.max(.01, width));
+  }
+
+  function fitFs(kind, text, baseFs, autoFit, wrap2, wide, style) {
+    const fs = clampFs(baseFs == null ? (kind === 'name' ? 100 : 76) : baseFs, 100);
+    const manual = autoFit === false;
+    const str = String(text || '').replace(/[\t\n\r ]+/g, ' ').trim();
+    if (!str) return { fs, wrap: false, pin: false };
+    const measured = initMetrics();
+    const limit = part => measured ? measureLimit(kind, part, style || {}) :
+      FIT.safe * 100 * (wide && manual ? .94 : 1) / (textLen(part) * FIT[kind] * FIT.adv);
+    const one = limit(str);
+    let max = one;
+    // 长关键词按较宽的那一行算，奇数字和中英混排不能简单把一行容量乘二。
+    const two = !manual && wrap2 && fs > one && str.length <= 64;
+    if (two) {
+      const chars = Array.from(str);
+      for (let i = 1; i < chars.length; i++) {
+        const a = limit(chars.slice(0, i).join(''));
+        if (a <= max) break;
+        max = Math.max(max, Math.min(a, limit(chars.slice(i).join(''))));
+        if (max >= fs) break;
+      }
     }
-    var limit = FIT.safe / (len * base * FIT.adv) * 100;  // 一行放得下允许的最大字号（%）
-    if (limit >= fs) return { fs: fs, wrap: false };      // 用户设的字号本来就放得下
-    if (limit >= FIT.floor * 100) return { fs: limit, wrap: false };
-    return { fs: FIT.floor * 100, wrap: true };           // 缩到底还放不下 → 换行（下面会贴边）
+    const actual = Math.min(fs, Math.max(FIT.floor * 100, max));
+    return { fs: actual, wrap: actual > one, pin: !manual && actual > one };
+  }
+
+  function fitCardText(st, kind, text, auto) {
+    return fitFs(kind, text, st[kind + 'Fs'], auto === undefined ? st.autoFit : auto,
+      kind === 'kw' && st.kwWrap2 === true, !!FONT_CLS[st[kind + 'Font']], st);
   }
 
   function clampW(v) { v = parseInt(v, 10); return [300, 400, 500, 600, 700, 800].indexOf(v) >= 0 ? v : 700; }
@@ -145,10 +159,39 @@
      写了行内 background 会压过 CSS 里的 transparent（描边会变成实心块）。 */
   const BG_KEEPS_BG = { soft: 1, pill: 1, tag: 1, plate: 1, ribbon: 1 };
 
+  // 字体 swap 之后不重建卡片 DOM。已落桌的卡可能是旧快照，不能再从牌库重读。
+  const fonts = global.document && global.document.fonts;
+  if (fonts && fonts.addEventListener) fonts.addEventListener('loadingdone', function () {
+    advances.clear();
+    document.querySelectorAll('.fc-wrap[data-refit]').forEach(wrap => {
+      const [font, bg, size, autoFit, kwWrap2, styleKey, vy] = JSON.parse(wrap.dataset.refit);
+      if (!fonts.check('100px "MK-' + font + '"')) return;
+      wrap.removeAttribute('data-refit');
+      const kind = wrap.dataset.kind;
+      const chip = wrap.querySelector('.fc-chip');
+      if (!chip || wrap.closest('#ed-card')) return; // 编辑器使用当前草稿，不使用初始尺码
+      const st = { autoFit, kwWrap2, styleKey, [kind + 'Font']: font, [kind + 'BgStyle']: bg,
+        [kind + 'Fs']: size, [kind + 'Weight']: chip.style.fontWeight };
+      const fit = fitCardText(st, kind, chip.textContent);
+      Object.assign(wrap.style, wrapPosStyle(kind, vy, fit.wrap, fit.pin));
+      setChipSize(chip, kind, fit);
+    });
+  });
+
+  function setChipSize(chip, kind, fit) {
+    chip.style.fontSize = fontSizeCSS(kind, fit.fs);
+    chip.style.whiteSpace = fit.wrap ? 'normal' : 'nowrap';
+    chip.style.wordBreak = fit.wrap ? 'break-word' : '';
+  }
+
   /* 一块文字的完整 chip 渲染（台面 faceHTML 与编辑器共用，唯一真源）。
      ★ 2026-09-28 的教训全在这一段里：折行必须显式 white-space:normal（CSS 基础是 nowrap），
      一行优先写死 nowrap；`max-width:100%` 在 CSS 上，折行后一定在牌面里。 */
-  function chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift) {
+  function fontSizeCSS(kind, fs) {
+    return 'calc(var(--card-w, 90px) * ' + (FIT[kind] * clampFs(fs, 100) / 100).toFixed(5) + ')';
+  }
+
+  function chipHTMLFor(st, kind, fs, chipCls, bg, bga, text, weight, wrap, shift) {
     const isName = (kind === 'name');
     const ft = String((isName ? st.nameFont : st.kwFont) || 'sys');
     const bs = String((isName ? st.nameBgStyle : st.kwBgStyle) || 'soft');
@@ -156,7 +199,6 @@
     const bgCls = (BG_STYLE[bs] ? (' is-bg-' + bs) : ' is-bg-soft') + (BG_BAR[bs] ? ' is-bar' : '');
     /* ★ 字号 = 相对牌面宽度的比例（基准 90px 牌宽：卡名 13px / 关键词 10px），
        设置页改牌面大小、字跟着等比放大。 */
-    const ratio = (kind === 'name' ? 13 : 10) / 90 * (clampFs(fs, 100) / 100);
     /* ★ 2026-10-11：字色覆盖（朱砂/烫金/墨绿…）—— 排在样式策略**之后**，
        所以它压过自动对比色，但不动底块与光晕（可读性仍由 CSS 兜着）。 */
     const tc = (kind === 'name') ? st.nameColor : st.kwColor;
@@ -165,8 +207,8 @@
        写成尾分号会拼出 `font-weight:700color:#a8302a` —— 整条作废，
        于是**字色和字重一起丢**（朱砂/烫金主题全变回默认深墨色＋不加粗）。 */
     const tcCss = (tc && typeof tc === 'string') ? (';color:' + esc(tc)) : '';
-    return '<span class="fc-chip ' + chipCls + fontCls + bgCls + '" style="font-size:calc(var(--card-w, 90px) * ' + ratio.toFixed(5) +
-      ');' + (BG_KEEPS_BG[bs]
+    return '<span class="fc-chip ' + chipCls + fontCls + bgCls + '" style="font-size:' + fontSizeCSS(kind, fs) +
+      ';' + (BG_KEEPS_BG[bs]
                 ? 'background:' + esc(hexA(bg, bga)) + ';color:' + esc(textOn(bg)) + ';'
                 // 描边/下划线/无底：不画底，文字一律白＋CSS 光晕 ——
                 // 不能再用 textOn(bg) 推色（那是"假设底画出来了"才成立的算法）
@@ -175,7 +217,8 @@
                    : '')) +
       'font-weight:' + (weight ? clampW(weight) : 700) + tcCss +
       (wrap === false ? ';white-space:nowrap' : ';white-space:normal;word-break:break-word') +
-      (shift ? (';transform:translateX(' + shift + '%)') : '') + '">' + esc(text) + '</span>';
+      (shift ? (';transform:' + shift) : '') +
+      (BG_BAR[bs] || bs === 'plate' ? ';--fc-align:' + hPct(st[kind + 'H']) : '') + '">' + esc(text) + '</span>';
   }
 
   /* ★ 2026-10-11「鲸造」编辑器：样式实况预览专用。
@@ -186,10 +229,8 @@
     const st = DD ? DD.withCardStyle(card || {}) : (card || {});
     const P = kind === 'kw' ? 'kw' : 'name';
     const txt = String(text == null ? (P === 'kw' ? st.keyword : st.name) : text);
-    const autoFit = st.autoFit !== false;
-    const fit = fitFs(P, txt, st[P + 'Fs'], autoFit, P === 'kw' && st.kwWrap2 === true,
-                      !!(st[P + 'Font'] && st[P + 'Font'] !== 'sys'));
-    return chipHTMLFor(st, P, st[P + 'H'], fit.fs, P === 'kw' ? 'fc-keyword' : 'fc-name',
+    const fit = fitCardText(st, P, txt);
+    return chipHTMLFor(st, P, fit.fs, P === 'kw' ? 'fc-keyword' : 'fc-name',
                        st[P + 'Bg'], st[P + 'BgA'], txt, st[P + 'Weight'], fit.wrap);
   }
 
@@ -238,21 +279,14 @@
     const n = parseFloat(h);
     return isNaN(n) ? 50 : Math.max(0, Math.min(100, Math.round(n)));
   }
-  /* 5 档 → 定位：两端贴边、中间那档居中，1/4 与 3/4 用半个档距的内边距把字块推过去。
-     字块宽度上限是 62% 牌宽（fitFs 算的），12.5% 的 padding 不会把它挤出牌面。 */
-  /* .fc-wrap 自己左右各内缩 8.9% 牌宽（v3.css），所以 padding 的百分比要先扣掉它，
-     否则 25% 档会落到 34% 去（第一版就是这么偏的）。 */
-  const H_INSET = 8.9;
-  function hStyle(h) {
+  // 以中心为原点，按字块实际宽度限制可移动距离。不能用 padding 推位置：它会挤掉文字净宽。
+  function hStyle(h, bg) {
     const p = hPct(h);
-    if (p <= 0) return { jc: 'flex-start', side: '', pad: 0, shift: 0 };
-    if (p >= 100) return { jc: 'flex-end', side: '', pad: 0, shift: 0 };
-    if (p === 50) return { jc: 'center', side: '', pad: 0, shift: 0 };
-    /* 中间两档：先把字块推过去，再用 translateX(±50%)（相对**字块自己**的宽）把"中心"对准刻度。
-       只靠 padding 的话，对齐的是字块左缘，看着会离刻度差半个字块。
-       ⚠ 右侧的距离是从**右边**量的：(100 − p)，不是 p（第一版写成 p 直接冲到 66%，字块被顶回左边）。 */
-    if (p < 50) return { jc: 'flex-start', side: 'left', pad: Math.max(0, p - H_INSET), shift: -50 };
-    return { jc: 'flex-end', side: 'right', pad: Math.max(0, (100 - p) - H_INSET), shift: 50 };
+    if (bg === 'plate' || BG_BAR[bg] || p === 50) return { jc: 'center', shift: '' };
+    if (p === 0 || p === 100) return { jc: p ? 'flex-end' : 'flex-start', shift: '' };
+    const edge = 'var(--card-w, 90px) * .411';
+    return { jc: 'center', shift: 'translateX(clamp(50% - ' + edge + ', var(--card-w, 90px) * ' +
+      ((p - 50) / 100) + ', ' + edge + ' - 50%))' };
   }
 
   function faceHTML(card, opts) {
@@ -266,40 +300,26 @@
     const nameOn = st.nameOn !== false && name;
     const kwOn = st.kwOn !== false && c.keyword;
 
-    function clampW(v) { v = parseInt(v, 10); return [300, 400, 500, 600, 700, 800].indexOf(v) >= 0 ? v : 700; }
-
-    function chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift) {
-      return chipHTMLFor(st, kind, h, fs, chipCls, bg, bga, text, weight, wrap, shift);
-    }
-
-    function block(kind, vy, h, fs, chipCls, bg, bga, text, weight, wrap, pin) {
-      if (!text) return '';
-      const hs = hStyle(h);
-      /* ★ 折行（wrap=true）时不能用"以中线对齐"的定位：两行会顶出牌面被裁。
-         名字贴住上边、关键词贴住下边 —— 永远在牌面里。
-         ⚠ pin=false（手动适配）时不贴边：用户自己设的 vy 说了算。 */
+    function block(kind, vy, text) {
+      const { fs, wrap, pin } = fitCardText(st, kind, text);
+      const hs = hStyle(st[kind + 'H'], st[kind + 'BgStyle']);
       const P = wrapPosStyle(kind, vy, wrap, pin);
-      const posStyle = 'top:' + P.top + ';bottom:' + P.bottom + ';transform:' + P.transform +
-        (hs.side ? (';padding-' + hs.side + ':' + hs.pad + '%') : '');
-      return '<div class="fc-wrap" data-kind="' + kind + '" style="' + posStyle + ';justify-content:' + hs.jc + '">' +
-        chipHTML(kind, h, fs, chipCls, bg, bga, text, weight, wrap, hs.shift) +
+      const posStyle = 'top:' + P.top + ';bottom:' + P.bottom + ';transform:' + P.transform;
+      const font = st[kind + 'Font'];
+      const pending = fonts && FONT_CLS[font] && !fonts.check('100px "MK-' + font + '"');
+      const refit = pending ? ' data-refit="' + esc(JSON.stringify([font, st[kind + 'BgStyle'], st[kind + 'Fs'],
+        st.autoFit, st.kwWrap2, st.styleKey, vy])) + '"' : '';
+      return '<div class="fc-wrap" data-kind="' + kind + '"' + refit + ' style="' + posStyle + ';justify-content:' + hs.jc + '">' +
+        chipHTMLFor(st, kind, fs, kind === 'name' ? 'fc-name' : 'fc-keyword', st[kind + 'Bg'],
+          st[kind + 'BgA'], text, st[kind + 'Weight'], wrap, hs.shift) +
       '</div>';
     }
 
-    const autoFit = st.autoFit !== false;
     // ★ 有层级条时名字药丸自动下移（条占掉牌顶那一条），不动用户存的 nameVy
     const bandOn = !!bandText(c);      // 有层级条：名字要下移，下面画条/符号也要让位
     const nameVy = effNameVy(c, st);   // ★ 位置算法抽成函数，编辑页的 paintBlock 也必须用同一个
-    const fitN = fitFs('name', name, st.nameFs, autoFit, false,
-                       !!(st.nameFont && st.nameFont !== 'sys'));
-    let faceInner = nameOn ? block('name', nameVy, st.nameH, fitN.fs,
-                                  'fc-name', st.nameBg, st.nameBgA, name, st.nameWeight, fitN.wrap, fitN.pin) : '';
-    if (kwOn) {
-      const fitK = fitFs('kw', c.keyword, st.kwFs, autoFit, st.kwWrap2 === true,
-                         !!(st.kwFont && st.kwFont !== 'sys'));
-      faceInner += block('kw', st.kwVy, st.kwH, fitK.fs,
-                         'fc-keyword', st.kwBg, st.kwBgA, c.keyword, st.kwWeight, fitK.wrap, fitK.pin);
-    }
+    let faceInner = nameOn ? block('name', nameVy, name) : '';
+    if (kwOn) faceInner += block('kw', st.kwVy, c.keyword);
     // 牌面纸边：★ 2026-11-29 只剩**牌组级**一个开关（opts.edge ← deck.faceEdge，
     // 在牌背设定页里改）。卡级 st.faceEdge 已删 —— 那个开关没人用，还容易让人以为
     // "编辑器里关了就等于牌背页也关了"。
@@ -638,7 +658,11 @@
       return (kind === 'name') ? { top: '4%', bottom: 'auto', transform: 'none' }
                                : { top: 'auto', bottom: '4%', transform: 'none' };
     }
-    return { top: clampNum(vy, 50) + '%', bottom: 'auto', transform: 'translateY(-50%)' };
+    const y = clampNum(vy, 50);
+    // 极端位置、大字号也要保留整行。百分比相对字块本身，牌高按 1.5 倍牌宽计算。
+    const transform = 'translateY(clamp(var(--card-w, 90px) * ' + (-y * .015 + .025).toFixed(4) +
+      ', -50%, var(--card-w, 90px) * ' + ((100 - y) * .015 - .025).toFixed(4) + ' - 100%))';
+    return { top: y + '%', bottom: 'auto', transform };
   }
   function clampNum(v, fb) { v = parseFloat(v); return isNaN(v) ? fb : Math.max(0, Math.min(100, v)); }
 
@@ -711,7 +735,12 @@
       });
       const cancel = mask.querySelector('.btn-cancel');
       if (cancel) cancel.addEventListener('click', function () { mask.remove(); resolve(false); });
-      mask.addEventListener('click', function (e) { if (e.target === mask) { mask.remove(); resolve(false); } });
+      mask.addEventListener('click', function (e) {
+        if (e.target !== mask) return;
+        mask.remove();
+        // 草稿恢复：「返回」/ 点击空白不是明确选择「不要了」。其它弹窗沿用 false。
+        resolve(opts.distinguishDismiss ? null : false);
+      });
       root().appendChild(mask);
     });
   }
@@ -785,7 +814,7 @@
     symSVG: symSVG, symId: symId, symInner: symInner, symForCard: symForCard, cardArt: cardArt, bandText: bandText,
     textOn: textOn,
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）
-    fitFs: fitFs, textLen: textLen, FIT: FIT,
+    fitFs, fitCardText, setChipSize, textLen, FIT,
     // ★ 牌面文字的**位置**只有这一份算法，编辑页的 paintBlock 也必须用它（2026-09-27）
     effNameVy: effNameVy, wrapPosStyle: wrapPosStyle, hPct: hPct, hStyle: hStyle,
     // ★ 2026-10-11「鲸造」编辑器：样式实况预览（与台面共用 chipHTMLFor，唯一真源）
@@ -795,5 +824,7 @@
     // ★ 牌堆栏：占卜桌 + 周易页共用同一份渲染（2026-10-20）
     pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML,
     mixWhite: mixWhite,
-    backThumbStyle: backThumbStyle, backThumbHasImg: backThumbHasImg, artSVG: artSVG };
+    backThumbStyle: backThumbStyle, backThumbHasImg: backThumbHasImg, artSVG: artSVG,
+    // 编辑页图片滤镜的实时更新与台面共用同一份映射
+    IMG_FILTERS: IMG_FILTERS };
 })(window);

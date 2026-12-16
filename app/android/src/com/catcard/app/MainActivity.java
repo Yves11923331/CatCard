@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;   // t7：把窗口底色刷成系统栏同色
 import android.net.Uri;
 import android.os.Build;
@@ -301,17 +302,26 @@ public class MainActivity extends Activity {
              所以导出的图**不会溢出到系统相册**。 */
         @JavascriptInterface
         public String capturePNG(String name, int x, int y, int w, int h) {
-            if (web == null) return "失败";
+            // 绝不能将不可见的画布裁成 1×1 后报成功。先限制分配，再在 UI 线程复核实际视口。
+            if (x < 0 || y < 0 || w < 2 || h < 2 || (long) w * h > 12000000L) return "失败";
+            Uri pending = null;
+            Bitmap crop = null;
             try {
-                final int vw = web.getWidth(), vh = web.getHeight();
-                if (vw <= 0 || vh <= 0) return "失败";
-                final Bitmap full = Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888);
+                final Bitmap target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 final CountDownLatch latch = new CountDownLatch(1);
                 final int[] result = { PixelCopy.ERROR_UNKNOWN };
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
                         try {
-                            PixelCopy.request(getWindow(), full,
+                            if (web == null || !web.isShown() || w > web.getWidth() - x || h > web.getHeight() - y) {
+                                latch.countDown(); return;
+                            }
+                            // JS 坐标相对 WebView；PixelCopy 的源矩形相对窗口（包含状态栏偏移）。
+                            int[] loc = new int[2];
+                            web.getLocationInWindow(loc);
+                            int left = loc[0] + x, top = loc[1] + y;
+                            Rect src = new Rect(left, top, left + w, top + h);
+                            PixelCopy.request(getWindow(), src, target,
                                 new PixelCopy.OnPixelCopyFinishedListener() {
                                     @Override public void onPixelCopyFinished(int copyResult) {
                                         result[0] = copyResult;
@@ -324,40 +334,33 @@ public class MainActivity extends Activity {
                         }
                     }
                 });
-                if (!latch.await(5, TimeUnit.SECONDS) || result[0] != PixelCopy.SUCCESS) {
-                    full.recycle();
-                    return "失败";
+                // 超时后回调可能仍在写 target，交给 GC，不提前回收正在写入的位图。
+                if (!latch.await(5, TimeUnit.SECONDS)) return "失败";
+                crop = target;
+                if (result[0] != PixelCopy.SUCCESS) return "失败";
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/猫卡");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                pending = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (pending == null) return "失败";
+                try (OutputStream os = getContentResolver().openOutputStream(pending)) {
+                    if (os == null || !crop.compress(Bitmap.CompressFormat.PNG, 100, os)) return "失败";
                 }
-                /* 裁剪（clamp 到视口内，防越界） */
-                final int cx = Math.max(0, Math.min(x, vw - 1));
-                final int cy = Math.max(0, Math.min(y, vh - 1));
-                final int cw = Math.max(1, Math.min(w, vw - cx));
-                final int ch = Math.max(1, Math.min(h, vh - cy));
-                Bitmap crop = null;
-                try {
-                    crop = Bitmap.createBitmap(full, cx, cy, cw, ch);
-                } finally {
-                    full.recycle();
-                }
-                try {
-                    ContentValues v = new ContentValues();
-                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                    v.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/猫卡");
-                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                    if (uri == null) { crop.recycle(); return "失败"; }
-                    OutputStream os = getContentResolver().openOutputStream(uri);
-                    if (os == null) { crop.recycle(); return "失败"; }
-                    boolean ok = crop.compress(Bitmap.CompressFormat.PNG, 100, os);
-                    os.close();
-                    crop.recycle();
-                    return ok ? name : "失败";
-                } catch (Exception e) {
-                    if (crop != null) crop.recycle();
-                    return "失败";
-                }
+                v.clear();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (getContentResolver().update(pending, v, null, null) != 1) return "失败";
+                pending = null;
+                return name;
             } catch (Exception e) {
                 return "失败";
+            } finally {
+                if (crop != null) crop.recycle();
+                if (pending != null) {
+                    try { getContentResolver().delete(pending, null, null); }
+                    catch (Exception ignored) { /* 仅清理本次未发布的输出 */ }
+                }
             }
         }
     }

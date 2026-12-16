@@ -2360,11 +2360,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     };
     try {
       mockVV(500);
-      ok(pageEl.classList.contains('is-kb'), '★ 可视高 < 基线×0.82 → .ed-page.is-kb');
+      ok(!pageEl.classList.contains('is-kb'), '★ 未输入时仅调整窗口高度不能误判成键盘');
+      mockVV(window.innerHeight);
+      doc.querySelector('#ed-name').focus();
+      mockVV(500);
+      ok(pageEl.classList.contains('is-kb'), '★ 输入时可视高 < 基线×0.82 → .ed-page.is-kb');
       eq(pageEl.style.getPropertyValue('--ed-vh'), '500px', '★ --ed-vh = 键盘后的可视高');
       mockVV(window.innerHeight);
       ok(!pageEl.classList.contains('is-kb'), '★ 收起键盘 → 摘掉 .is-kb');
     } finally {
+      doc.querySelector('#ed-name').blur();
       Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: vvOrig });
       window.dispatchEvent(new window.Event('resize'));
     }
@@ -2436,7 +2441,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 底栏常驻撤销 / 重做');
     ok(doc.querySelector('#ed-scene-next').textContent.indexOf('外观') >= 0, '★ 底栏「下一步：外观」');
     ok(/#lib-editor \.ed-dock \{[^}]*height:\s*auto/.test(cssNoCmt), '★ 坞高 auto（不再有抽屉档位）');
-    ok(/#lib-editor \.ed-scroll \{[^}]*height:\s*clamp\(220px, 36vh, 340px\)/.test(cssNoCmt),
+    ok(/#lib-editor \.ed-scroll \{[^}]*\bheight:\s*clamp\([^;]+vh[^;]+;[^}]*flex:\s*0 0 auto;/.test(cssNoCmt),
        '★ 工具区固定高度（五组一样高，画布不跳）');
     ok(/#lib-editor\.is-look \.ed-quick \{ display: none; \}/.test(cssNoCmt),
        '★ 外观页不显示「卡名 / 关键词」那一栏（2026-11-29 用户要求）');
@@ -2976,7 +2981,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     click(doc.querySelector('#ed-bgstyle .ed-bgcell[data-bgstyle="gold"]'));
     await wait(750);   // debounce 500ms
     const ls = doc.defaultView.localStorage;
-    const draftRaw = ls.getItem('catcard.editor.draft.v1');
+    const editorDraftKey = 'catcard.editor.draft.v1:' + JSON.stringify([deckId, card0.id]);
+    const draftRaw = ls.getItem(editorDraftKey);
     ok(!!draftRaw, '★ 改动后草稿自动落 localStorage');
     const draftObj = JSON.parse(draftRaw);
     eq(draftObj.deckId, deckId, '★ 草稿带牌组 id');
@@ -2984,7 +2990,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(draftObj.draft.imageHi == null, '★ 草稿剥离高清大图（防配额）');
     doc.querySelector('#ed-save').click();
     await wait(160);
-    ok(ls.getItem('catcard.editor.draft.v1') == null, '★ 保存成功 → 草稿清除');
+    ok(ls.getItem(editorDraftKey) == null, '★ 保存成功 → 草稿清除');
     eq(D.findDeck(deckId).cards.filter(function (c) { return c.id === card0.id; })[0].nameBgStyle, 'gold', '★ 保存真的生效');
 
     /* —— 草稿恢复弹窗（上次没保存 → 再打开要问） —— */
@@ -3000,7 +3006,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const cancelDlg = doc.querySelector('#overlay-root .dialog .btn-cancel');
     if (cancelDlg) cancelDlg.click();        // 「不要了」→ 草稿清除，用库里的卡
     await wait(40);
-    ok(ls.getItem('catcard.editor.draft.v1') == null, '★ 选「不要了」→ 草稿清除');
+    ok(ls.getItem(editorDraftKey) == null, '★ 选「不要了」→ 草稿清除');
     ok(!!doc.querySelector('#ed-card .tcard-face'), '★ 编辑页照常打开');
     eq(ED._draft().nameBgStyle, 'gold', '★ 用库里的卡（plate 没保存就没生效）');
 
