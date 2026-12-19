@@ -1731,6 +1731,11 @@
    * storeHash = 安装/上次更新时整副牌（内容+样式+图）的指纹；
    *   与当前指纹不一致就当作“用户改过”，商店更新绝不直接覆盖。
    * ============================================================ */
+  // 历史指纹包含正逆位。允许仅此开关不同，旧记录无需重写，其他字段仍逐一核对。
+  function storeDeckChanged(deck, fingerprint) {
+    return !deck || !deck.storeHash || (deck.storeHash !== fingerprint(deck) &&
+      deck.storeHash !== fingerprint(Object.assign({}, deck, {useRev: !deck.useRev})));
+  }
   // 下载期间可以回牌库编辑。提交前同步复核来源、版本和内容；只在准备完成后写一次、通知一次。
   function saveStoreDeck(deckObj, entry, info, fingerprint) {
     const decks = loadDecks();
@@ -1741,7 +1746,7 @@
     const replace = info.newer && !info.modified;
     let next;
     if (replace) {
-      if (!owner.storeHash || owner.storeHash !== fingerprint(owner)) {
+      if (storeDeckChanged(owner, fingerprint)) {
         throw new Error('下载期间牌组已修改，未覆盖。请另存新版副本');
       }
       const name = deckObj.name.trim();
@@ -1750,6 +1755,7 @@
     } else {
       next = newImportedDeck(deckObj);
     }
+    if (owner && info.newer) next.useRev = !!owner.useRev;
     if (!owner || info.newer) {
       next.storeId = entry.id;
       next.storeVersion = String(entry.version || '1.0.0');
@@ -1986,7 +1992,7 @@
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
     appendCardsToDeck, uniqueDeckName, importDeck, withCardStyle, cardStyleDefaults, setUseRev, setDeckHiRes,
-    saveStoreDeck, imgHash,
+    saveStoreDeck, storeDeckChanged, imgHash,
     addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,

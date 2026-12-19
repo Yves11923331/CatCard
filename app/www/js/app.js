@@ -60,6 +60,7 @@
 
   function gotoScene(name) {
     if (!scenes.includes(name)) return;
+    if (currentScene === 'library' && name !== 'library') global.MoKa.library?.clearShopOrigin?.();
     currentScene = name;
     document.querySelectorAll('.scene').forEach(function (s) {
       s.classList.toggle('is-active', s.dataset.scene === name);

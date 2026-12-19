@@ -1,0 +1,187 @@
+// CHROMIUM=… CATCARD_STORE=… [SHOT_DIR=…] node test/浏览器-商店与词典.js
+// 请求只读本地仓库，故障注入仅存在于测试浏览器。
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const {chromium} = require('playwright-core');
+const www = path.resolve(__dirname,'../www'), store = process.env.CATCARD_STORE || path.resolve(www,'../../../CatCard-Store');
+const catalog = JSON.parse(fs.readFileSync(path.join(store,'catalog.json')));
+const demo = catalog.decks.find(d=>d.id==='ziwei28');
+const shotDir = process.env.SHOT_DIR;
+(async()=>{
+  const b = await chromium.launch({executablePath:process.env.CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
+  try {
+    const page=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'zh-CN',reducedMotion:'reduce'});
+    const errors=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
+    let resumed=false;
+    let network='ok', attempts=0, catalogs=0, release, version=demo.version;
+    page.setDefaultTimeout(10000);
+    await page.route('**/*',async route=>{
+      const u=new URL(route.request().url());
+      const shop=u.hostname==='yves11923331.github.io' && u.pathname.startsWith('/CatCard-Store/');
+      if(!shop && u.hostname!=='localhost') return route.abort();
+      const root=shop ? store : www;
+      const f=path.resolve(root,decodeURIComponent(u.pathname.slice(shop?'/CatCard-Store/'.length:1)) || 'index.html');
+      if(!f.startsWith(root+'/') || !fs.existsSync(f)) return route.fulfill({status:404,body:''});
+      const headers={'access-control-allow-origin':'*'};
+      if(shop&&f.endsWith('catalog.json')) {
+        catalogs++;
+        if(network==='malformed') return route.fulfill({headers,json:{format:1,decks:[{id:'broken'}]}});
+        const copy=JSON.parse(JSON.stringify(catalog));
+        copy.decks.find(d=>d.id===demo.id).version=version;
+        if(network==='withdrawn') copy.decks=copy.decks.filter(d=>d.id!==demo.id);
+        return route.fulfill({headers,json:copy});
+      }
+      if(shop && f.endsWith('.zip')) {
+        attempts++;
+        if(network==='range') {
+          const pack=fs.readFileSync(f);
+          if(attempts===1) return route.fulfill({headers,body:pack.subarray(0,12345)});
+          resumed=route.request().headers().range==='bytes=12345-';
+          return route.fulfill({headers,status:206,body:pack.subarray(12345)});
+        }
+        if(network==='hold') await new Promise(r=>{release=r;});
+        if(network==='retry' && attempts===1) return route.fulfill({status:503,headers,body:''});
+      }
+      await route.fulfill({path:f,headers});
+    });
+    await page.addInitScript(()=>{
+      ['moka.tut.pull.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset'].forEach(k=>localStorage.setItem(k,'1'));
+      Object.defineProperty(navigator,'onLine',{get:()=>!localStorage.simOffline});
+    });
+    const snap=async name=>{
+      if(shotDir) {await page.waitForTimeout(250);await page.screenshot({path:path.join(shotDir,name+'.png')});}
+    };
+    const boot=async()=>{
+      await page.goto('http://localhost/');
+      await page.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});
+      await page.waitForSelector('#splash',{state:'hidden'});
+    };
+    const go=n=>page.evaluate(n=>MoKa.app.gotoScene(n),n);
+    const idle=()=>page.waitForFunction(()=>!MoKa.shop._state.syncing&&!MoKa.shop._state.busy);
+    const click=selector=>page.click(selector);
+    const mode=async offline=>page.evaluate(off=>{
+      if(off) localStorage.simOffline='1'; else delete localStorage.simOffline;
+      dispatchEvent(new Event(off?'offline':'online'));
+    },offline);
+    const theme=t=>page.evaluate(t=>document.documentElement.dataset.uiTheme=t,t);
+    const verify=async label=>{
+      const bad=await page.evaluate(()=>{
+        const active=document.querySelector('.scene.is-active');
+        return [active,...active.querySelectorAll('button, .cr-book, .cr-scroll, .cr-term, .shop-scroll, .shop-deck, .shop-deck-detail, .cr-definition, .cr-words, .cr-symbols')]
+          .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1)
+          .map(el=>[el.className,el.clientWidth,el.scrollWidth]);
+      });
+      assert.deepEqual(bad,[],label);
+    };
+    const widths=[[320,568],[360,740],[390,844],[568,320],[768,1024],[1280,720]];
+    await boot();await go('dice');await click('.cr-lookup');
+    const terms=await page.evaluate(()=>{
+      const found=[];
+      for(let k=0;k<3;k++) {
+        document.querySelector('[data-group="'+k+'"]').click();
+        for(let i=0;i<12;i++) {
+          document.querySelector('[data-meaning="'+i+'"]').click();
+          const article=document.querySelector('.cr-definition');
+          found.push([article.querySelector('h2').textContent,article.querySelectorAll('.cr-words span').length,article.querySelectorAll('p').length]);
+        }
+      }
+      return found;
+    });
+    assert.equal(new Set(terms.map(t=>t[0])).size,36);
+    assert(terms.every(t=>t[1]===6 && t[2]===4));
+    await click('.cr-back');
+    await page.evaluate(()=>{window.draws=[10,8,11];MoKa.random.int=()=>window.draws.shift();});
+    await click('.cr-roll');await snap('星骰');
+    for(const [i,n] of ['北交点','射手座','第十二宫'].entries()) {
+      await click('[data-lookup="'+i+'"]');
+      assert.equal(await page.textContent('.cr-term h2'),n);
+      await click('[data-meaning="0"]');await click('.cr-home');
+      assert.equal(await page.textContent('.cr-term h2'),n);
+      await page.evaluate(()=>MoKa.app.back());
+      assert(await page.isVisible('.cr-roll'));
+    }
+    await click('.cr-lookup');await snap('星骰词典');await click('[data-group="2"]');
+    for(const [width,height] of widths) {
+      await page.setViewportSize({width,height});await verify('词典 '+width);await snap('词典'+width);
+      await click('.cr-back');await verify('星骰 '+width);await click('.cr-lookup');await click('[data-group="2"]');
+    }
+    await theme('dark');await page.setViewportSize({width:390,height:844});await snap('星骰词典深色');
+    await page.keyboard.press('Escape');assert(await page.isVisible('.cr-sky'));
+    assert.deepEqual(await page.locator('.cr-trio strong').allTextContents(),['北交点','射手座','第十二宫']);
+    console.log('全部 36 个词条、216 个词义位置、掷后直达与返回、六种视口通过');
+    await theme('light');await mode(true);await go('shop');
+    await page.waitForFunction(()=>[...document.querySelectorAll('.shop-deck-cover img')].filter(i=>i.naturalWidth>0).length===6);
+    assert.equal(catalogs,0);await snap('商店离线');
+    const expand='[data-shop-toggle="ziwei28"]', install='[data-shop-install="ziwei28"]';
+    await click(expand);assert(await page.isDisabled(install));
+    await mode(false);await click('.shop-refresh');await idle();assert.equal(catalogs,1);
+    network='hold';await click(install);await page.waitForSelector('[data-shop-cancel]');
+    await click('[data-shop-filter="installed"]');await click('[data-shop-cancel]');await idle();
+    release();await page.waitForTimeout(150);
+    assert(!await page.evaluate(()=>MoKa.data.listDeckSummaries().some(d=>d.storeId)));
+    await click('.shop-retry');await click(expand);network='retry';attempts=0;
+    await click(install);await idle();assert.equal(attempts,2);
+    const owner=()=>page.evaluate(()=>{
+      const s=MoKa.data.listDeckSummaries().find(d=>d.storeId==='ziwei28');
+      if(!s) return null;
+      return [s.id,s.storeVersion,MoKa.data.isOnTable(s.id),MoKa.data.findDeck(s.id).useRev];
+    });
+    const [id,v,on,rev]=await owner();assert.equal(v,demo.version);assert(on);
+    await click('[data-shop-filter="installed"]');await click(expand);
+    await click('[data-shop-option="table"]');await click('[data-shop-option="rev"]');
+    await page.evaluate(()=>MoKa.data.flushPersist());assert.deepEqual(await owner(),[id,v,false,!rev]);
+    await click('[data-shop-view]');assert(await page.isVisible('#lib-deck'));
+    await click('#btn-back-home');assert(await page.isVisible('[data-shop-view]'));
+    assert(!await page.locator('#shop-page [data-shop-delete]').count());
+    network='ok';version='2.0.0';await click('.shop-refresh');await idle();await click('[data-shop-filter="updates"]');
+    await click(expand);assert.match(await page.textContent(install),/更新至/);await snap('商店可更新');
+    network='range';attempts=0;
+    await click(install);await idle();assert(resumed);assert.deepEqual(await owner(),[id,version,false,!rev]);
+    network='malformed';await click('.shop-refresh');await idle();assert(await page.isVisible('.shop-warn'));
+    await mode(true);const requests=catalogs;await boot();await go('shop');assert.equal(catalogs,requests);
+    assert.deepEqual(await owner(),[id,version,false,!rev]);
+    await click('[data-shop-filter="installed"]');await click(expand);
+    assert.equal(await page.getAttribute('[data-shop-option="table"]','aria-checked'),'false');
+    assert.equal(await page.getAttribute('[data-shop-option="rev"]','aria-checked'),String(!rev));
+    assert.match(await page.innerText('.shop-badge'),/2\.0\.0/);
+    await snap('商店已安装');await click('.shop-rights-h');
+    for(const [width,height] of widths) {
+      await page.setViewportSize({width,height});await verify('商店 '+width);await snap('商店'+width);
+    }
+    await page.setViewportSize({width:390,height:844});await theme('dark');await snap('商店深色');
+    await mode(false);network='withdrawn';await click('.shop-refresh');await idle();
+    assert(await page.isVisible('[data-shop-view]'));assert.equal(await page.locator(install).count(),0);
+    // 分别模拟下载管理器停用、已经收到取消的回调迟到，以及回退到前台桥的成功安装。
+    await page.addInitScript(()=>{
+      window.CatCardDownloads={enqueue(){return false;},release(){},status(){throw new Error('不应再次查询未入队的任务');}};
+      window.CatCard={
+        shopCancel(id){window.abortedId=id;},
+        shopFetch(id,url){
+          if(url.endsWith('.zip')&&!window.allowTransfer){window.heldId=id;return;}
+          fetch(url).then(r=>r.arrayBuffer()).then(data=>{
+            const bytes=new Uint8Array(data);
+            let raw='';
+            for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+            window.__catcardShopRecv(id,'1',btoa(raw),'');
+          });
+        }
+      };
+    });
+    await boot();await go('shop');await idle();
+    const installNew='[data-shop-install="mingtu"]';
+    await click('[data-shop-toggle="mingtu"]');await click(installNew);
+    await page.waitForFunction(()=>window.heldId);
+    await click('[data-shop-cancel]');await idle();
+    assert(await page.evaluate(()=>{
+      window.__catcardShopRecv(window.heldId,'1','AA==','');
+      window.allowTransfer=true;
+      return window.heldId===window.abortedId&&!MoKa.shop._state.errors.mingtu && !localStorage.getItem('moka.shop.job.v1');
+    }));
+    await click(installNew);await idle();
+    assert.equal(await page.evaluate(()=>MoKa.data.listDeckSummaries().filter(d=>d.storeId==='mingtu').length),1);
+    console.log('模拟 Android 系统下载器停用、取消、旧回调与 HTTPS 桥重试通过');
+    assert.deepEqual(errors,[]);
+    console.log('首开离线、网页取消、重试与断点续传、牌库往返、原地更新、损坏清单与冷启动、下架后本机管理通过');
+  } finally { await b.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

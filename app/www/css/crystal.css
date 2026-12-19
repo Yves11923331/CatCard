@@ -76,12 +76,11 @@
 #zy-dice-cap b { font-size: 14px; font-weight: 600; color: var(--ink); letter-spacing: .14em; }
 .cr-result, #cr-palette { width: 100%; }
 .cr-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.cr-trio div + div { border-left: 1px solid var(--line-hard); }
 .cr-trio small { font-size: 12px; letter-spacing: .1em; color: var(--ink-2); }
 .cr-trio strong { display: block; margin-top: 4px; font-size: clamp(16px, 4.8vw, 20px); }
 .cr-result p {
   margin: 13px 0 0;
-  min-height: 3.3em;
+  min-height: 1.65em;
   padding: 0 4px;
   color: var(--ink-2);
   font-size: 14px;
@@ -199,4 +198,70 @@
     69% { transform: translateY(1%) scale(.98); }
     82% { transform: translateY(-2%); }
   }
+}
+
+/* 星骰词典与骰面共用路径，数字也沿用宫位的面值。 */
+#crystal-dice .lib-head {
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:4px; text-align:center;
+}
+#crystal-dice .lib-head .btn-mini:first-child { justify-self:start; }
+#crystal-dice .lib-head button:not(:first-child) { justify-self:end; }
+#crystal-dice [hidden] { display:none !important; }
+.cr-body .cr-trio button { background:none; color:var(--ink); padding:4px 0; }
+.cr-trio button + button { border-left:1px solid var(--line-hard); }
+.cr-trio button span { display:block; font-size:13px; color:var(--ink-2); margin-top:4px; }
+.cr-trio button strong { display:flex; align-items:center; justify-content:center; gap:5px; }
+.cr-trio button strong::after { content:''; width:6px; height:6px; border:solid var(--ink-2); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
+.cr-trio button:active, .cr-body .cr-lookup:active { background:var(--fill); }
+.cr-body .cr-lookup {
+  display:flex; align-items:center; justify-content:center; gap:7px; border-radius:12px;
+  background:none; color:var(--ink-2); min-height:44px; padding:0 16px; font-size:14px;
+  margin-top:-8px; align-self:center; justify-self:center;
+}
+.cr-book svg, .cr-lookup svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.cr-book { overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; }
+.cr-book-inner { width:min(100%,520px); margin:0 auto; padding:clamp(12px,4vw,22px); display:grid; gap:16px; }
+.cr-groups, .cr-symbols { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.cr-groups { padding:4px; border-radius:15px; background:var(--fill); gap:2px; }
+.cr-book button {
+  display:flex; align-items:center; justify-content:center; min-height:44px; gap:5px;
+  background:transparent; border:0; border-radius:11px; font:inherit; font-size:14px;
+  padding:4px 0; color:var(--ink-2); cursor:pointer; touch-action:manipulation;
+}
+.cr-groups small { font-size:12px; font-weight:400; }
+.cr-groups [aria-pressed=true] { background:var(--panel); color:var(--ink); box-shadow:var(--shadow-sm); font-weight:650; }
+.cr-symbols { margin-top:12px; }
+.cr-symbols button { background:var(--panel); border:1px solid var(--line); font-size:13px; }
+.cr-symbols [aria-pressed=true] { color:var(--ink); font-weight:600; background:var(--accent-soft); border-color:var(--accent); }
+.cr-number { width:18px; text-align:center; font:600 16px Georgia,serif; }
+.cr-definition { background:var(--panel); padding:clamp(14px,4vw,22px); border-radius:18px; border:1px solid var(--line); }
+.cr-term { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.cr-term h2 { font-size:20px; line-height:1.5; margin:0; }
+.cr-term svg { width:26px; height:26px; }
+.cr-term .cr-number { width:26px; font-size:25px; }
+.cr-term span:not(.cr-number), .cr-term small { color:var(--ink-2); font-size:13px; }
+.cr-term small { margin-left:auto; background:var(--accent-soft); color:var(--ink); border-radius:7px; padding:3px 7px; }
+.cr-words { margin:12px 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; text-align:center; }
+.cr-words span { padding:4px 2px; font-size:13px; border-radius:8px; background:var(--fill); color:var(--ink-2); }
+.cr-definition p { font-size:14px; line-height:1.8; margin:0; }
+.cr-definition h3 { font-size:13px; color:var(--ink-2); line-height:1.6; margin:13px 0 3px; }
+.cr-definition .cr-question { border-top:1px solid var(--line); margin-top:14px; padding-top:13px; font-weight:600; }
+@media(max-width:350px) {
+  .cr-book button { font-size:13px; gap:3px; }
+  .cr-trio button span { font-size:12px; }
+}
+@media(min-width:700px), (min-width:540px) and (max-height:460px) {
+  .cr-book-inner { width:min(100%,870px); grid-template-columns: minmax(280px,1fr) minmax(0,1.23fr); align-items:start; }
+  .cr-index { position:sticky; top:12px; }
+  .cr-book-inner { padding:clamp(10px,2.5vw,24px); }
+}
+@media(max-height:460px) and (min-width:540px) {
+  #crystal-dice:not(.cr-editing) .cr-body { grid-template-rows:auto auto auto; align-content:center; }
+  #crystal-dice:not(.cr-editing) .cr-sky { grid-row:1/4; max-width:max(190px,67vh); justify-self:center; }
+  .cr-index { position:static; }
+  .cr-definition { padding:13px; }
+  .cr-term { gap:5px; }
+  .cr-term h2 { font-size:17px; }
+  .cr-term span:not(.cr-number), .cr-term small { font-size:12px; }
+  .cr-lookup { grid-column:2; }
 }

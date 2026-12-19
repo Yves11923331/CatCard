@@ -286,6 +286,16 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       w.document.querySelector('[data-store-id="testdeck"]'), '载入 v1.1.0 清单');
     w.document.querySelector('[data-shop-toggle="testdeck"]').click();
     await tick();
+    const option = key => w.document.querySelector('[data-shop-option="'+key+'"]');
+    ok(option('table').getAttribute('aria-checked') === 'true' && option('rev').getAttribute('aria-checked') === 'false', '上桌与正逆位初始取自牌库');
+    option('table').click(); option('rev').click();
+    ok(!D.isOnTable(id) && D.findDeck(id).useRev, '快捷切换写回本机牌组');
+    w.document.querySelector('[data-shop-filter="updates"]').click();
+    ok(w.document.querySelectorAll('.shop-deck').length===1, '可更新只列出托管的旧版本');
+    w.document.querySelector('[data-shop-toggle="testdeck"]').click();
+    ok(!S._state.installed.get('testdeck').modified, '只切换正逆位不触发另存副本');
+    w.document.querySelector('[data-shop-filter="all"]').click();
+    w.document.querySelector('[data-shop-toggle="testdeck"]').click();
     ok(/更新至 v1\.1\.0/.test(w.document.querySelector('.shop-install').textContent), '未改动 + 有新版本：按钮是原地更新');
     ok(/原地更新/.test(w.document.querySelector('.shop-hint').textContent), '提示会原地更新且保留本机设置');
     w.document.querySelector('.shop-install').click();
@@ -294,6 +304,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       '原地更新完成并刷新标记');
     ok(D.listDecks().length === count0, '原地更新不新增牌组');
     const d1 = D.findDeck(id);
+    ok(d1.useRev && !D.isOnTable(id), '原地更新保留正逆位与上桌开关');
     ok(!!d1 && d1.cards[0].meaning === '新版牌义 1.1', '牌组 id 不变，内容已换成新版');
     ok(D.listDecks().filter(x => x.storeId === 'testdeck').length === 1, '只保留一个商店管理来源');
     ok(d1.storeHash === S._deckFingerprint(d1), '更新后重新记录指纹');
@@ -359,6 +370,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     await tick();
     ok(/不会自动替换/.test(w.document.querySelector('.shop-hint').textContent), '旧版牌组不会被商店自动覆盖');
     ok(/另存副本/.test(w.document.querySelector('.shop-install').textContent), '旧版牌组安装也走另存副本');
+    ok(!legacyCard.querySelector('.shop-local') && !w.document.querySelector('.shop-local'), '同名自建牌组不显示商店管理入口');
     ok(!D.findDeck(legacy.id).storeId, '仅查看详情不会把旧版牌组自动纳入商店管理');
 
     console.log('== 10. 下载期间编辑、进度恢复与桥异常');

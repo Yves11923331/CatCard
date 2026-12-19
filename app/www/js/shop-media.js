@@ -13,7 +13,7 @@
         r.result.createObjectStore('images');
       };
       r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(new Error('原图库不可用，请检查手机空间'));
+      r.onerror = () => { dbPromise = null; reject(new Error('原图库不可用，请检查手机空间')); };
     });
     return dbPromise;
   }
@@ -92,18 +92,29 @@
   function begin(entry, originals, files, info) {
     const paths = files.map(p => p.path);
     const job = {entry, originals, paths, info};
+    active = job;
     if (native) {
-      localStorage.setItem(pendingKey, JSON.stringify(job));
-      active = job;
+      try { localStorage.setItem(pendingKey, JSON.stringify(job)); }
+      catch (_) { job.foreground = true; return; }
       // 一次交给系统全部未完成分片，不依赖 JS 定时器在后台调度下一片。
       for (const path of paths) {
-        if (!native.enqueue(path)) throw new Error('无法启动后台下载，请检查系统下载管理器与存储空间');
+        try { if (native.enqueue(path)) continue; } catch (_) {}
+        // 部分设备关闭了系统下载管理器。释放已经排队的任务，改用前台 HTTPS 桥。
+        job.foreground = true;
+        try { localStorage.removeItem(pendingKey); } catch (_) {}
+        for (const queued of paths) { try { native.release(queued); } catch (_) {} }
+        break;
       }
-    } else active = job;
+    }
+  }
+  function cancel() {
+    if (!active) return;
+    active.cancelled = true;
+    finish();
   }
   function committing() {
     // 入库后被系统回收时不能把「再次安装」自动执行两遍。
-    if (native && active) localStorage.setItem(pendingKey, JSON.stringify({...active, committing:true}));
+    if (native && active && !active.foreground) localStorage.setItem(pendingKey, JSON.stringify({...active, committing:true}));
   }
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function foreground() {
@@ -117,14 +128,29 @@
     });
   }
   async function retrieve(part, progress, fallback) {
-    if (!native) return fallback(part, progress);
     const job = active;
+    if (!job) throw new Error('已取消下载');
+    if (!native || job.foreground) return fallback(part, progress);
+    // 系统已判定任务失败、长时间没有字节增长，或读回失败时，只补取当前文件。
+    try {
+      return await readNative(job, part, progress);
+    } catch (e) {
+      if (job !== active || job.cancelled) throw e;
+      try { native.release(part.path); } catch (_) {}
+      progress(0);
+      return fallback(part, progress);
+    }
+  }
+  async function readNative(job, part, progress) {
+    let last = -1, changed = Date.now();
     while (true) {
       await foreground();
       if (job !== active) throw new Error('已取消下载');
       const n = Number(native.status(part.path));
       if (n === -1) break;
       if (n === -2 || !Number.isFinite(n) || n > part.size) throw new Error('系统下载未完成，请检查网络后重试');
+      if (n !== last || n === -3) { last = n; changed = Date.now(); }
+      if (Date.now() - changed > 90000) throw new Error('系统下载超时');
       progress(n);
       await wait(450);
     }
@@ -139,25 +165,28 @@
     }
     return bytes;
   }
-  async function originals(entry, info, fallback, hash, report) {
+  async function originals(entry, info, fallback, hash, report, signal) {
     await loaded;
     const files = parts(entry);
     if (!files) throw new Error('原图与当前版本不匹配');
     await db();
     const total = files.reduce((n, p) => n + p.size, 0);
+    if (signal.aborted) throw new Error('已取消下载');
     begin(entry, true, files, info);
     let done = 0;
     for (const [i, part] of files.entries()) {
+      if (signal.aborted) throw new Error('已取消下载');
       const label = '正在下载原图 · ' + (i + 1) + '/' + files.length;
       const progress = n => n === -3 ? report('等待网络或系统重试') : report(label, Math.floor(100 * (done + n) / total));
       progress(0);
       const bytes = await retrieve(part, progress, fallback);
+      if (signal.aborted) throw new Error('已取消下载');
       report('校验并保存原图 · ' + (i + 1) + '/' + files.length);
       if (bytes.length !== part.size || await hash(bytes) !== part.sha256) throw new Error('原图分片校验失败');
       await cache(part, bytes, hash);
-      if (native) native.release(part.path);
+      if (native) { try { native.release(part.path); } catch (_) {} }
       done += part.size;
     }
   }
-  M.shopMedia = { loaded, parts, upgrade, pending, begin, retrieve, originals, finish, committing, background: !!native };
+  M.shopMedia = { loaded, parts, upgrade, pending, begin, cancel, retrieve, originals, finish, committing, background: !!native };
 })(window);

@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private LotFileBridge bridge;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> shopRequests =
+        new java.util.concurrent.ConcurrentHashMap<>();
     private ValueCallback<Uri[]> filePathCallback;        // 网页 <input type=file> 的回调
     private Handler mainHandler;                          // 主线程 Handler（截图 PixelCopy 用）
 
@@ -270,6 +272,9 @@ public class MainActivity extends Activity {
         if (web != null) {
             web.removeJavascriptInterface("LotFile");
             web.removeJavascriptInterface("CatCard");
+            web.removeJavascriptInterface("CatCardDownloads");
+            for (java.net.HttpURLConnection request : shopRequests.values()) request.disconnect();
+            shopRequests.clear();
             ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();
             web = null;
@@ -309,6 +314,15 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface
+        public void shopCancel(String id) {
+            if (id == null) return;
+            final java.net.HttpURLConnection request = shopRequests.remove(id);
+            if (request != null) new Thread(new Runnable() {
+                @Override public void run() { request.disconnect(); }
+            }).start();
+        }
+
         /* ★ 牌组商店：网页在 file:// 下不能依赖跨域 fetch，这里走原生 HTTPS。
            只允许官方商店域名的 HTTPS 地址；后台线程下载，Base64 回传，不写文件、
            不改网页数据。失败或超限都明确回传，不静默截断。 */
@@ -326,6 +340,9 @@ public class MainActivity extends Activity {
                             err = "不允许的下载地址";
                         } else {
                             conn = (java.net.HttpURLConnection) u.openConnection();
+                            shopRequests.put(id, conn);
+                            final int limit = u.getPath().endsWith("/catalog.json") ? 512 * 1024 : MAX_SHOP_BYTES;
+                            conn.setUseCaches(false);
                             conn.setConnectTimeout(12000);
                             conn.setReadTimeout(25000);
                             conn.setInstanceFollowRedirects(false);
@@ -333,8 +350,8 @@ public class MainActivity extends Activity {
                             int code = conn.getResponseCode();
                             if (code != 200) {
                                 err = "网络错误 " + code;
-                            } else if (conn.getContentLength() > MAX_SHOP_BYTES) {
-                                err = "安装包过大（超过 40 MB）";
+                            } else if (conn.getContentLength() > limit) {
+                                err = "商店文件过大";
                             } else {
                                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                                 java.io.InputStream in = conn.getInputStream();
@@ -344,8 +361,9 @@ public class MainActivity extends Activity {
                                     long lastReport = 0;
                                     boolean tooBig = false;
                                     while ((n = in.read(buf)) != -1) {
+                                        if (!shopRequests.containsKey(id)) return;
                                         total += n;
-                                        if (total > MAX_SHOP_BYTES) { tooBig = true; break; }
+                                        if (total > limit) { tooBig = true; break; }
                                         out.write(buf, 0, n);
                                         long now = android.os.SystemClock.elapsedRealtime();
                                         if (now - lastReport >= 150) {
@@ -353,7 +371,7 @@ public class MainActivity extends Activity {
                                             lastReport = now;
                                         }
                                     }
-                                    if (tooBig) err = "安装包过大（超过 40 MB）";
+                                    if (tooBig) err = "商店文件过大";
                                     else {
                                         shopProgress(id, total);
                                         b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
@@ -365,6 +383,7 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         err = "下载失败，请检查网络";
                     } finally {
+                        if (id != null) shopRequests.remove(id);
                         if (conn != null) try { conn.disconnect(); } catch (Exception e) {}
                     }
                     final String fok = ok, ferr = err, fb64 = b64;

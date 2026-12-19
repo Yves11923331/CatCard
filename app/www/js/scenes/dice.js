@@ -27,19 +27,10 @@
     const [h,s,v]=hsv(colors[i],0);
     return toHex((h+[316,319,45][i])%360, Math.min(1,s*1.14),Math.max(.4,v*.86));
   }
-  const names = [
-    '太阳 月亮 水星 金星 火星 木星 土星 天王星 海王星 冥王星 北交点 南交点',
-    '白羊座 金牛座 双子座 巨蟹座 狮子座 处女座 天秤座 天蝎座 射手座 摩羯座 水瓶座 双鱼座',
-    '第一宫 第二宫 第三宫 第四宫 第五宫 第六宫 第七宫 第八宫 第九宫 第十宫 第十一宫 第十二宫'
-  ].map(s => s.split(' '));
-  const cues = [
-    '自我表达 情绪需求 沟通与思考 爱与价值 行动力 成长机会 责任与边界 自由与变革 想象与理想 深层转变 成长方向 习惯模式',
-    '直接果断 稳健务实 灵活好奇 细腻体贴 热情自信 细致有序 公平协调 深入专注 开放乐观 自律耐心 独立创新 感性包容',
-    '自我形象 金钱与资源 学习与交流 家庭与根基 创作与恋爱 日常与健康 伴侣与合作 亲密与共享 远行与深造 事业与声望 社群与愿景 独处与潜意识'
-  ].map(s => s.split(' '));
+  const lexicon = M.diceLexicon;
 
   // 24 × 24 的线刻图案：不使用可能被系统替换为 emoji 或空框的占星字符。
-  const glyphs = [[
+  const paths = [[
     'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M11 12h2',
     'M16 2a10 10 0 0 0 0 20Q4 12 16 2Z',
     'M7 2q5 8 10 0M17 11a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 16v6m-4-3h8',
@@ -65,7 +56,8 @@
     'M2 5q4-4 5 2v8M7 9q4-11 6-2l2 8c1 7 10 2 6-3s-7 8-12 9',
     'M2 10l5-4 2 4 5-4 2 4 5-4M2 18l5-4 2 4 5-4 2 4 5-4',
     'M5 3q7 9 0 18M19 3q-7 9 0 18M3 12h18'
-  ]].map(group => group.map(path => new Path2D(path)));
+  ]];
+  const glyphs = paths.map(group => group.map(path => new Path2D(path)));
 
   const { sin, cos, PI } = Math, TAU = 2 * PI;
   const rx = ([x,y,z],a) => [x,y*cos(a)-z*sin(a),y*sin(a)+z*cos(a)];
@@ -480,11 +472,71 @@
     };
   }
 
+  // 词典与投掷分别保存位置，查词不触发掷骰。
+  const roles = ['动力','方式','领域'];
+  function symbol(k, v) {
+    return k === 2 ? '<span class="cr-number" aria-hidden="true">'+(v+1)+'</span>' :
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k][v]+'"/></svg>';
+  }
+  function dictionary(root, values, hasRoll) {
+    const get = s => root.querySelector(s), book = get('.cr-book'), panel = get('.cr-scroll');
+    const selected = [0,0,0];
+    let group=0, source, offset;
+    function show(k, v) {
+      group=k; selected[k]=v;
+      const item=lexicon[k][v];
+      const hit = hasRoll() && values[k] === v;
+      get('.cr-home').hidden = !hasRoll() || hit;
+      book.querySelectorAll('[data-group]').forEach((b,i)=>b.setAttribute('aria-pressed',String(k===i)));
+      get('.cr-symbols').innerHTML = lexicon[k].map((it,i)=>
+        `<button type="button" data-meaning="${i}" aria-pressed="${i===v}">${symbol(k,i)}${it.name}</button>`).join('');
+      get('.cr-definition').innerHTML = `<div class="cr-term">${symbol(k,v)}<h2>${item.name}</h2><span>${item.cue}</span>${hit?'<small>本次</small>':''}</div>
+        <div class="cr-words">${item.words.map(w=>'<span>'+w+'</span>').join('')}</div>
+        <p>${item.meaning}</p>
+        <h3>日常情境</h3><p>${item.example}</p>
+        <h3>另一面</h3><p>${item.shadow}</p>
+        <p class="cr-question">${item.question}</p>`;
+      book.scrollTop=0;
+    }
+    book.onclick=e=>{
+      const tab=e.target.closest('[data-group]'), btn=e.target.closest('[data-meaning]');
+      if(tab) { const k=+tab.dataset.group; show(k,selected[k]); }
+      if(btn) {
+        show(group,+btn.dataset.meaning);
+        get('.cr-symbols [aria-pressed=true]').focus({preventScroll:true});
+      }
+    };
+    get('.cr-home').onclick=()=>{show(group,values[group]);get('.cr-symbols [aria-pressed=true]').focus({preventScroll:true});};
+    function open(k, btn) {
+      if (root.getAttribute('aria-busy')==='true') return;
+      source=btn; offset=panel.scrollTop;
+      if(hasRoll()) selected.splice(0,3,...values);
+      panel.hidden=true; book.hidden=false;
+      get('.cr-colors').hidden=true;
+      get('.lib-title').textContent='星骰词典';
+      show(k,selected[k]);
+      get('[data-group="'+k+'"]').focus({preventScroll:true});
+    }
+    get('.cr-result').onclick=e=>{
+      const btn=e.target.closest('[data-lookup]');
+      if(btn) open(+btn.dataset.lookup,btn);
+    };
+    get('.cr-lookup').onclick=e=>open(0,e.currentTarget);
+    return ()=>{
+      if(book.hidden) return false;
+      book.hidden=true; panel.hidden=false;
+      get('.cr-colors').hidden=false; get('.cr-home').hidden=true;
+      get('.lib-title').textContent='星骰'; panel.scrollTop=offset;
+      if(source && source.isConnected && root.closest('.is-active')) source.focus({preventScroll:true});
+      return true;
+    };
+  }
+
   const byId = id => document.getElementById(id);
   function scene(yao) {
     const kinds = yao ? [3] : [0,1,2];
     const values = yao ? [0] : [0,3,6];
-    let root, dice, picker, frame = null, rolled = false;
+    let root, dice, picker, closeBook, frame = null, rolled = false;
     const gem = k => `<canvas width="320" height="320" role="img" data-die="${ids[k]}"></canvas>`;
     const el = sel => root.querySelector(sel);
     function init() {
@@ -496,6 +548,7 @@
       else {
         root.innerHTML = `<div class="lib-head">
           <button type="button" class="btn-mini cr-back">‹ 返回</button><div class="lib-title">星骰</div>
+          <button type="button" class="btn-mini cr-home" hidden>看本次</button>
           <button type="button" class="btn-mini cr-colors" aria-controls="cr-palette" aria-expanded="false">调色</button></div>
           <div class="cr-scroll"><div class="cr-body">
             <button type="button" class="cr-sky" aria-label="同时掷出三颗占星骰">
@@ -506,7 +559,15 @@
             <div class="cr-result" role="status" aria-atomic="true"></div>
             <div id="cr-palette" hidden></div>
             <button type="button" class="cr-roll">三骰同掷</button>
+            <button type="button" class="cr-lookup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>符号词典</button>
+          </div></div>
+          <div class="cr-book" hidden><div class="cr-book-inner">
+            <div class="cr-index"><div class="cr-groups" role="group" aria-label="符号分类">
+              ${roles.map((r,i)=>`<button type="button" data-group="${i}">${labels[i]}<small>${r}</small></button>`).join('')}
+            </div><div class="cr-symbols" role="group" aria-label="选择符号"></div></div>
+            <article class="cr-definition" aria-live="polite"></article>
           </div></div>`;
+        closeBook=dictionary(root,values,()=>rolled);
         el('.cr-back').onclick = () => { if (!back()) M.app.gotoScene('table'); };
         el('.cr-colors').onclick = () => palette(el('#cr-palette').hidden,true);
         el('.cr-sky').onclick = el('.cr-roll').onclick = roll;
@@ -522,7 +583,7 @@
       root.classList.toggle('cr-editing',open);
       el('.cr-scroll').scrollTop=0;
       el('.cr-back').textContent=open ? '取消' : '‹ 返回';
-      el('.cr-result').hidden = open;
+      el('.cr-result').hidden = el('.cr-lookup').hidden = open;
       el('.cr-colors').setAttribute('aria-expanded',String(open));
       el('.cr-colors').textContent = open ? '完成' : '调色';
       el('.cr-roll').textContent = open ? '完成调色' : '三骰同掷';
@@ -530,7 +591,9 @@
       picker(open,commit);
     }
     function back() {
-      if (!root || el('#cr-palette').hidden) return false;
+      if (!root) return false;
+      if (closeBook && closeBook()) return true;
+      if (el('#cr-palette').hidden) return false;
       palette(false);
       return true;
     }
@@ -544,18 +607,22 @@
         const k = kinds[i], v = values[i];
         draw(canvas,k,v,v,1);
         canvas.dataset.value = v+1;
-        canvas.setAttribute('aria-label',labels[k]+'：'+(yao ? (v+1)+'点' : names[k][v]));
+        canvas.setAttribute('aria-label',labels[k]+'：'+(yao ? (v+1)+'点' : lexicon[k][v].name));
       });
       if (yao) return;
       el('.cr-roll').disabled = el('.cr-colors').disabled = false;
       el('.cr-roll').textContent = el('#cr-palette').hidden ? '三骰同掷' : '完成调色';
-      el('.cr-result').innerHTML = `<div class="cr-trio">${values.map((v,i) =>
-        `<div><small>${labels[i]}</small><strong>${rolled ? names[i][v] : ['动力','方式','领域'][i]}</strong></div>`).join('')}</div>` +
-        `<p>${rolled ? `在${cues[2][values[2]]}方面，以${cues[1][values[1]]}的方式，关注${cues[0][values[0]]}。` : '想好一个问题，轻触水晶或下方按钮。'}</p>`;
+      el('.cr-lookup').disabled = false;
+      el('.cr-result').innerHTML = '<div class="cr-trio">'+values.map((v,i) => {
+        const it=lexicon[i][v];
+        return `<button type="button" data-lookup="${i}" aria-label="查阅${labels[i]}${rolled?it.name:''}词义">
+          <small>${labels[i]}</small><strong>${rolled?it.name:roles[i]}</strong>${rolled?`<span>${it.cue}</span>`:''}</button>`;
+      }).join('')+'</div>'+(rolled?'':'<p>想好一个问题，轻触水晶或下方按钮。</p>');
     }
     function roll() {
       init();
       if (!root || frame!==null) return;
+      if (!yao && !el('.cr-book').hidden) return;
       if (!yao && !el('#cr-palette').hidden) { palette(false,true); return; }
       const next = kinds.map(() => RND.int(yao ? 6 : 12));
       function finish() {
@@ -571,7 +638,8 @@
       }
       root.setAttribute('aria-busy','true');
       if (!yao) {
-        el('.cr-roll').disabled = el('.cr-colors').disabled = true;
+        el('.cr-roll').disabled = el('.cr-colors').disabled = el('.cr-lookup').disabled = true;
+        root.querySelectorAll('[data-lookup]').forEach(btn=>btn.disabled=true);
         el('.cr-roll').textContent = '投掷中…';
       }
       let start;

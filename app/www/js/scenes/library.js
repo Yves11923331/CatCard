@@ -12,6 +12,7 @@
   const UI = global.MoKa.ui;
 
   const pages = {};
+  let shopDeckId = null;
   let currentDeckId = null;   // deck 页正在查看的牌组
   let editingCardId = null;   // card 页正在编辑的猫卡 (null=新建)
 
@@ -47,10 +48,15 @@
     if (hideManual()) return true;   // 说明弹层开着 → 返回键先关它（不是关整个牌库）
     if (pages.editor.classList.contains('is-active') && global.MoKa.editor) { global.MoKa.editor.back(); return true; }
     if (pages.back.classList.contains('is-active')) { leaveBackGuarded(); return true; }   // 回它进来的地方（有改动先问）
-    if (pages.deck.classList.contains('is-active')) { goHome(); return true; }
+    if (pages.deck.classList.contains('is-active')) { leaveDeck(); return true; }
     return false;
   }
-  function goHome() { currentDeckId = null; go('home'); renderHome(); }
+  function leaveDeck() {
+    const fromShop = shopDeckId && shopDeckId === currentDeckId;
+    goHome();
+    if (fromShop) global.MoKa.app.gotoScene('shop');
+  }
+  function goHome() { shopDeckId = null; currentDeckId = null; go('home'); renderHome(); }
   function goDeck(deckId) { currentDeckId = deckId; go('deck'); renderDeckList(); }
   /* ★ 2026-10-11「鲸造」重构：编辑猫卡整页移交给 scenes/editor.js（单屏编辑器）。
      这里只做转发，牌组页点卡 / 添加猫卡都走这个入口。 */
@@ -524,7 +530,7 @@
     // 整页重渲染
     pages.deck.innerHTML = html;
 
-    pages.deck.querySelector('#btn-back-home').addEventListener('click', goHome);
+    pages.deck.querySelector('#btn-back-home').addEventListener('click', leaveDeck);
     pages.deck.querySelector('#btn-rename-deck').addEventListener('click', onRenameDeck);
     pages.deck.querySelector('#btn-deck-settings').addEventListener('click', function () { goBack(currentDeckId, 'deck'); });
     const mnBtn = pages.deck.querySelector('#btn-deck-manual');
@@ -869,6 +875,8 @@
     init,
     goHome,
     goDeck,
+    fromShop(id) { shopDeckId = id; goDeck(id); },
+    clearShopOrigin() { shopDeckId = null; },
     goCard,
     goBack, leaveBack,
     showManual, hideManual,
