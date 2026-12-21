@@ -5116,6 +5116,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .shop-switches [aria-checked=true] span { background:var(--accent); }
 .shop-switches [aria-checked=true] span::after { transform:translateX(16px); }
 .shop-original { text-align:center; color:var(--ink-2); font-size:13px; margin-top:14px; border-top:1px solid var(--line); padding-top:14px; }
+.shop-original .shop-install + .shop-install { margin-top:8px; }
 .shop-hint, .shop-foot { font-size:12px; text-align:center; color:var(--ink-2); line-height:1.65; margin-top:8px; text-wrap:pretty; }
 .shop-hint.is-note { margin-bottom:0; text-align:left; }
 .shop-foot { margin-top:15px; text-wrap:balance; }

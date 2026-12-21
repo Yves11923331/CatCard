@@ -597,14 +597,21 @@
   function originalHTML(d, info) {
     const deck = info.managed && D.findDeck ? D.findDeck(info.deckId) : null;
     const parts = media && media.parts(d, deck);
-    if (!parts) return '';
-    const size = parts.reduce((n, p) => n + p.size, 0);
+    const used = media && media.usage ? media.usage(d) : {done: 0, total: 0, bytes: 0};
+    if (!parts && !used.done) return '';
+    const size = parts ? parts.reduce((n, p) => n + p.size, 0) : 0;
     const hasBase = info.managed && info.version === d.version;
-    const label = !size ? '原始 PNG 已离线保存' : !hasBase ? '安装当前版后，可另选原图 · ' + fmtSize(size) :
-      '下载原始 PNG · ' + fmtSize(size);
-    return '<div class="shop-original">' + (size && hasBase ?
-      '<button type="button" class="shop-install is-secondary" data-shop-original="' + UI.esc(d.id) + '"' +
-      (state.busy || state.loading || offline() ? ' disabled' : '') + '>' + label + '</button>' : '<b>' + label + '</b>') +
+    const label = !parts ? '原图缓存仍在，可卸载' : !size ? '原始 PNG 已离线保存' :
+      !hasBase ? '安装当前版后，可另选原图 · ' + fmtSize(size) : '下载原始 PNG · ' + fmtSize(size);
+    let action = '<b>' + label + '</b>';
+    if (parts && size && hasBase) {
+      action = '<button type="button" class="shop-install is-secondary" data-shop-original="' + UI.esc(d.id) + '"' +
+        (state.busy || state.loading || offline() ? ' disabled' : '') + '>' + label + '</button>';
+    }
+    const remove = used.done ?
+      '<button type="button" class="shop-install is-secondary" data-shop-original-remove="' + UI.esc(d.id) + '"' +
+      (state.busy || state.loading ? ' disabled' : '') + '>卸载原图 · ' + fmtSize(used.bytes) + '</button>' : '';
+    return '<div class="shop-original">' + action + remove +
       '<div class="shop-hint">放大看原图，保留原始边框。四套光锥共享缓存，导出仍用基础包图片。' +
       (size ? '建议使用 Wi-Fi。' : '') + '</div></div>';
   }
@@ -776,9 +783,32 @@
       }
       return;
     }
+    if (t.matches('[data-shop-original-remove]')) {
+      uninstallOriginals(id, info);
+      return;
+    }
     if (t.matches('[data-shop-install],[data-shop-original]')) {
       install(state.entries.find(d=>d.id===id),!!t.dataset.shopOriginal);
     }
+  }
+  function uninstallOriginals(id, info) {
+    const entry = state.entries.find(d => d.id === id);
+    const used = entry && media && media.usage ? media.usage(entry) : null;
+    if (!entry || !used || !used.done || state.busy) return;
+    UI.confirmDialog({
+      icon: '⚠', title: '卸载原始 PNG？',
+      sub: '会删除这副牌已缓存的原始大图（约 ' + fmtSize(used.bytes) + '）。牌面回到基础包图片，之后可重新下载。四套光锥共享原图缓存，共用分片会一并移除。',
+      okText: '卸载', cancelText: '保留'
+    }).then(async function (ok) {
+      if (!ok) return;
+      try {
+        const r = await media.uninstall(entry);
+        UI.toast(r.removed ? '已卸载原图，释放 ' + fmtSize(r.freed) + '，可重新下载' : '没有可卸载的原图');
+      } catch (e) {
+        UI.toast('卸载原图失败：' + String(e && e.message || e));
+      }
+      render();
+    });
   }
   function open() {
     if (!ensurePage()) return;

@@ -75,6 +75,55 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     dom.window.close();
   }
 
+  console.log('== 1c. 原图卸载：删自己用到的分片，共用图片保留');
+  {
+    const dom = new JSDOM(stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')), { url: 'http://localhost/', runScripts: 'dangerously' });
+    const w = dom.window;
+    const partsMap = new Map([['p0', 1], ['p1', 1]]);
+    const imagesMap = new Map([['h1', 1], ['h2', 1], ['h3', 1]]);
+    const store = map => ({
+      getAllKeys() { const r = {}; setImmediate(() => { r.result = [...map.keys()]; r.onsuccess && r.onsuccess({ target: r }); }); return r; },
+      delete(k) { map.delete(k); }
+    });
+    w.indexedDB = { open() {
+      const r = {};
+      setImmediate(() => {
+        r.result = {
+          transaction() {
+            const tx = { error: null, objectStore(name) { return store(name === 'parts' ? partsMap : imagesMap); } };
+            setImmediate(() => tx.oncomplete && tx.oncomplete());
+            return tx;
+          },
+          close() {}
+        };
+        r.onsuccess && r.onsuccess({ target: r });
+      });
+      return r;
+    } };
+    w.MoKa = {
+      data: { imgHash: s => s },
+      originalsV1: {
+        decks: { lc: { sha256: 'base', parts: [0, 1] }, lc3: { sha256: 'b3', parts: [0] } },
+        parts: [
+          { sha256: 'p0', size: 100, images: [{ preview: 'h1' }, { preview: 'h2' }] },
+          { sha256: 'p1', size: 200, images: [{ preview: 'h2' }, { preview: 'h3' }] }
+        ]
+      }
+    };
+    w.eval(fs.readFileSync(path.join(ROOT, 'js/shop-media.js'), 'utf8'));
+    const SM = w.MoKa.shopMedia;
+    await SM.loaded;
+    ok(SM.usage({ id: 'lc' }).done === 2 && SM.usage({ id: 'lc' }).bytes === 300, '已缓存原图按分片统计用量');
+    ok(SM.parts({ id: 'lc', sha256: 'base' }).length === 0, '全部缓存时没有待下载分片');
+    const r = await SM.uninstall({ id: 'lc3' });
+    ok(r.removed === 1 && r.freed === 100, '卸载只删除这副牌用到的分片并统计释放量');
+    ok(!partsMap.has('p0') && partsMap.has('p1'), '共用分片表中只删除被卸载的分片');
+    ok(!imagesMap.has('h1') && imagesMap.has('h2') && imagesMap.has('h3'), '独占原图删除，仍被其他分片共用的图片保留');
+    ok(SM.usage({ id: 'lc3' }).done === 0 && SM.parts({ id: 'lc3', sha256: 'b3' }).length === 1, '卸载后回到可重新下载状态');
+    ok(SM.usage({ id: 'lc' }).done === 1, '合集只少了被卸载的共用分片');
+    dom.window.close();
+  }
+
   console.log('== 2. 抽屉入口、独立商店场景、下载安装与错误路径');
   const html = stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
   const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });

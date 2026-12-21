@@ -45,6 +45,45 @@
     if (d.sha256 !== entry.sha256 && verified !== entry.sha256 && !deckMatches(deck)) return null;
     return d.parts.map(i => index.parts[i]).filter(p => !ready.has(p.sha256));
   }
+  // 这副牌已缓存的原图分片（四套光锥共享缓存，按各自分片表计数）。
+  function usage(entry) {
+    const d = index.decks[entry.id];
+    if (!d) return {done: 0, total: 0, bytes: 0};
+    let done = 0, bytes = 0;
+    d.parts.forEach(i => {
+      const p = index.parts[i];
+      if (p && ready.has(p.sha256)) { done++; bytes += p.size || 0; }
+    });
+    return {done: done, total: d.parts.length, bytes: bytes};
+  }
+  // 卸载这副牌用到的原图分片；图片只在该分片没有其他已缓存分片共用时删除。
+  async function uninstall(entry) {
+    const d = index.decks[entry.id];
+    if (!d) return {removed: 0, freed: 0};
+    await loaded;
+    const picked = d.parts.filter(i => index.parts[i] && ready.has(index.parts[i].sha256));
+    if (!picked.length) return {removed: 0, freed: 0};
+    const drop = new Set(picked.map(i => index.parts[i].sha256));
+    const dropImages = new Set();
+    const keepImages = new Set();
+    picked.forEach(i => index.parts[i].images.forEach(im => dropImages.add(im.preview)));
+    index.parts.forEach(p => {
+      if (!drop.has(p.sha256) && ready.has(p.sha256)) p.images.forEach(im => keepImages.add(im.preview));
+    });
+    const deleteImages = [...dropImages].filter(k => !keepImages.has(k));
+    const database = await db();
+    await new Promise((resolve, reject) => {
+      const tx = database.transaction(['parts', 'images'], 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error || new Error('原图卸载失败'));
+      tx.onerror = () => reject(tx.error || new Error('原图卸载失败'));
+      const ps = tx.objectStore('parts'), is = tx.objectStore('images');
+      drop.forEach(k => ps.delete(k));
+      deleteImages.forEach(k => is.delete(k));
+    });
+    drop.forEach(k => ready.delete(k));
+    return {removed: picked.length, freed: picked.reduce((n, i) => n + (index.parts[i].size || 0), 0)};
+  }
   // 原图与分片完成标记必须同时提交；断电不留下半个成功分片。
   async function cache(part, bytes, hash) {
     const zip = await win.JSZip.loadAsync(bytes);
@@ -203,5 +242,5 @@
       done += part.size;
     }
   }
-  M.shopMedia = { loaded, parts, upgrade, pending, begin, cancel, retrieve, originals, finish, committing, background: !!native };
+  M.shopMedia = { loaded, parts, usage, uninstall, upgrade, pending, begin, cancel, retrieve, originals, finish, committing, background: !!native };
 })(window);
