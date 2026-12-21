@@ -1689,6 +1689,35 @@
     return base + '(' + i + ')';
   }
 
+  // 牌组说明（随牌组走，不再只认内置注册表）。未知字段在入口处丢掉，限制大小避免撑爆本机存储。
+  function cleanManual(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    function clip(v, n) { return typeof v === 'string' ? (v.length > n ? v.slice(0, n) : v) : ''; }
+    const title = clip(m.title, 120);
+    const sections = [];
+    (Array.isArray(m.sections) ? m.sections : []).slice(0, 40).forEach(function (sec) {
+      if (!sec || typeof sec !== 'object') return;
+      const o = {};
+      const st = clip(sec.title, 120);
+      if (st) o.title = st;
+      if (sec.kind === 'spread') {
+        o.kind = 'spread';
+        o.layouts = (Array.isArray(sec.layouts) ? sec.layouts : []).slice(0, 12).map(function (L) {
+          if (!L || typeof L !== 'object') return null;
+          return {
+            name: clip(L.name, 80),
+            shape: L.shape === 'diamond' ? 'diamond' : 'row',
+            slots: (Array.isArray(L.slots) ? L.slots : []).slice(0, 16).map(function (x) { return clip(x, 80); })
+          };
+        }).filter(Boolean);
+      }
+      const body = clip(sec.body, 20000);
+      if (body) o.body = body;
+      if (o.title || o.body || (o.layouts && o.layouts.length)) sections.push(o);
+    });
+    return (title || sections.length) ? { title: title, sections: sections } : null;
+  }
+
   // 普通导入和商店共用字段白名单、样式补全与符号清理，不继承来源标记。
   function importedContent(deckObj, name) {
     const copy = {
@@ -1701,6 +1730,7 @@
       faceEdge: deckObj.faceEdge !== false,
       useRev: !!deckObj.useRev,
       hiRes: !!deckObj.hiRes,          // 牌组级：是否存高清大图（随导出/导入一起走）
+      manual: cleanManual(deckObj.manual),   // 牌组自己的说明（随牌组走）
       cards: deckObj.cards.map(function (c) {
         var nc = withCardStyle(Object.assign({}, c));
         nc.id = uid('card');
@@ -1814,6 +1844,7 @@
       faceEdge: d.faceEdge !== false,
       useRev: !!d.useRev,
       hiRes: !!d.hiRes,
+      manual: cleanManual(d.manual),
       cards: d.cards.map(function (c) {
         return Object.assign({}, c, { id: uid('card') });
       })
@@ -1984,7 +2015,7 @@
 
   global.MoKa = global.MoKa || {};
   global.MoKa.data = {
-    uid, clone,
+    uid, clone, cleanManual,
     initImages, ready, flushPersist,
     imageStoreMode: function () { return useIdb ? 'idb' : 'inline'; },   // 'idb'=IndexedDB 无容量限制；'inline'=内嵌 localStorage(约 5MB 上限)
     listDecks, listDeckSummaries, findDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,

@@ -57,6 +57,24 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     dom.window.close();
   }
 
+  console.log('== 1b. 原图入口按牌面自检（不再依赖新整包白名单）');
+  {
+    const dom = new JSDOM(stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')), { url: 'http://localhost/', runScripts: 'dangerously' });
+    const w = dom.window;
+    w.MoKa = {
+      data: { imgHash: s => s === 'preview-a' ? 'h1' : 'zz' },
+      originalsV1: { decks: { lc: { sha256: 'base', parts: [0] } }, parts: [{ sha256: 'p0', size: 1, images: [{ preview: 'h1' }] }] }
+    };
+    w.eval(fs.readFileSync(path.join(ROOT, 'js/shop-media.js'), 'utf8'));
+    const SM = w.MoKa.shopMedia;
+    const entry = { id: 'lc', sha256: 'new-not-whitelisted' };
+    ok(SM.parts({ id: 'lc', sha256: 'base' })?.length === 1, '基准包不装牌组也显示原图入口');
+    ok(SM.parts(entry) === null, '未知整包且未装牌组时不显示原图入口');
+    ok(SM.parts(entry, { cards: [{ image: 'preview-a' }] })?.length === 1, '已装牌组的牌面命中内置索引，就显示原图入口（无需新白名单）');
+    ok(SM.parts(entry, { cards: [{ image: 'preview-b' }] }) === null, '牌面不命中内置索引时仍不显示原图入口');
+    dom.window.close();
+  }
+
   console.log('== 2. 抽屉入口、独立商店场景、下载安装与错误路径');
   const html = stripScripts(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
   const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });

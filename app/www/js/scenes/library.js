@@ -411,7 +411,9 @@
      理由：它是"这副内置牌"的说明，不该占用户的 localStorage；
      克隆/导入出来的牌组没有 builtinKey，自然就没有说明书，正合语义。 */
   function deckManual(deck) {
-    if (!deck || !deck.builtinKey) return null;
+    if (!deck) return null;
+    if (deck.manual) return deck.manual;          // 商店 / 导入牌组自带说明
+    if (!deck.builtinKey) return null;
     const B = global.MoKaBuiltinDecks || [];
     for (let i = 0; i < B.length; i++) {
       if (B[i] && B[i].key === deck.builtinKey) return B[i].manual || null;

@@ -106,7 +106,7 @@
 
   /* ============ 导出 ============ */
   function buildSingleJson(deck) {
-    return JSON.stringify({
+    const out = {
       app: 'moka', kind: 'moka-deck-v1', ver: 1, exportedAt: new Date().toISOString(),
       deck: {
         name: deck.name,
@@ -114,14 +114,14 @@
         backTemplate: deck.backTemplate || null,
         backColor: deck.backColor || '#8a7a3a',
         useRev: !!deck.useRev,
-        hiRes: !!deck.hiRes,          // 牌组级开关：是否存了高清大图
-        // ★ 2026-09-21：纸边两个开关以前整段漏了 —— 关掉纸边再导出/导入，设定静默回退成"开"。
-        //   牌组级字段的完整清单见 data.js cloneDeck 上的注释，三处要一起加。
+        hiRes: !!deck.hiRes,
         backEdge: deck.backEdge !== false,
         faceEdge: deck.faceEdge !== false,
         cards: deck.cards.map(function (c) { return JSON.parse(JSON.stringify(c)); })
       }
-    });
+    };
+    if (deck.manual) out.deck.manual = deck.manual;
+    return JSON.stringify(out);
   }
   // UTF-8 文本 → base64（走二进制通道要用）
   function utf8ToB64(str) {
@@ -213,6 +213,7 @@
         cards: []
       }
     };
+    if (deck.manual) manifest.deck.manual = deck.manual;
     put(deck.backImage, manifest.deck, 'backImagePath', manifest.images);
     deck.cards.forEach(function (c) {
       const card = JSON.parse(JSON.stringify(c));
@@ -427,6 +428,7 @@
         hiRes: !!dk.hiRes,
         backEdge: dk.backEdge !== false,        // ★ 缺字段的老包 → 按默认"开"
         faceEdge: dk.faceEdge !== false,
+        manual: dk.manual || null,
         cards: cards
       });
       return { kind: 'decks', decks: decks };
@@ -445,7 +447,7 @@
           card.imageHi = imgHi || null;
           cards.push(card);
         }
-        decks.push({ name: d0.name, backImage: back, backTemplate: d0.backTemplate || null, backColor: d0.backColor || '#8a7a3a', useRev: !!d0.useRev, hiRes: !!d0.hiRes, backEdge: d0.backEdge !== false, faceEdge: d0.faceEdge !== false, cards: cards });
+        decks.push({ name: d0.name, backImage: back, backTemplate: d0.backTemplate || null, backColor: d0.backColor || '#8a7a3a', useRev: !!d0.useRev, hiRes: !!d0.hiRes, backEdge: d0.backEdge !== false, faceEdge: d0.faceEdge !== false, manual: d0.manual || null, cards: cards });
       }
       return { kind: 'decks', decks: decks };
     }
@@ -574,7 +576,7 @@
     // 下划线结尾 = 本项目的"走查钩子"约定（走查要直接验 ZIP 往返，不想绕文件桥）
     exportZip_: exportZip, hydrateZip_: hydrateZip,
     // manifest 的构造/还原是纯函数，走查直接喂假 put / 假 resolvePath 就能验
-    buildZipManifest_: buildZipManifest, hydrateManifest_: hydrateManifest,
+    buildSingleJson_: buildSingleJson, buildZipManifest_: buildZipManifest, hydrateManifest_: hydrateManifest,
     makeZipPut_: makeZipPut,
     // ★ 走查钩子：导出前的"图片还没补回来"判据（纯函数）
     exportBlockReason_: exportBlockReason, unhydratedImages_: unhydratedImages };

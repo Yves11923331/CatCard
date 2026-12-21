@@ -26,9 +26,23 @@
     });
   }
   const loaded = loadKeys().catch(() => {});
-  function parts(entry) {
+  // 已装牌组按当前牌面逐张核对内置原图索引：换牌背、文案或样式后，
+  // 不需要为每一个新整包再发一次应用更新。
+  function deckMatches(deck) {
+    if (!deck || !Array.isArray(deck.cards)) return false;
+    const hash = M.data && M.data.imgHash;
+    if (typeof hash !== 'function') return false;
+    return deck.cards.some(card => {
+      if (!card || typeof card.image !== 'string') return false;
+      try { return known.has(hash(card.image)); } catch (_) { return false; }
+    });
+  }
+  function parts(entry, deck) {
     const d = index.decks[entry.id];
-    if (!d || d.sha256 !== entry.sha256) return null;
+    // 整包校验值只用于未装牌组时的入口提示和旧版本兼容；不能由联网清单自行声明。
+    const verified = M.originalsV1Compatible?.[entry.id];
+    if (!d || !entry.sha256) return null;
+    if (d.sha256 !== entry.sha256 && verified !== entry.sha256 && !deckMatches(deck)) return null;
     return d.parts.map(i => index.parts[i]).filter(p => !ready.has(p.sha256));
   }
   // 原图与分片完成标记必须同时提交；断电不留下半个成功分片。
@@ -167,7 +181,8 @@
   }
   async function originals(entry, info, fallback, hash, report, signal) {
     await loaded;
-    const files = parts(entry);
+    const deck = info && info.deckId && M.data && M.data.findDeck ? M.data.findDeck(info.deckId) : null;
+    const files = parts(entry, deck);
     if (!files) throw new Error('原图与当前版本不匹配');
     await db();
     const total = files.reduce((n, p) => n + p.size, 0);

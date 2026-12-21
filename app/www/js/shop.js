@@ -67,7 +67,7 @@
       });
       return o;
     });
-    return fnv1a(JSON.stringify({
+    const payload = {
       name: deck.name || '',
       backImage: D.imgHash(deck.backImage) || '',
       backTemplate: deck.backTemplate || null,
@@ -77,7 +77,10 @@
       useRev: !!deck.useRev,
       hiRes: !!deck.hiRes,
       cards: cards
-    }));
+    };
+    // 只在有说明时写入，老牌组的指纹保持不变。
+    if (deck.manual) payload.manual = deck.manual;
+    return fnv1a(JSON.stringify(payload));
   }
   function verParts(v) {
     return String(v == null ? '' : v).split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -592,7 +595,8 @@
       (state.task && !state.task.signal.aborted ? '<button type="button" data-shop-cancel>取消下载</button>' : '') + '</div>';
   }
   function originalHTML(d, info) {
-    const parts = media && media.parts(d);
+    const deck = info.managed && D.findDeck ? D.findDeck(info.deckId) : null;
+    const parts = media && media.parts(d, deck);
     if (!parts) return '';
     const size = parts.reduce((n, p) => n + p.size, 0);
     const hasBase = info.managed && info.version === d.version;

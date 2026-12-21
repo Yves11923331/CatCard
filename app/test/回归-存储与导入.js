@@ -221,6 +221,35 @@ async function testReimport(backend) {
   assert.equal(reopened.data.findDeck(same.id).cards[0].image, PNG, '新会话应从图片库加载原图');
 }
 
+async function testManual(backend) {
+  const storage = makeStorage();
+  const idb = backend === 'idb' ? makeIdb() : undefined;
+  const { data, io } = await boot(storage, idb);
+  const manual = {
+    title: '测试牌组 · 使用说明',
+    sections: [
+      { title: '怎么读', body: '# 小标题\n- 条目\n> 批注' },
+      { title: '牌阵', kind: 'spread', layouts: [{ name: '三张', shape: 'row', slots: ['一', '二', '三'] }] }
+    ]
+  };
+  const imported = data.importDeck({ name: '说明牌组', cards: [{ name: '测试卡', image: PNG }], manual });
+  assert.equal(imported.manual.title, manual.title, '导入牌组保留自己的说明');
+  assert.equal((await data.flushPersist()).ok, true);
+  const reopened = await boot(storage, idb);
+  const saved = reopened.data.findDeck(imported.id);
+  assert.equal(saved.manual.sections.length, 2, '重开后说明仍在牌组里');
+  const single = JSON.parse(io.buildSingleJson_(saved));
+  assert.equal(single.deck.manual.title, manual.title, 'JSON 导出带牌组说明');
+  const zm = io.buildZipManifest_(saved, () => {});
+  assert.equal(zm.deck.manual.title, manual.title, 'ZIP 导出带牌组说明');
+  const hydrated = await io.hydrateManifest_({ kind: 'moka-deck-v1', deck: { name: 'x', cards: [], manual } }, async () => null);
+  assert.equal(hydrated.decks[0].manual.sections.length, 2, '解包导入保留牌组说明');
+  const dirty = data.cleanManual({ title: 'x'.repeat(500), sections: [{ body: 123 }, { title: 'ok', body: '# 合法' }], extra: 'drop' });
+  assert.equal(dirty.title.length, 120, '说明标题限长');
+  assert.equal(dirty.sections.length, 1, '说明丢弃空段与未知字段');
+  assert.equal(dirty.extra, undefined, '未知字段不进牌组');
+}
+
 async function testFailedMetaGc(backend) {
   const storage = makeStorage();
   const idb = backend === 'idb' ? makeIdb() : undefined;
@@ -334,6 +363,7 @@ const cases = [
     [`${backend}：删除后同会话重导相同图片并重开`, () => testReimport(backend)],
     [`${backend}：主元数据写失败，GC 保留旧引用`, () => testFailedMetaGc(backend)]
   ]),
+  ...['idb', 'ls'].map(backend => [`${backend}：牌组说明随导入导出与重开保留`, () => testManual(backend)]),
   ...[['new', '单组新建'], ['append', '单组追加'], ['multi', '多组导入']].flatMap(([route, title]) =>
     [['success', '成功'], ['meta', '主元数据写失败'], ['image', '图片写失败']].map(([outcome, label]) =>
       [`${title}：等待落盘，${label}`, () => testImport(route, outcome)]))
