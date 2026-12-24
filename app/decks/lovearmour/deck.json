@@ -547,5 +547,7 @@
    "faceText": null,
    "styleKey": "lovearmour"
   }
- ]
+ ],
+ "backEdge": false,
+ "faceEdge": false
 }

@@ -20,6 +20,8 @@
       addIfMissing: true,
       seed: true,
       hidden: false,
+      backEdge: false,
+      faceEdge: false,
       symbols: "none",
       retiredNames: ["压抑", "隔离", "退行", "抵消", "投射", "内摄", "转向自身", "反向形成", "反转", "升华", "置换", "认同攻击者", "利他性屈从", "否认", "自我约束", "禁欲", "躁狂防御", "分裂", "投射性认同"],
       cardStyle: { "kwOn": false, "nameVy": 88, "nameH": "c", "nameFs": 78, "nameBgStyle": "plain", "nameFont": "song", "nameWeight": 600, "nameColor": "#43331f", "kwBgStyle": "plain", "autoFit": true, "nameBg": "#ffffff", "nameBgA": 72, "kwFs": 76, "kwVy": 9, "kwH": "c", "kwWeight": 700, "kwFont": "song", "kwColor": "#6b5637" },
