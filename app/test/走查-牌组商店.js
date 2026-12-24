@@ -151,7 +151,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       app: 'moka', kind: 'moka-deck-v1', ver: 2, exportedAt: '2026-12-16T00:00:00.000Z',
       images: { 'images/0.png': 'image/png' },
       deck: {
-        name: '商店测试牌组',
+        name: opts.name || '商店测试牌组',
         backImagePath: opts.badPath ? '../evil.png' : 'images/0.png',
         backTemplate: null, backColor: '#8a7a3a', useRev: false, hiRes: false,
         backEdge: true, faceEdge: true,
@@ -470,6 +470,42 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     w.__catcardShopRecv(rid, '0', '', '网络错误');
     await waitFor(() => !S._state.loading, '刷新失败');
     ok(w.document.querySelector('.shop-warn') && w.document.querySelector('.shop-install:not(:disabled)'), '刷新失败保留可用清单');
+  }
+
+  console.log('== 11. 并发下载：两副牌同时进行');
+  {
+    const packA = await makePack({ name: '并发一号' });
+    const packB = await makePack({ name: '并发二号' });
+    const entryA = { id:'conca', name:'并发一号', version:'1.0.0', author:'猫卡', summary:'a', tags:[], cardCount:2, size:packA.length, sha256:hashOf(packA), cover:'covers/a.png', pack:'packs/conca/1.0.0.zip', minAppVersion:'3.0.5' };
+    const entryB = { id:'concb', name:'并发二号', version:'1.0.0', author:'猫卡', summary:'b', tags:[], cardCount:2, size:packB.length, sha256:hashOf(packB), cover:'covers/b.png', pack:'packs/concb/1.0.0.zip', minAppVersion:'3.0.5' };
+    responses[baseUrl + entryA.pack] = packA;
+    responses[baseUrl + entryB.pack] = packB;
+    activateCatalog('1.3.0', goodBytes, [entryA, entryB]);
+    w.CatCard.shopFetch = (id, url) => { const b = responses[url]; if (b) w.__catcardShopRecv(id, '1', Buffer.from(b).toString('base64'), ''); else w.__catcardShopRecv(id, '0', '', '404'); };
+    w.document.querySelector('.shop-refresh').click();
+    await waitFor(() => !S._state.loading && w.document.querySelector('[data-store-id="conca"]'), '清单含三副');
+    const held = {};
+    w.CatCard.shopFetch = (id, url) => { held[url] = id; };
+    const openAndInstall = (id) => {
+      const head = w.document.querySelector('[data-shop-toggle="' + id + '"]');
+      head.click();
+      const btn = w.document.querySelector('[data-store-id="' + id + '"] .shop-install');
+      btn.click();
+    };
+    openAndInstall('conca');
+    openAndInstall('concb');
+    await waitFor(() => Object.keys(S._state.jobs).length === 2 && Object.keys(held).length === 2, '两副同时进入下载');
+    ok(w.document.querySelectorAll('.shop-status').length === 2, '两副各有独立进度条');
+    ok(!!S._state.jobs.conca && !!S._state.jobs.concb, 'state.jobs 里两个任务并存');
+    const idA = held[baseUrl + entryA.pack], idB = held[baseUrl + entryB.pack];
+    w.__catcardShopRecv(idA, '1', Buffer.from(packA).toString('base64'), '');
+    await waitFor(() => !S._state.jobs.conca, 'A 完成');
+    ok(!!S._state.jobs.concb, 'A 完成后 B 仍在下载');
+    w.__catcardShopRecv(idB, '1', Buffer.from(packB).toString('base64'), '');
+    await waitFor(() => S._state.busy === null, 'B 也完成');
+    const names = D.listDecks().map(d => d.name);
+    ok(names.indexOf('并发一号') >= 0 && names.indexOf('并发二号') >= 0, '两副都安装进牌库');
+    ok(!S._state.errors.conca && !S._state.errors.concb, '两副都无错误');
   }
 
   console.log('\n----------------------------------------');

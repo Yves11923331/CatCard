@@ -19,9 +19,212 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.3.2';
+  const VERSION = '3.3.10';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '382';
+  const BUILD = '390';
+
+  /* ---------------- 新版本红点 / 更新弹窗 ----------------
+     检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
+     点红点 → 弹窗显示最新版本号和「下载」；下载中显示进度条 + 百分比；
+     下完后弹窗里出现「安装」，由用户手动点，原生层拉起系统安装器。
+     下载交给系统 DownloadManager，切到后台/退出 App 都不会中断；
+     每次进入设置都读取已有任务，回来接着显示进度或安装按钮。 */
+  let updateInfo = null, updateTried = false, updatePromise = null;
+  let updState = null, updTimer = null;
+  function versionParts(v) {
+    return String(v || '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+  }
+  function versionGreater(a, b) {
+    a = versionParts(a); b = versionParts(b);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+    }
+    return false;
+  }
+  function newerThanCurrent(info) {
+    if (!info) return false;
+    if (info.code) return Number(info.code) > Number(BUILD);
+    if (info.version) return versionGreater(info.version, VERSION);
+    return false;
+  }
+  function paintUpdate() {
+    const page = document.getElementById('set-page');
+    if (!page) return;
+    const dot = page.querySelector('#ver-dot');
+    if (dot) dot.hidden = !(updateInfo && newerThanCurrent(updateInfo));
+  }
+  function checkUpdate() {
+    if (updatePromise) return updatePromise;
+    const shop = global.MoKa.shop;
+    if (!shop || typeof shop.latestApp !== 'function') return Promise.resolve(null);
+    updatePromise = shop.latestApp().then(function (info) {
+      updateInfo = info; paintUpdate(); paintUpdDialog(); return info;
+    }).catch(function () { return null; }).then(function (info) {
+      updateTried = true;
+      updatePromise = null;
+      return info;
+    });
+    return updatePromise;
+  }
+  function openExternal(url) {
+    if (!url) return;
+    try {
+      if (global.CatCard && typeof global.CatCard.openUrl === 'function') { global.CatCard.openUrl(url); return; }
+    } catch (e) {}
+    try { global.open(url, '_blank', 'noopener'); } catch (e) {}
+  }
+
+  /* 原生层只给版本字符串：旧版本（已装完的）任务一律不弹，避免更新到新版本后
+     还弹出上一版的「下载完成」。 */
+  function relevantStatus(st) {
+    if (!st || !st.state || st.state === 'none') return null;
+    if (st.version && !versionGreater(st.version, VERSION)) return null;
+    return st;
+  }
+  function readUpdateStatus() {
+    try {
+      if (global.CatCardDownloads && typeof global.CatCardDownloads.updateStatus === 'function') {
+        const v = JSON.parse(global.CatCardDownloads.updateStatus() || 'null');
+        return v && typeof v === 'object' ? v : null;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function isTransferState(st) {
+    return !!st && (st.state === 'running' || st.state === 'paused');
+  }
+  function updMask() { return document.getElementById('upd-dialog-mask'); }
+  function closeUpdDialog() {
+    if (updTimer) { clearTimeout(updTimer); updTimer = null; }
+    const mask = updMask();
+    if (mask) mask.remove();
+  }
+  function ensureUpdDialog() {
+    const old = updMask();
+    if (old) return old;
+    const root = document.getElementById('overlay-root');
+    if (!root) return null;
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.id = 'upd-dialog-mask';
+    mask.innerHTML =
+      '<div class="dialog upd-dialog" id="upd-dialog">' +
+        '<div class="dialog-title" id="upd-dialog-title">发现新版本</div>' +
+        '<div class="dialog-sub" id="upd-dialog-sub"></div>' +
+        '<div class="upd-dialog-body" id="upd-dialog-body">' +
+          '<progress class="upd-progress" id="upd-dialog-bar" max="100"></progress>' +
+          '<div class="upd-dialog-pct" id="upd-dialog-pct"></div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary" id="upd-dialog-action">下载</button>' +
+        '<button type="button" class="btn btn-ghost" id="upd-dialog-close">稍后</button>' +
+      '</div>';
+    root.appendChild(mask);
+    mask.querySelector('#upd-dialog-action').addEventListener('click', function () {
+      const st = relevantStatus(updState);
+      if (st && st.state === 'done') {
+        try {
+          if (global.CatCardDownloads && typeof global.CatCardDownloads.installUpdate === 'function'
+            && global.CatCardDownloads.installUpdate()) return;
+        } catch (e) {}
+        UI.toast('没能打开安装器，请点下载完成的通知安装');
+        return;
+      }
+      if (isTransferState(st)) return;
+      if (updateInfo && newerThanCurrent(updateInfo)) { startUpdate(updateInfo); return; }
+      UI.toast('正在检查更新…');
+      checkUpdate().then(function (info) {
+        if (info && newerThanCurrent(info)) startUpdate(info);
+        else UI.toast('已是最新版本');
+      });
+    });
+    mask.querySelector('#upd-dialog-close').addEventListener('click', closeUpdDialog);
+    mask.addEventListener('click', function (e) { if (e.target === mask) closeUpdDialog(); });
+    return mask;
+  }
+  function paintUpdDialog() {
+    const dlg = document.getElementById('upd-dialog');
+    if (!dlg) return;
+    const title = dlg.querySelector('#upd-dialog-title');
+    const sub = dlg.querySelector('#upd-dialog-sub');
+    const body = dlg.querySelector('#upd-dialog-body');
+    const bar = dlg.querySelector('#upd-dialog-bar');
+    const pctEl = dlg.querySelector('#upd-dialog-pct');
+    const action = dlg.querySelector('#upd-dialog-action');
+    const close = dlg.querySelector('#upd-dialog-close');
+    const st = relevantStatus(updState);
+    const ver = (st && st.version) || (updateInfo && updateInfo.version) || '';
+    if (st && st.state === 'failed') {
+      title.textContent = '下载失败';
+      sub.textContent = '网络或存储异常，可以再试一次。';
+      body.hidden = true;
+      action.hidden = false; action.textContent = '重试';
+      close.textContent = '关闭';
+      return;
+    }
+    if (st && st.state === 'done') {
+      title.textContent = '下载完成';
+      sub.textContent = '猫卡' + (ver ? ' v' + ver : '新版本') + '已下载，点「安装」拉起系统安装器。';
+      body.hidden = false;
+      bar.value = 100;
+      pctEl.textContent = '100%';
+      action.hidden = false; action.textContent = '安装';
+      close.textContent = '稍后';
+      return;
+    }
+    if (isTransferState(st)) {
+      const total = Number(st.total) || 0, got = Number(st.got) || 0;
+      const pct = total > 0 ? Math.max(0, Math.min(100, Math.floor(100 * got / total))) : null;
+      title.textContent = st.state === 'paused' ? '等待网络' : '正在下载';
+      sub.textContent = '猫卡' + (ver ? ' v' + ver : '') + ' · 可切到后台，下载不会中断。';
+      body.hidden = false;
+      if (pct != null) { bar.value = pct; pctEl.textContent = pct + '%'; }
+      else { bar.removeAttribute('value'); pctEl.textContent = '已下载 ' + fmtKB(got); }
+      action.hidden = true;
+      close.textContent = '后台下载';
+      return;
+    }
+    if (updateInfo && newerThanCurrent(updateInfo)) {
+      title.textContent = '发现新版本';
+      sub.textContent = '当前 ' + VERSION + ' · 最新 ' + (updateInfo.version || '');
+      body.hidden = true;
+      action.hidden = false; action.textContent = '下载';
+      close.textContent = '稍后';
+      return;
+    }
+    closeUpdDialog();
+  }
+  function pollUpdate(loop) {
+    if (updTimer) { clearTimeout(updTimer); updTimer = null; }
+    updState = readUpdateStatus();
+    paintUpdDialog();
+    if (!loop || !document.getElementById('upd-dialog')) return;
+    if (!isTransferState(relevantStatus(updState))) return;
+    updTimer = setTimeout(function () { pollUpdate(true); }, 500);
+  }
+  function openUpdDialog() {
+    if (!ensureUpdDialog()) return;
+    pollUpdate(true);
+    paintUpdDialog();
+  }
+  function startUpdate(info) {
+    if (!info) return;
+    try {
+      if (info.apk && global.CatCardDownloads && typeof global.CatCardDownloads.startUpdate === 'function') {
+        if (global.CatCardDownloads.startUpdate(info.apk, info.version || '')) {
+          updState = { state: 'running', got: 0, total: 0, version: info.version || '' };
+          paintUpdDialog();
+          pollUpdate(true);
+          UI.toast('已开始下载最新版');
+          return;
+        }
+      }
+    } catch (e) {}
+    closeUpdDialog();
+    openExternal(info.apk || info.url);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && updMask()) pollUpdate(true);
+  });
 
   /* ---------------- 牌面默认大小 ---------------- */
   function clampW(v) {
@@ -203,7 +406,8 @@
 
         '<div class="sec">' +
           '<div class="sec-h">关于</div>' +
-          '<div class="kv"><span>版本</span><b>' + VERSION + '</b></div>' +
+          '<div class="kv"><span>版本</span><b><button type="button" class="ver-btn" id="ver-btn" title="检查更新">' + VERSION +
+            '<i class="ver-dot" id="ver-dot" hidden aria-label="有新版本"></i></button></b></div>' +
           '<div class="kv"><span>构建</span><b>' + BUILD + '</b></div>' +
           '<div class="kv"><span>牌组 / 猫卡</span><b>' + decks.length + ' / ' + cards + '</b></div>' +
           '<div class="kv"><span>签文包 / 签文</span><b>' + lotSt.packs + ' / ' + lotSt.lots + '</b></div>' +
@@ -349,6 +553,20 @@
         render();
       });
     }
+
+    // 新版本红点：进入设置都重查一次（装完旧版再进来不会错过新推送）
+    paintUpdate();
+    checkUpdate();
+    var verBtn = $('ver-btn');
+    if (verBtn) verBtn.addEventListener('click', function () {
+      if (!updateInfo) { UI.toast('正在检查更新…'); checkUpdate(); return; }
+      if (!newerThanCurrent(updateInfo)) { UI.toast('已是最新版本'); return; }
+      openUpdDialog();
+    });
+    // 进入设置时接回已有更新任务：下载中/已完成都会把弹窗带回来，进度继续显示
+    updState = readUpdateStatus();
+    const st0 = relevantStatus(updState);
+    if (st0 && (isTransferState(st0) || st0.state === 'done')) openUpdDialog();
 
     // 初始化预览里的牌面尺寸
     syncCardSize(w, false);

@@ -293,6 +293,18 @@ public class MainActivity extends Activity {
         /* ★ 2026-11-17：网页侧每次 applyTheme() 都会调一次，告诉壳「现在深还是浅」。
            壳只做两件事：系统栏上色 + 图标反色（见 applySystemBars）。
            ⚠ 不能叫 setTheme —— 会跟 Context.setTheme(int) 撞名，反射挑方法时容易挑错。 */
+        /* 设置页「版本」红点：确认更新后在系统浏览器打开下载页（只收 https）。 */
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            try {
+                Uri u = Uri.parse(String.valueOf(url));
+                if (!"https".equals(u.getScheme())) return;
+                Intent i = new Intent(Intent.ACTION_VIEW, u);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) {}
+        }
+
         @JavascriptInterface
         public void setUiTheme(String theme) {
             final boolean dark = "dark".equals(theme);
@@ -334,9 +346,12 @@ public class MainActivity extends Activity {
                     java.net.HttpURLConnection conn = null;
                     try {
                         java.net.URL u = new java.net.URL(url);
+                        String path = u.getPath();
+                        boolean allowedPath = path != null &&
+                            (path.startsWith("/CatCard-Store/") || path.startsWith("/CatCard-Update/"));
                         if (!"https".equals(u.getProtocol()) ||
                             !"yves11923331.github.io".equals(u.getHost()) ||
-                            !u.getPath().startsWith("/CatCard-Store/")) {
+                            !allowedPath) {
                             err = "不允许的下载地址";
                         } else {
                             conn = (java.net.HttpURLConnection) u.openConnection();

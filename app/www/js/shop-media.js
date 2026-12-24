@@ -4,7 +4,8 @@
   const M = win.MoKa, index = M.originalsV1, native = win.CatCardDownloads;
   const pendingKey = 'moka.shop.job.v1';
   const ready = new Set(), known = new Set(index.parts.flatMap(p => p.images.map(i => i.preview)));
-  let dbPromise, active = null;
+  let dbPromise;
+  const active = new Map();   // key = 牌组 id；多个下载同时进行时各走各的
   function db() {
     if (!dbPromise) dbPromise = new Promise((resolve, reject) => {
       const r = indexedDB.open('moka.originals.v1', 1);
@@ -128,46 +129,66 @@
     } catch (_) { /* 缓存不可读仍可使用基本牌面 */ }
   }
 
-  function pending() {
-    if (!native) return null;
-    try { return JSON.parse(localStorage.getItem(pendingKey)); } catch (_) { return null; }
+  function pendingAll() {
+    if (!native) return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(pendingKey));
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw;
+      if (Array.isArray(raw.jobs)) return raw.jobs;
+      return [raw];   // 单任务时代的旧记录
+    } catch (_) { return []; }
   }
-  function finish() {
-    const job = active || pending();
+  function pending() { const list = pendingAll(); return list.length ? list[0] : null; }
+  function savePending(list) {
+    if (!native) return;
+    if (!list.length) { try { localStorage.removeItem(pendingKey); } catch (_) {} return; }
+    localStorage.setItem(pendingKey, JSON.stringify({ jobs: list }));
+  }
+  function jobKey(job) { return job ? (job.key != null ? job.key : job.id) : null; }
+  function finish(job) {
+    const key = jobKey(job);
     if (native && job) {
       for (const path of Array.isArray(job.paths) ? job.paths : []) {
         try { native.release(path); } catch (_) {}
       }
-      try { localStorage.removeItem(pendingKey); } catch (_) {}
+      try { savePending(pendingAll().filter(function (j) { return jobKey(j) !== key; })); } catch (_) {}
     }
-    active = null;
+    if (key != null) active.delete(key);
   }
   function begin(entry, originals, files, info) {
     const paths = files.map(p => p.path);
-    const job = {entry, originals, paths, info};
-    active = job;
+    const job = {key: entry && entry.id ? entry.id : ('job-' + Date.now()), entry, originals, paths, info};
+    active.set(job.key, job);
     if (native) {
-      try { localStorage.setItem(pendingKey, JSON.stringify(job)); }
-      catch (_) { job.foreground = true; return; }
+      const list = pendingAll().filter(function (j) { return jobKey(j) !== job.key; });
+      list.push(job);
+      try { savePending(list); }
+      catch (_) { job.foreground = true; return job; }
       // 一次交给系统全部未完成分片，不依赖 JS 定时器在后台调度下一片。
       for (const path of paths) {
         try { if (native.enqueue(path)) continue; } catch (_) {}
         // 部分设备关闭了系统下载管理器。释放已经排队的任务，改用前台 HTTPS 桥。
         job.foreground = true;
-        try { localStorage.removeItem(pendingKey); } catch (_) {}
+        try { savePending(pendingAll().filter(function (j) { return jobKey(j) !== job.key; })); } catch (_) {}
         for (const queued of paths) { try { native.release(queued); } catch (_) {} }
         break;
       }
     }
+    return job;
   }
-  function cancel() {
-    if (!active) return;
-    active.cancelled = true;
-    finish();
+  function cancel(job) {
+    if (!job) return;
+    job.cancelled = true;
+    finish(job);
   }
-  function committing() {
+  function committing(job) {
     // 入库后被系统回收时不能把「再次安装」自动执行两遍。
-    if (native && active && !active.foreground) localStorage.setItem(pendingKey, JSON.stringify({...active, committing:true}));
+    if (!native || !job || job.foreground) return;
+    const list = pendingAll().map(function (j) {
+      return jobKey(j) === job.key ? Object.assign({}, j, {committing: true}) : j;
+    });
+    try { savePending(list); } catch (_) {}
   }
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function foreground() {
@@ -180,15 +201,14 @@
       document.addEventListener('visibilitychange', resume);
     });
   }
-  async function retrieve(part, progress, fallback) {
-    const job = active;
-    if (!job) throw new Error('已取消下载');
+  async function retrieve(job, part, progress, fallback) {
+    if (!job || job.cancelled) throw new Error('已取消下载');
     if (!native || job.foreground) return fallback(part, progress);
     // 系统已判定任务失败、长时间没有字节增长，或读回失败时，只补取当前文件。
     try {
       return await readNative(job, part, progress);
     } catch (e) {
-      if (job !== active || job.cancelled) throw e;
+      if (job.cancelled) throw e;
       try { native.release(part.path); } catch (_) {}
       progress(0);
       return fallback(part, progress);
@@ -198,7 +218,7 @@
     let last = -1, changed = Date.now();
     while (true) {
       await foreground();
-      if (job !== active) throw new Error('已取消下载');
+      if (job.cancelled) throw new Error('已取消下载');
       const n = Number(native.status(part.path));
       if (n === -1) break;
       if (n === -2 || !Number.isFinite(n) || n > part.size) throw new Error('系统下载未完成，请检查网络后重试');
@@ -210,7 +230,7 @@
     const bytes = new Uint8Array(part.size);
     let offset = 0;
     while (offset < bytes.length) {
-      if (job !== active) throw new Error('已取消下载');
+      if (job.cancelled) throw new Error('已取消下载');
       const bin = atob(native.read(part.path, offset));
       if (!bin.length || offset + bin.length > bytes.length) throw new Error('下载文件大小不一致，请重试');
       for (let i = 0; i < bin.length; i++) bytes[offset++] = bin.charCodeAt(i);
@@ -218,7 +238,7 @@
     }
     return bytes;
   }
-  async function originals(entry, info, fallback, hash, report, signal) {
+  async function originals(entry, info, fallback, hash, report, signal, holder) {
     await loaded;
     const deck = info && info.deckId && M.data && M.data.findDeck ? M.data.findDeck(info.deckId) : null;
     const files = parts(entry, deck);
@@ -226,14 +246,15 @@
     await db();
     const total = files.reduce((n, p) => n + p.size, 0);
     if (signal.aborted) throw new Error('已取消下载');
-    begin(entry, true, files, info);
+    const job = begin(entry, true, files, info);
+    if (holder) holder.media = job;
     let done = 0;
     for (const [i, part] of files.entries()) {
       if (signal.aborted) throw new Error('已取消下载');
       const label = '正在下载原图 · ' + (i + 1) + '/' + files.length;
       const progress = n => n === -3 ? report('等待网络或系统重试') : report(label, Math.floor(100 * (done + n) / total));
       progress(0);
-      const bytes = await retrieve(part, progress, fallback);
+      const bytes = await retrieve(job, part, progress, fallback);
       if (signal.aborted) throw new Error('已取消下载');
       report('校验并保存原图 · ' + (i + 1) + '/' + files.length);
       if (bytes.length !== part.size || await hash(bytes) !== part.sha256) throw new Error('原图分片校验失败');
@@ -242,5 +263,5 @@
       done += part.size;
     }
   }
-  M.shopMedia = { loaded, parts, usage, uninstall, upgrade, pending, begin, cancel, retrieve, originals, finish, committing, background: !!native };
+  M.shopMedia = { loaded, parts, usage, uninstall, upgrade, pending, pendingAll, begin, cancel, retrieve, originals, finish, committing, background: !!native };
 })(window);

@@ -17,6 +17,8 @@
   const media = global.MoKa.shopMedia;
 
   const CATALOG_URL = 'https://yves11923331.github.io/CatCard-Store/catalog.json';
+  /* 新版本信息（同域名同目录，走商家同一套原生/网页通道；只读不写） */
+  const APP_VERSION_URL = 'https://yves11923331.github.io/CatCard-Update/app-version.json';
   /* 2026-12-16：商店上架高清牌面后，光锥「全部」包体约 34.5 MB；20/32 MB 上限都会拦下它。
      高清光锥包按 40 MiB 上限控制（原生桥 MAX_SHOP_BYTES 同步）。 */
   const MAX_PACK_BYTES = 40 * 1024 * 1024;
@@ -24,17 +26,25 @@
 
   const state = {
     open: false, filter: 'all', entries: [], source: '', scroll: 0,
-    revision: 0, syncing: false, task: null, originals: false, rights: null,
+    revision: 0, syncing: false, rights: null,
     expanded: null,
     catalog: null,
     loading: false,
     error: '',
-    busy: null,
-    status: '',
-    percent: null,
     errors: Object.create(null),
-    installed: new Map()
+    installed: new Map(),
+    /* 并发：每个牌组一个任务（key = entry.id）。busy/task/status/percent/originals 是
+       「第一个进行中的任务」的只读兼容视图，老界面与走查仍照旧读得到。 */
+    jobs: Object.create(null)
   };
+  function jobList() { return Object.keys(state.jobs).map(function (id) { return state.jobs[id]; }); }
+  Object.defineProperties(state, {
+    busy: { get: function () { const k = Object.keys(state.jobs); return k.length ? k[0] : null; } },
+    task: { get: function () { const j = jobList()[0]; return j ? j.ac : null; } },
+    status: { get: function () { const j = jobList()[0]; return j ? j.status : ''; } },
+    percent: { get: function () { const j = jobList()[0]; return j ? j.percent : null; } },
+    originals: { get: function () { const j = jobList()[0]; return j ? j.originals : false; } }
+  });
   const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01"/><path d="M20.5 4v6h-6"/></svg>';
 
@@ -250,8 +260,7 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  async function fetchBytes(url, size, onProgress) {
-    const signal = size ? state.task?.signal : null;
+  async function fetchBytes(url, size, onProgress, signal) {
     const partial = {received:0};
     // 仅短暂的网络错误重试一次。内容或校验错误交给用户确认，不重复消耗流量。
     for (let attempt=0; ; attempt++) {
@@ -263,7 +272,7 @@
         return bytes;
       } catch (e) {
         if (signal?.aborted || !e.retryable || attempt || global.navigator.onLine === false) throw e;
-        if (size) showProgress('网络中断，正在重试');
+        if (size && onProgress) onProgress(-3);
         await new Promise(resolve => setTimeout(resolve, 750));
         if (onProgress && !signal?.aborted) onProgress(partial.received);
       }
@@ -392,21 +401,39 @@
     }
   }
 
+  /* 最新版本：给「设置 → 版本」旁的新版本红点用。失败一律抛错，由调用方安静处理。 */
+  async function latestApp() {
+    const bytes = await fetchBytes(APP_VERSION_URL, 0, null, null);
+    if (bytes.length > 64 * 1024) throw new Error('版本信息过大');
+    let info = null;
+    try { info = JSON.parse(bytesToText(bytes)); } catch (e) { throw new Error('版本信息格式不正确'); }
+    if (!info || typeof info !== 'object') throw new Error('版本信息格式不正确');
+    const version = /^\d+(\.\d+){1,3}$/.test(String(info.version || '')) ? String(info.version) : '';
+    const code = Number.isFinite(+info.code) ? +info.code : 0;
+    const url = typeof info.url === 'string' && /^https:\/\//i.test(info.url) ? info.url : '';
+    const apk = typeof info.apk === 'string' && /^https:\/\//i.test(info.apk) ? info.apk : '';
+    if (!url && !apk) throw new Error('版本信息缺少下载地址');
+    return { version: version, code: code, url: url, apk: apk };
+  }
   /* ---------- 安装 ---------- */
   // 下载按字节报告；无进度通道、校验、解压与写盘都不估算百分比。
-  function showProgress(status, percent = null) {
-    if (state.task?.signal.aborted) {status='正在取消…'; percent=null;}
-    if (state.status === status && state.percent === percent) return;
-    state.status = status;
-    state.percent = percent;
+  function setJobProgress(job, status, percent = null) {
+    if (!job) return;
+    if (job.ac.signal.aborted) { status = '正在取消…'; percent = null; }
+    if (job.status === status && job.percent === percent) return;
+    job.status = status;
+    job.percent = percent;
     if (!state.open) return;
-    const box = document.querySelector('#shop-page .shop-status');
-    if (!box) return;
-    box.querySelector('.shop-phase').textContent = status;
-    box.querySelector('.shop-percent').textContent = percent == null ? '' : percent + '%';
-    const bar = box.querySelector('progress');
-    if (percent == null) bar.removeAttribute('value');
-    else bar.value = percent;
+    const page = document.getElementById('shop-page');
+    if (!page) return;
+    page.querySelectorAll('.shop-status').forEach(function (box) {
+      if (box.dataset.job !== job.id) return;
+      box.querySelector('.shop-phase').textContent = status;
+      box.querySelector('.shop-percent').textContent = percent == null ? '' : percent + '%';
+      const bar = box.querySelector('progress');
+      if (percent == null) bar.removeAttribute('value');
+      else bar.value = percent;
+    });
   }
   async function packageHash(bytes) {
     if (global.crypto && global.crypto.subtle) {
@@ -417,26 +444,28 @@
     }
     return sha256Hex(bytes);
   }
-  function fetchPart(part, progress) {
-    return fetchBytes(resolveUrl(part.path), part.size, progress);
+  function fetchPart(job) {
+    return function (part, progress) {
+      return fetchBytes(resolveUrl(part.path), part.size, progress, job ? job.ac.signal : null);
+    };
   }
-  async function fetchVerifiedDeck(entry, info) {
+  async function fetchVerifiedDeck(entry, info, job) {
     const size = Number(entry.size);
-    state.status = '正在下载 · ' + fmtSize(size);
+    job.status = '正在下载 · ' + fmtSize(size);
     render();
-    const label = state.status;
     const progress = function (n) {
-      if (n === -3) showProgress('等待网络或系统重试');
-      if (n >= 0 && n <= size) showProgress(label, Math.floor(100 * n / size));
+      if (n === -3) setJobProgress(job, '等待网络或系统重试');
+      else if (n >= 0 && n <= size) setJobProgress(job, '正在下载 · ' + fmtSize(size), Math.floor(100 * n / size));
     };
     const part = { path: entry.pack, size };
-    if (media) media.begin(entry, false, [part], info);
-    const bytes = await (media ? media.retrieve(part, progress, fetchPart) : fetchPart(part, progress));
+    const one = fetchPart(job);
+    if (media) job.media = media.begin(entry, false, [part], info);
+    const bytes = await (media ? media.retrieve(job.media, part, progress, one) : one(part, progress));
     if (bytes.length !== size) throw new Error('安装包大小不一致，已拒绝安装');
-    checkTask();
-    showProgress('正在校验安装包');
+    checkTask(job);
+    setJobProgress(job, '正在校验安装包');
     if (await packageHash(bytes) !== entry.sha256.toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
-    showProgress('正在解压牌组');
+    setJobProgress(job, '正在解压牌组');
     if (!global.JSZip) throw new Error('解压组件未加载');
     const zip = await global.JSZip.loadAsync(bytes);
     const files = Object.keys(zip.files).filter(function (n) { return !zip.files[n].dir; });
@@ -469,44 +498,45 @@
     }
     return deck;
   }
-  function checkTask() {
-    if (state.task?.signal.aborted) throw new Error('已取消下载');
+  function checkTask(job) {
+    if (job && job.ac.signal.aborted) throw new Error('已取消下载');
   }
-  function cancel() {
-    if (!state.task) return;
-    state.task.abort();
+  function cancel(id) {
+    const key = id || state.busy;
+    const job = key && state.jobs[key];
+    if (!job) return;
+    job.ac.abort();
     render();
-    media?.cancel();
-    showProgress('正在取消…');
+    if (media && job.media) media.cancel(job.media);
+    setJobProgress(job, '正在取消…');
   }
   function incompatible(entry) {
     const version = global.MoKa.settings?.VERSION;
     return version && entry.minAppVersion && cmpVersion(version, entry.minAppVersion) < 0;
   }
   async function install(entry, originals, resumeInfo) {
-    if (!entry || state.busy || state.loading || entry.localOnly || incompatible(entry)) return;
+    if (!entry || state.jobs[entry.id] || state.loading || entry.localOnly || incompatible(entry)) return;
     state.revision++;
-    state.task = new AbortController();
-    state.originals = !!originals;
+    const job = { id: entry.id, ac: new AbortController(), originals: !!originals, status: '', percent: null, media: null };
+    state.jobs[entry.id] = job;
     const info = resumeInfo || installedInfo(entry, true);
     const replace = info.newer && !info.modified;
-    state.busy = entry.id;
     state.errors[entry.id] = '';
     try {
       if (originals) {
-        state.status = '检查离线原图…';
+        setJobProgress(job, '检查离线原图…');
         render();
-        await media.originals(entry, info, fetchPart, packageHash, showProgress, state.task.signal);
-        checkTask();
+        await media.originals(entry, info, fetchPart(job), packageHash,
+          function (status, pct) { setJobProgress(job, status, pct); }, job.ac.signal, job);
+        checkTask(job);
         UI.toast('原图已保存，重新打开大图即可查看');
         return;
       }
-      const fresh = await fetchVerifiedDeck(entry, info);
-      checkTask();
-      state.task = null;
-      showProgress('正在保存到牌库');
+      const fresh = await fetchVerifiedDeck(entry, info, job);
+      checkTask(job);
+      setJobProgress(job, '正在保存到牌库');
       render();
-      if (media) media.committing();
+      if (media && job.media) media.committing(job.media);
       const name = D.saveStoreDeck(fresh, entry, info, deckFingerprint);
       const st = await D.flushPersist();
       if (!st || !st.ok || st.unresolvedImgs) {
@@ -516,7 +546,7 @@
       else UI.toast((info.managed ? '已另存为' : '已安装') + '「' + name + '」');
       if (state.expanded === entry.id) { state.expanded = state.rights = null; }
     } catch (e) {
-      if (state.task?.signal.aborted) {
+      if (job.ac.signal.aborted) {
         UI.toast(originals ? '已取消，已保存的分片将保留' : '已取消下载');
         return;
       }
@@ -524,10 +554,8 @@
       state.errors[entry.id] = msg;
       UI.toast((originals ? '原图下载失败：' : replace ? '更新失败：' : '安装失败：') + msg);
     } finally {
-      if (media) media.finish();
-      state.busy = state.task = null;
-      state.status = '';
-      state.percent = null;
+      if (media && job.media) media.finish(job.media);
+      delete state.jobs[entry.id];
       if (state.catalog) refreshInstalled();
       if (state.open && !state.catalog) return loadCatalog();
       render();
@@ -543,8 +571,9 @@
     }
     return h;
   }
-  function actionLabel(d, info, busy) {
-    if (busy && !state.originals) return '正在安装…';
+  function actionLabel(d, info, job) {
+    if (job && job.originals) return '正在下载原图…';
+    if (job) return '正在安装…';
     if (info.managed && info.newer) {
       return info.modified ? '安装新版（另存副本）' : ('更新至 v' + (d.version || ''));
     }
@@ -586,13 +615,14 @@
     return rows.length ? '<details class="shop-rights"'+(state.rights===d.id?' open':'')+'><summary class="shop-rights-h">版权与来源'+CHEV+'</summary><dl>' +
       rows.join('') + '</dl></details>' : '';
   }
-  function progressHTML() {
-    const p = state.percent;
-    return '<div class="shop-status"><div class="shop-status-row">' +
-      '<span class="shop-phase" role="status">' + UI.esc(state.status) + '</span>' +
+  function progressHTML(job) {
+    if (!job) return '';
+    const p = job.percent;
+    return '<div class="shop-status" data-job="' + UI.esc(job.id) + '"><div class="shop-status-row">' +
+      '<span class="shop-phase" role="status">' + UI.esc(job.status) + '</span>' +
       '<span class="shop-percent">' + (p == null ? '' : p + '%') + '</span></div>' +
       '<progress aria-label="牌组下载与安装进度" max="100"' + (p == null ? '' : ' value="' + p + '"') + '></progress>' +
-      (state.task && !state.task.signal.aborted ? '<button type="button" data-shop-cancel>取消下载</button>' : '') + '</div>';
+      (job.ac && !job.ac.signal.aborted ? '<button type="button" data-shop-cancel="' + UI.esc(job.id) + '">取消下载</button>' : '') + '</div>';
   }
   function originalHTML(d, info) {
     const deck = info.managed && D.findDeck ? D.findDeck(info.deckId) : null;
@@ -606,11 +636,11 @@
     let action = '<b>' + label + '</b>';
     if (parts && size && hasBase) {
       action = '<button type="button" class="shop-install is-secondary" data-shop-original="' + UI.esc(d.id) + '"' +
-        (state.busy || state.loading || offline() ? ' disabled' : '') + '>' + label + '</button>';
+        (state.jobs[d.id] || state.loading || offline() ? ' disabled' : '') + '>' + label + '</button>';
     }
     const remove = used.done ?
       '<button type="button" class="shop-install is-secondary" data-shop-original-remove="' + UI.esc(d.id) + '"' +
-      (state.busy || state.loading ? ' disabled' : '') + '>卸载原图 · ' + fmtSize(used.bytes) + '</button>' : '';
+      (state.jobs[d.id] || state.loading ? ' disabled' : '') + '>卸载原图 · ' + fmtSize(used.bytes) + '</button>' : '';
     return '<div class="shop-original">' + action + remove +
       '<div class="shop-hint">放大看原图，保留原始边框。四套光锥共享缓存，导出仍用基础包图片。' +
       (size ? '建议使用 Wi-Fi。' : '') + '</div></div>';
@@ -628,7 +658,7 @@
     </div>`;
   }
   function deckHTML(d) {
-    const open = state.expanded === d.id, busy = state.busy === d.id;
+    const open = state.expanded === d.id, job = state.jobs[d.id], busy = !!job;
     const info = installedInfo(d, open);
     const saved = global.MoKa.shopSnapshot?.decks.find(item=>item.id===d.id && item.cover===d.cover);
     const thumb = d.thumbWebp || saved?.thumbWebp;
@@ -638,7 +668,7 @@
     const note = info.legacy || (info.managed && info.newer && info.modified);
     const requires = incompatible(d);
     const showButton = !d.localOnly && !requires;
-    const disabled = state.busy || state.loading || offline();
+    const disabled = !!job || state.loading || offline();
     const hint = d.localOnly ? '这副牌已保存在本机，当前清单未收录。' : requires ? '需要猫卡 '+d.minAppVersion+' 或更高版本。' : hintFor(d,info);
     const extra = d.localOnly ? '仅本机' : fmtSize(d.size);
     const ver = info.managed ? (info.newer ? ' · 已装 v'+info.version : '') : ' · v'+(d.version||'1.0.0');
@@ -652,14 +682,14 @@
         </span>
         <span class="shop-chevron${open?' is-open':''}">${CHEV}</span>
       </button>
-      ${busy&&!open ? progressHTML() : ''}
+      ${busy&&!open ? progressHTML(job) : ''}
       ${open ? `<div class="shop-deck-detail">
         ${controlsHTML(d,info)}
         ${d.summary ? '<div class="shop-desc-h">牌组简介</div><p class="shop-desc">'+UI.esc(d.summary)+'</p>' : ''}
         ${rightsHTML(d)}
-        ${busy ? progressHTML() : ''}
+        ${busy ? progressHTML(job) : ''}
         ${state.errors[d.id] ? '<div class="shop-error" role="alert">'+UI.esc(state.errors[d.id])+'</div>' : ''}
-        ${showButton ? `<button type="button" class="shop-install${info.managed&&!info.newer?' is-secondary':''}" data-shop-install="${id}"${disabled?' disabled':''}>${UI.esc(actionLabel(d, info, busy))}</button>` : ''}
+        ${showButton ? `<button type="button" class="shop-install${info.managed&&!info.newer?' is-secondary':''}" data-shop-install="${id}"${disabled?' disabled':''}>${UI.esc(actionLabel(d, info, job))}</button>` : ''}
         <div class="shop-hint${note?' is-note':''}">${UI.esc(hint)}</div>
         ${showButton ? originalHTML(d,info) : ''}
       </div>` : ''}
@@ -673,7 +703,7 @@
   function bodyHTML() {
     const list = filterList(state.filter);
     const toolbar = filters.map(([key,title])=>`<button type="button" data-shop-filter="${key}" aria-pressed="${state.filter===key}">${title}<span>${filterList(key).length}</span></button>`).join('');
-    const jobElsewhere = state.busy && !list.some(d=>d.id===state.busy);
+    const jobElsewhere = jobList().find(j=>!list.some(d=>d.id===j.id));
     let notice='';
     if (offline()) notice = '离线浏览，联网后可刷新和下载';
     else if (state.source==='内置清单' && !state.syncing && !state.error) notice='当前为内置清单，点刷新可检查更新';
@@ -694,7 +724,7 @@
     return `<div class="shop-panel">
       <div class="shop-panel-head" role="group" aria-label="筛选牌组">${toolbar}</div>
       ${notice ? '<div class="shop-warn" role="status">'+notice+'</div>':''}
-      ${jobElsewhere?progressHTML():''}${body}
+      ${jobElsewhere?progressHTML(jobElsewhere):''}${body}
       <div class="shop-foot">${offline() ? '已安装的牌组可以照常查看和抽牌。' : media?.background ?
         '支持后台下载，返回猫卡后校验并保存。' : '下载期间请保持页面打开，安装后离线可用。'}</div>
     </div>`;
@@ -753,7 +783,7 @@
     if (!t || t.disabled) return;
     if (t.hasAttribute('data-shop-back')) { leave(); return; }
     if (t.matches('[data-shop-refresh],[data-shop-retry]')) { loadCatalog(); return; }
-    if (t.hasAttribute('data-shop-cancel')) { cancel(); return; }
+    if (t.hasAttribute('data-shop-cancel')) { cancel(t.dataset.shopCancel); return; }
     if (t.dataset.shopFilter) {
       state.filter=t.dataset.shopFilter;
       state.expanded=state.rights=null;
@@ -794,7 +824,7 @@
   function uninstallOriginals(id, info) {
     const entry = state.entries.find(d => d.id === id);
     const used = entry && media && media.usage ? media.usage(entry) : null;
-    if (!entry || !used || !used.done || state.busy) return;
+    if (!entry || !used || !used.done || state.jobs[id]) return;
     UI.confirmDialog({
       icon: '⚠', title: '卸载原始 PNG？',
       sub: '会删除这副牌已缓存的原始大图（约 ' + fmtSize(used.bytes) + '）。牌面回到基础包图片，之后可重新下载。四套光锥共享原图缓存，共用分片会一并移除。',
@@ -843,23 +873,26 @@
     if (!media) return;
     media.loaded.then(() => { if (state.open) render(); });
     // 冷启动只接回用户主动发起且仍在系统队列里的任务，不依赖重新联网拿清单。
-    const job = media.pending();
-    if (job && job.committing) {
-      media.finish();
-      UI.toast('上次保存时应用退出，请到牌库确认是否已安装');
-      return;
-    }
-    if (job && job.entry && job.info) {
-      try {
-        validCatalog({format: 1, decks: [job.entry]});
-        const info = job.info, deck = info.deckId && D.findDeck(info.deckId);
-        if (!job.originals && info.managed && (!deck || deck.storeId !== job.entry.id || deck.storeVersion !== info.version)) {
-          media.finish();
-          return;
-        }
-        install(job.entry, job.originals, info);
-      } catch (_) { media.finish(); }
-    }
+    const jobs = media.pendingAll ? media.pendingAll() : (media.pending() ? [media.pending()] : []);
+    let told = false;
+    jobs.forEach(function (job) {
+      if (job && job.committing) {
+        media.finish(job);
+        if (!told) { told = true; UI.toast('上次保存时应用退出，请到牌库确认是否已安装'); }
+        return;
+      }
+      if (job && job.entry && job.info) {
+        try {
+          validCatalog({format: 1, decks: [job.entry]});
+          const info = job.info, deck = info.deckId && D.findDeck(info.deckId);
+          if (!job.originals && info.managed && (!deck || deck.storeId !== job.entry.id || deck.storeVersion !== info.version)) {
+            media.finish(job);
+            return;
+          }
+          install(job.entry, job.originals, info);
+        } catch (_) { media.finish(job); }
+      }
+    });
   }
 
   global.MoKa = global.MoKa || {};
@@ -873,12 +906,13 @@
     _validManifest: validManifest,
     _deckFingerprint: deckFingerprint,
     _state: state,
+    latestApp: latestApp,
     _reset: function () {
       state.open = false; state.expanded = null;
       state.filter='all'; state.scroll=0; state.rights=null; state.entries=[];
       localStorage.removeItem(cacheKey);
-      state.catalog = null; state.loading = false; state.error = ''; state.busy = null;
-      state.status = ''; state.percent = null; state.errors = Object.create(null); state.installed.clear();
+      state.catalog = null; state.loading = false; state.error = '';
+      state.jobs = Object.create(null); state.errors = Object.create(null); state.installed.clear();
       const page = document.getElementById('shop-page');
       if (page) page.innerHTML = '';
     }

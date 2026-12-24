@@ -111,7 +111,14 @@ const shotDir = process.env.SHOT_DIR;
     assert.deepEqual(await page.locator('.cr-trio strong').allTextContents(),['北交点','射手座','第十二宫']);
     console.log('全部 36 个词条、216 个词义位置、掷后直达与返回、六种视口通过');
     await theme('light');await mode(true);await go('shop');
-    await page.waitForFunction(()=>[...document.querySelectorAll('.shop-deck-cover img')].filter(i=>i.naturalWidth>0).length===6);
+    await page.waitForFunction(()=>[...document.querySelectorAll('.shop-deck-cover img')].filter(i=>i.naturalWidth>0).length===MoKa.shopSnapshot.decks.length);
+    assert.deepEqual(await page.evaluate(()=>MoKa.shopSnapshot.decks.map(d=>d.id)),catalog.decks.map(d=>d.id));
+    assert(await page.evaluate(()=>Object.entries(MoKa.originalsV1.decks).every(([id,base])=>{
+      const current=MoKa.shopSnapshot.decks.find(d=>d.id===id);
+      const parts=entry=>MoKa.shopMedia.parts(entry);
+      return parts({id,sha256:base.sha256})?.length===base.parts.length &&
+        parts(current)?.length===base.parts.length && parts({...current,sha256:'0'.repeat(64)})===null;
+    })), '光锥原始包与已核对牌面的新版可选装原图，未知整包不显示下载入口');
     assert.equal(catalogs,0);await snap('商店离线');
     const expand='[data-shop-toggle="ziwei28"]', install='[data-shop-install="ziwei28"]';
     await click(expand);assert(await page.isDisabled(install));
