@@ -1221,10 +1221,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(!/is-tpl-/.test(backPage.querySelector('.back-preview').className), '点「无边框」→ 预览没有模板类');
   ok(!!backPage.querySelector('.sec-card-actions'), '底部统一是 .sec-card-actions');
   ok(!!backPage.querySelector('#back-fb'), '预览下面那行「当前边框模板」在');
-  ok(backPage.querySelector('.back-preview').classList.contains('is-edge'), '默认纸边是「开」');
-  ok(backPage.querySelector('#edge-on').classList.contains('is-sel'), '「开」是选中态');
-
-  ok(backPage.querySelector('#face-on').classList.contains('is-sel'), '牌面纸边默认也是「开」');
+  ok(!backPage.querySelector('.back-preview').classList.contains('is-edge'), 'Love & Self 默认纸边是「关」');
+  ok(backPage.querySelector('#edge-off').classList.contains('is-sel'), '「关」是选中态');
+  ok(backPage.querySelector('#face-off').classList.contains('is-sel'), 'Love & Self 牌面纸边默认也是「关」');
+  backPage.querySelector('#edge-on').click();
+  backPage.querySelector('#face-on').click();
+  ok(backPage.querySelector('.back-preview').classList.contains('is-edge'), '点「开」→ 预览有纸边');
+  ok(backPage.querySelector('#edge-on').classList.contains('is-sel'), '「开」变选中态');
+  ok(backPage.querySelector('#face-on').classList.contains('is-sel'), '牌面纸边「开」也选中了');
   backPage.querySelector('#edge-off').click();
   ok(!backPage.querySelector('.back-preview').classList.contains('is-edge'), '点「关」→ 预览立刻没纸边');
   ok(backPage.querySelector('#edge-off').classList.contains('is-sel'), '「关」变选中态');
