@@ -29,6 +29,24 @@
   }
   const lexicon = M.diceLexicon;
 
+  // 周易骰子音效：用 A 的水晶短版。只在 610ms 动画真正开始时起音；
+  // 减少动态效果时随动画一起跳过。音频元素在 index.html 中预加载。
+  function playZhouyiSound() {
+    const el = win.document.getElementById('zhouyi-audio');
+    if (!el) return;
+    try {
+      el.pause();
+      el.currentTime = 0;
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) {}
+  }
+  function stopZhouyiSound() {
+    const el = win.document.getElementById('zhouyi-audio');
+    if (!el) return;
+    try { el.pause(); el.currentTime = 0; } catch (_) {}
+  }
+
   // 24 × 24 的线刻图案：不使用可能被系统替换为 emoji 或空框的占星字符。
   const paths = [[
     'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M11 12h2',
@@ -637,6 +655,7 @@
         return;
       }
       root.setAttribute('aria-busy','true');
+      if (yao) playZhouyiSound();
       if (!yao) {
         el('.cr-roll').disabled = el('.cr-colors').disabled = el('.cr-lookup').disabled = true;
         root.querySelectorAll('[data-lookup]').forEach(btn=>btn.disabled=true);
@@ -668,6 +687,7 @@
         frame = null;
         settle();
       }
+      if (yao) stopZhouyiSound();
       if (!yao && !keepDraft) back();
     }
     return yao ? {init,render,roll,stop} : {init,render,roll,stop,back};
