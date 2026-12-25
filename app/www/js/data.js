@@ -30,7 +30,44 @@
   /* ---------- 小工具 ---------- */
   /* id 的随机尾巴也走统一随机源 —— 同一毫秒连建两张卡也不会撞 */
   function uid(prefix) { return RND.uid(prefix); }
-  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  // 数据模型只含 JSON 值。复制所有可变容器（包括说明、样式快照等嵌套对象），
+  // 不可变的字符串直接复用，避免为图片拼出一份整库 JSON 再拆开。
+  function clone(v) {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(clone);
+    const out = {};
+    for (const k of Object.keys(v)) {
+      const child = v[k];
+      if (child === undefined) continue;
+      if (k === '__proto__') {
+        Object.defineProperty(out, k, { value: clone(child), enumerable: true, writable: true, configurable: true });
+      } else out[k] = clone(child);
+    }
+    return out;
+  }
+
+  // 整副牌共用纸边材质。只保存标量和自动取样结果，不带原图、缩略图或临时预览。
+  function normalizePaper(value) {
+    const p = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    function color(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null; }
+    function texture(t) { return ['paper', 'linen', 'velvet', 'satin'].includes(t) ? t : 'paper'; }
+    function grain(g) { return Number.isFinite(g) ? Math.max(0, Math.min(100, g)) : 55; }
+    const out = {
+      cut: ['straight', 'cloth', 'torn'].includes(p.cut) ? p.cut : 'straight',
+      mode: ['natural', 'auto', 'custom'].includes(p.mode) ? p.mode : 'natural',
+      color: color(p.color) || '#ebdfca', texture: texture(p.texture), grain: grain(p.grain)
+    };
+    const s = p.sample;
+    if (out.mode === 'auto' && s && typeof s === 'object' && !Array.isArray(s) && color(s.color)) {
+      out.sample = { color: color(s.color), grain: grain(s.grain), texture: texture(s.texture) };
+    }
+    return out;
+  }
+
+  const DROPPED_BACKS = new Set(['frame', 'double', 'lozenge', 'corner', 'dotted', 'stripe', 'diag']);
+  function normalizeBackTemplate(t) {
+    return typeof t === 'string' && t && !DROPPED_BACKS.has(t) ? t : null;
+  }
 
   /* 牌面新设计默认值：卡名默认上部、关键词默认下部且开启；文字背景可调 */
   function cardStyleDefaults() {
@@ -275,7 +312,7 @@
       builtinKey: entry.key || null,
       createdAt: Date.now(),
       backImage: null,
-      backTemplate: (entry.back && entry.back.template) || null,
+      backTemplate: normalizeBackTemplate(entry.back && entry.back.template),
       backColor: (entry.back && entry.back.color) || '#8a7a3a',
       useRev: !!entry.useRev,
       hidden: !!entry.hidden,
@@ -285,6 +322,7 @@
          老装机（牌组早就在 localStorage 里）不靠这里，靠 applyBuiltinDeckFlags 迁移。 */
       backEdge: entry.backEdge !== false,
       faceEdge: entry.faceEdge !== false,
+      paper: normalizePaper(entry.paper),
       cards: (entry.cards || []).map(function (c) { return builtinCard(c, entry.cardStyle); })
     };
     /* 注册表声明了纸边（= 我们发过非默认值）→ 顺手记下"这一版指纹"，
@@ -296,7 +334,7 @@
   // 注册表坏掉时的兜底：给一副空牌组，别让 App 起不来（走查会立刻红）
   function emptyBuiltin(name) {
     return { id: uid('deck'), name: name, createdAt: Date.now(), backImage: null,
-             backTemplate: null, backColor: '#8a7a3a', useRev: false, cards: [] };
+             backTemplate: null, backColor: '#8a7a3a', paper: normalizePaper(), useRev: false, cards: [] };
   }
   /* 内置「星语牌组」（原来的"示例牌组"）：12 张，符号走 ui.js 的 SYM_PATH */
   function defaultDeck() { return builtinDeck(STAR_ENTRY) || emptyBuiltin(STAR_DECK_NAME); }
@@ -500,7 +538,8 @@
     var n = 0;
     (decks || []).forEach(function (d) {
       if (!d || d.name !== entry.name) return;
-      if (d.backImage || d.backTemplate) return;
+      // 明确选过无装饰（含旧装饰迁移后的 null）不能在下次开机被补回模板。
+      if (d.backImage || d.backTemplate || (d.backTemplate === null && d.paper)) return;
       d.backTemplate = entry.back.template;
       // 只有"从没动过颜色"才顺带换成这副牌的主色
       if (!d.backColor || OLD_DEFAULT_BACK_COLORS.indexOf(d.backColor) >= 0) d.backColor = entry.back.color;
@@ -825,6 +864,9 @@
   }
   function applyBuiltinDeckFlags(decks, entry) {
     if (!entryHasEdges(entry) || !Array.isArray(decks)) return 0;
+    // Love & Self 的关/关只用于新建。旧版没有可靠的手动修改标记，
+    // 不能把用户保存的开/开当作旧默认值，在下次启动时再关掉。
+    if (entry.key === 'lovearmour') return 0;
     var wantBack = entry.backEdge !== false, wantFace = entry.faceEdge !== false;
     if (wantBack && wantFace) return 0;        // 目标就是默认值 → 没有可迁移的（也不必写指纹）
     var stamp = edgeStampOf(entry), n = 0;
@@ -1208,28 +1250,19 @@
     if (migrateSymbolImgs(cache)) persist();
   }
 
-  /* ★ 2026-09-21：下架的边框模板 id → 现在还在的那个。
-     「斜纹」和「竖纹」在真机上来回切看不出区别，用户让把斜纹删了（v3.css / library.js 里
-     那一款也删了）。但**老装机上已经有牌组存着 backTemplate:'diag'** —— 光删模板表不够：
-     ui.js 照样会把 `is-tpl-diag` 写到牌背上，而 CSS 里已经没有那一款的画法，
-     那些牌组会静默退化成"没有边框"（用户会以为又丢了一次设定）。
-     所以在这里把它们接到「竖纹」上：显示上等于原来那条线还在，只是换了个画法。
-     幂等：跑第二次一个都改不到。 */
-  var DROPPED_BACKS = { diag: 'stripe' };
+  // 只迁移已下架的通用装饰；内置模板、用户底色和任何牌背图均原样保留。
   function migrateDroppedBacks(decks) {
     var n = 0;
     (decks || []).forEach(function (dk) {
-      if (!dk) return;
-      var to = DROPPED_BACKS[dk.backTemplate];
-      if (to) { dk.backTemplate = to; n++; }
+      if (dk && DROPPED_BACKS.has(dk.backTemplate)) { dk.backTemplate = null; n++; }
     });
     return n;
   }
-  var _backFixed = false;
-  function repairDroppedBacks() {
-    if (_backFixed || !Array.isArray(cache)) return;
-    _backFixed = true;
-    if (migrateDroppedBacks(cache)) persist();
+  function normalizeDeckBacks(decks) {
+    const changed = migrateDroppedBacks(decks);
+    // 缺字段的老库只在内存补默认值；不为此额外重写整库。
+    decks.forEach(function (d) { if (d) d.paper = normalizePaper(d.paper); });
+    return changed;
   }
 
   /* ★★ 2026-10-15 重写 loadDecks 的"新装机"判据（旧写法会把用户数据盖掉）。
@@ -1286,8 +1319,8 @@
     }
     repairCardIds();
     repairSymbolImgs();
-    repairDroppedBacks();
     ensureBuiltinDecks();
+    if (normalizeDeckBacks(cache)) persist();
     return cache;
   }
 
@@ -1351,6 +1384,37 @@
     return { meta: meta, unresolvedImgs: unresolvedImgs };
   }
 
+  // 只看已提交的快照，不重新读 cache。按引用次数累加替换长度（同一张图可出现多次）。
+  // 正常 dataURL 无 JSON 转义；异常输入仍在写入前按实际长度复核。
+  function backupText(meta, metaTxt) {
+    let size = metaTxt.length;
+    const fields = [];
+    function note(obj, key) {
+      const marker = obj[key];
+      const image = imgMap.get(marker);
+      if (image === undefined) return;
+      size += image.length - marker.length;
+      fields.push({ obj, key, marker, image });
+    }
+    for (const d of meta) {
+      if (!d) continue;
+      note(d, 'backImage');
+      for (const c of d.cards || []) {
+        if (c) { note(c, 'image'); note(c, 'imageHi'); }
+      }
+    }
+    if (size > BAK_MAX_BYTES) return null;
+    if (!fields.length) return metaTxt;
+    // meta 是本次独占的深快照；同步还原引用后才能交给 GC，异常也不能遗留内嵌值。
+    try {
+      for (const f of fields) f.obj[f.key] = f.image;
+      const text = JSON.stringify(meta);
+      return text.length <= BAK_MAX_BYTES ? text : null;
+    } finally {
+      for (const f of fields) f.obj[f.key] = f.marker;
+    }
+  }
+
   let persistChain = Promise.resolve();   // 串行化写盘(图片走 IDB 是异步的)
   /* ★ 2026-09-21：写盘要**能报出结果**了。
      原来 persist() 把所有失败都吞在内部（只 toast 一句，还排在"已保存/已导入"后面），
@@ -1383,10 +1447,11 @@
     //   并发时两路 buildMeta 会同时写 IDB，且各自的"清理孤儿图片"可能删掉另一路刚写的图。
     const doIt = function () {
       return (async function () {
-        let meta = null, unresolvedImgs = 0;
+        let meta = null, metaTxt, unresolvedImgs = 0;
         try {
           const built = await buildMeta();
           meta = built.meta;
+          metaTxt = JSON.stringify(meta);
           unresolvedImgs = built.unresolvedImgs || 0;
         } catch (e) {
           console.error('构造存盘数据失败', e);
@@ -1394,7 +1459,6 @@
           emitPersistError(lastSaveStatus);
           return lastSaveStatus;
         }
-        const metaTxt = JSON.stringify(meta);
         let metaOk = false;
         try { localStorage.setItem(LS_DECKS, metaTxt); metaOk = true; }
         catch (metaErr) {
@@ -1403,10 +1467,10 @@
              这一步以前没有 —— 于是配额一满，**整个会话的改动全部静默丢失**。 */
           try {
             const moved = await rescueInlineImages(meta);
-            const leanTxt = JSON.stringify(meta);
             if (moved > 0) {
+              metaTxt = JSON.stringify(meta);
               if (!_bakSkipLogged) console.warn('meta 写不进，已把 ' + moved + ' 张图搬到兜底库', metaErr);
-              try { localStorage.setItem(LS_DECKS, leanTxt); metaOk = true; }
+              try { localStorage.setItem(LS_DECKS, metaTxt); metaOk = true; }
               catch (e2) { metaOk = false; }
             }
             if (!metaOk) console.error('保存 meta 失败（急救后仍不行）', metaErr);
@@ -1419,22 +1483,8 @@
         let bakSkipped = false;
         try {
           if (metaOk && imagesHydrated) {
-            // 用本趟提交的快照恢复内嵌图，避免把等写盘期间的新编辑混进备份。
-            const inline = clone(meta);
-            inline.forEach(function (deck) {
-              if (!deck) return;
-              function inlineImage(obj, key) {
-                if (imgMap.has(obj[key])) obj[key] = imgMap.get(obj[key]);
-              }
-              inlineImage(deck, 'backImage');
-              (deck.cards || []).forEach(function (card) {
-                if (card) { inlineImage(card, 'image'); inlineImage(card, 'imageHi'); }
-              });
-            });
-            const inlineTxt = JSON.stringify(inline);
-            /* ★ 2026-09-23 回退记录：这里一度把上限从 4MB 收到 1MB、还加了"总占用>4MB 就不写" ——
-               理由是怀疑存储被顶满导致签文写不进去。用户不接受（少一份救命备份），已退回原样。 */
-            if (inlineTxt.length <= BAK_MAX_BYTES) {
+            const inlineTxt = backupText(meta, metaTxt);
+            if (inlineTxt !== null) {
               localStorage.setItem(LS_DECKS + '.bak', inlineTxt);
             } else {
               // 超过上限是"装不下这份兜底备份"，不是这次写盘失败：
@@ -1526,7 +1576,18 @@
       id: d.id, name: d.name, storeId: d.storeId, storeVersion: d.storeVersion
     }));
   }
+  // 列表只取可见牌组的缩略背和张数，不访问卡内容，也不给调用方可写的纸边引用。
+  function listDeckOverviews() {
+    return loadDecks().filter(d => d && !d.hidden).map(d => ({
+      id: d.id, name: d.name, cardCount: (d.cards || []).length,
+      backImage: d.backImage || null, backTemplate: normalizeBackTemplate(d.backTemplate),
+      backColor: d.backColor || '#8a7a3a', backEdge: d.backEdge !== false,
+      faceEdge: d.faceEdge !== false, paper: normalizePaper(d.paper)
+    }));
+  }
   function findDeck(id) { return loadDecks().find(d => d.id === id); }
+  // 和 findDeck 一样返回内部引用，只读使用；含不上架的隐藏内置组。
+  function findBuiltinDeck(key) { return loadDecks().find(d => d && key && d.builtinKey === key); }
 
   /* ---------- 「哪些牌组上占卜桌」（本地设置，不入牌组数据） ----------
    * 规则：
@@ -1579,7 +1640,7 @@
   function removeFromTable(id) { writeOnTable(tableDeckIds().filter(function (x) { return x !== id; })); }
 
   function createDeck(name) {
-    const d = { id: uid('deck'), name: name || '未命名牌组', createdAt: Date.now(), backImage: null, backTemplate: null, backColor: '#8a7a3a', useRev: false, hiRes: false, cards: [] };
+    const d = { id: uid('deck'), name: name || '未命名牌组', createdAt: Date.now(), backImage: null, backTemplate: null, backColor: '#8a7a3a', paper: normalizePaper(), useRev: false, hiRes: false, cards: [] };
     loadDecks().push(d); persist(); addToTable(d.id); emit(); return clone(d);   // 新建默认上桌
   }
 
@@ -1723,7 +1784,8 @@
     const copy = {
       name: name,
       backImage: deckObj.backImage || null,
-      backTemplate: deckObj.backTemplate || null,
+      backTemplate: normalizeBackTemplate(deckObj.backTemplate),
+      paper: normalizePaper(deckObj.paper),
       backColor: deckObj.backColor || '#8a7a3a',
       // ★ 2026-09-21：纸边两个开关随导入一起走（缺字段的老包 → 按默认"开"）
       backEdge: deckObj.backEdge !== false,
@@ -1834,7 +1896,8 @@
       name: base + ' ·' + (same + 1),
       createdAt: Date.now(),
       backImage: d.backImage || null,
-      backTemplate: d.backTemplate || null,
+      backTemplate: normalizeBackTemplate(d.backTemplate),
+      paper: normalizePaper(d.paper),
       backColor: d.backColor || '#8a7a3a',
       // ★ 2026-09-21：**纸边两个开关也要克隆**。原来漏了 → 用户把纸边关掉再克隆，
       //   副本又变回"开"（UI 按 `!== false` 判，undefined 就是开）—— 正是这个项目
@@ -1975,12 +2038,14 @@
     return clone(card);
   }
 
-  // 设置牌组牌背: { image, template, color } 可只传部分
+  // 一次保存牌背、纸边和正逆位，省略的字段保持不变。
   function setDeckBack(deckId, cfg) {
     const d = findDeck(deckId);
     if (!d) return false;
     if (cfg.image !== undefined) d.backImage = cfg.image || null;
-    if (cfg.template !== undefined) d.backTemplate = cfg.template || null;
+    if (cfg.template !== undefined) d.backTemplate = normalizeBackTemplate(cfg.template);
+    if (cfg.paper !== undefined) d.paper = normalizePaper(cfg.paper);
+    if (cfg.useRev !== undefined) d.useRev = !!cfg.useRev;
     if (cfg.color !== undefined) d.backColor = cfg.color || '#8a7a3a';
     // 纸边（2026-09-18）：每副牌组两个独立开关，都默认开
     //   backEdge = 牌背纸边 · faceEdge = 牌面纸边
@@ -1997,6 +2062,7 @@
   function replaceDecks(list) {
     if (!Array.isArray(list)) throw new Error('bad-data');
     cleanFakeSymbols(list);             // 整库替换（导入备份）也走同一条清理
+    normalizeDeckBacks(list);
     const old = cache;
     cache = list;
     try { persist(); }
@@ -2011,14 +2077,14 @@
     else localStorage.removeItem(LS_ACTIVE);
   }
 
-    const PALETTE = ['#5b7cfa', '#8a5cf6', '#e2558c', '#f59f3e', '#2fb89a', '#e5484d', '#3e9ee8', '#a465c8', '#2b4bd0', '#8ab4f8', '#4caf7d', '#8a7cff', '#ff5fa2', '#ff5252', '#4a9eff', '#26d0ce', '#ffd93d', '#4cd964', '#ff9f1a', '#000000'];   // ★ 下标 11~18：易经「京房八宫」色（乾黑/兑银灰/离红/坎蓝/艮浅黄/坤正黄/巽浅绿/震深绿），2026-10-02 用户指定；★ 下标 19：Aegis 第四组「社会赞许性」黑（自欺增强／印象管理，2026-10-06）
+    const PALETTE = ['#5b7cfa', '#8a5cf6', '#e2558c', '#f59f3e', '#2fb89a', '#e5484d', '#3e9ee8', '#a465c8', '#2b4bd0', '#8ab4f8', '#4caf7d', '#8a7cff', '#ff5fa2', '#ff5252', '#4a9eff', '#26d0ce', '#ffd93d', '#4cd964', '#ff9f1a', '#000000', '#ef4444', '#f97316', '#f59e0b', '#22c55e', '#14b8a6', '#3b82f6', '#6366f1', '#a855f7'];   // ★ 下标 11~18：2026-10-02 京房八宫旧色（现仍被英雄之旅/Overflow/Motif 等多副牌组使用，不可动）；★ 下标 19：Aegis 第四组「社会赞许性」黑（2026-10-06）；★ 下标 20~27：易经/周易两副卦牌的八宫新色，按先天八卦数 乾1兑2离3震4巽5坎6艮7坤8 排 Tailwind 官方 500 阶（红/橙/琥珀/绿/青绿/蓝/靛/紫），2026-12-25 用户定
 
   global.MoKa = global.MoKa || {};
   global.MoKa.data = {
-    uid, clone, cleanManual,
+    uid, clone, cleanManual, normalizePaper, normalizeBackTemplate,
     initImages, ready, flushPersist,
     imageStoreMode: function () { return useIdb ? 'idb' : 'inline'; },   // 'idb'=IndexedDB 无容量限制；'inline'=内嵌 localStorage(约 5MB 上限)
-    listDecks, listDeckSummaries, findDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,
+    listDecks, listDeckSummaries, listDeckOverviews, findDeck, findBuiltinDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,
     getThumbBack, setThumbBack,
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
@@ -2027,7 +2093,7 @@
     addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,
-    _migrateDroppedBacks: migrateDroppedBacks,      // 下架模板（diag→stripe）的老数据迁移
+    _migrateDroppedBacks: migrateDroppedBacks,      // 下架装饰模板归空
     // ★ 2026-09-21：写盘结果（走查与外壳都要用）
     onPersistError: onPersistError, lastSaveStatus: function () { return lastSaveStatus; },
     /* 冷启动用：上一次落盘的结果（app.js 首屏那句警示靠它） */

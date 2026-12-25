@@ -44,6 +44,16 @@ NODE_PATH=<已安装 playwright 的 node_modules> node test/浏览器-编辑排�
 以及模拟截图桥检查长牌义导出、失败重试、图片和隐藏字（不替代真机 PixelCopy）。依赖 Playwright，所以不在
 `验证.py` 的默认全量里；改编辑器布局或 CSS 时单独跑，不能用它替代 jsdom 的全部走查。
 
+## 纸边与隐藏刷新（`浏览器-纸边与隐藏刷新.js`，可选，需 Playwright）
+
+```bash
+cd app
+NODE_PATH=<已安装 playwright 的 node_modules> node test/浏览器-纸边与隐藏刷新.js
+```
+
+覆盖周易隐藏桌零刷新、选牌台局部更新、主桌上桌顺序、纸边原地切换不重建牌面，以及自定义材质重启回显。
+同样不在 `验证.py` 的默认全量里；改牌边渲染、隐藏桌刷新或牌背设定页时单独跑。
+
 ## 内置牌组（`走查-内置牌组.js`）
 
 钉住"内置牌组的内容只写在 `app/decks/*.json`、代码只读注册表"这条**工作流程**（175 条，Aegis 那副的断言现在也全跑）。

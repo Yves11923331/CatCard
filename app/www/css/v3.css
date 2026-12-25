@@ -264,34 +264,6 @@ body { color: var(--ink); }
   border-color: var(--back-line) !important;
   color: var(--back-ink) !important;
 }
-/* ---- 牌背「纸边」（2026-09-18，用户选定的 P3）----------------------------
-   ☆ 2026-09-18 追加：做成**可以关**的 —— 每副牌组自己的设定（牌背设定页里的开关），
-     存 deck.backEdge，默认开。关掉时 ::before 直接不渲染（content:none），零残留。
-   三层 inset 阴影，不给表面加任何纹理，只让牌"有厚度"：
-     ① 一圈内描边 —— 纸的切边
-     ② 顶部一道亮线 —— 顶面受光
-     ③ 底部内凹阴影 —— 侧壁的暗，厚度就出来了
-   ★ 为什么放在 ::before 而不是 .tcard-back 自己身上：
-     .tcard-back 就是 .tcard-side，牌的**投影**（--card-shadow）也画在它身上；
-     而翻开 / 拖动时 .tcard.flipped .tcard-side / .tcard.is-drag .tcard-side 的
-     特异性更高，会**整条 box-shadow 覆盖掉** —— 写在元素上，纸边一翻开就没了。
-     ::before 完全独立，随便怎么翻都不受影响。
-   ★ z-index:2 → 压住 .cb-img（自设牌背图，z-index auto），
-     而 .cb-logo / .cb-name 是 z-index:3，还在纸边之上。
-   ★ 逆位不翻转这一层：真实的牌只是"印的内容"倒了，光照方向不会变。 */
-.tcard-back::before { content: none !important; display: none !important; }
-.tcard-back.is-edge::before {
-  content: "" !important;
-  display: block !important;
-  position: absolute; inset: 0;
-  border-radius: calc(var(--card-r, 8px) - 1px);   /* 比外框小 1，正好贴在 1px 描边里侧 */
-  pointer-events: none;
-  z-index: 2;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, .10),
-    inset 0 1px 0 rgba(255, 255, 255, .18),
-    inset 0 -2px 7px rgba(0, 0, 0, .34);
-}
 .tcard-back .cb-logo {
   position: relative; z-index: 3;      /* 在纸边（::before z-index:2）之上 */
   width: auto !important; height: auto !important;
@@ -386,11 +358,6 @@ body { color: var(--ink); }
   border: 1px solid var(--back-line) !important;
   box-shadow: var(--card-shadow-sm) !important;   /* 小卡：外投影 */
   color: var(--back-ink) !important;
-}
-.pile-stack.is-edge .ps-face {
-  box-shadow: var(--card-shadow-sm),
-    inset 0 0 0 1px rgba(255, 255, 255, .09),
-    inset 0 -2px 5px rgba(0, 0, 0, .30) !important;   /* 再叠纸边 */
 }
 /* 厚度层：颜色 = **这副牌自己的牌背主色朝白调**（--ps-tint / --ps-shade 由 ui.js 内联，
    见 UI.pileStackHTML），一道很淡的暗缝。
@@ -554,12 +521,6 @@ body { color: var(--ink); }
      深色牌面 + 1px 描边在近白底上本来就够分得开，多一层灰反而是脏的。
      ↓ 但「纸边」是**内阴影**（画在牌自己身上、不外扩），不会有那个闪烁问题，所以保留。 */
   box-shadow: none !important;
-}
-.tray-card.is-edge {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, .09),
-    inset 0 1px 0 rgba(255, 255, 255, .15),
-    inset 0 -2px 6px rgba(0, 0, 0, .32) !important;
 }
 .tray-card:active { transform: scale(.96) !important; }
 .tray-card .tc-logo { color: var(--back-ink) !important; font-size: 17px !important; }
@@ -1109,30 +1070,6 @@ html[data-ui-theme="dark"] .deck-check.is-on { background: #f2f4f6; border-color
 .grid-add-tile .gt-symbol { font-size: 20px !important; color: var(--ink-3) !important; }
 
 /* ============================================================
-   14. 设定页：牌背预览悬浮 + 模板横排
-   ============================================================ */
-.back-preview-wrap {
-  background: transparent !important;
-  padding: 22px 0 6px !important;
-  display: flex;
-  justify-content: center;
-}
-.back-preview {
-  width: 112px !important;
-  height: 168px !important;
-  border-radius: 10px !important;
-  border: 1px solid var(--back-line) !important;
-  box-shadow: 0 12px 30px rgba(20, 24, 30, .20) !important;
-  overflow: hidden;
-  position: relative;
-  background: linear-gradient(160deg, var(--back-1), var(--back-2)) !important;
-}
-.back-preview .bp-img { position: absolute; inset: 0; background-size: cover; background-position: center; }
-#back-fb { font-size: 11.5px !important; color: var(--ink-3) !important; text-align: center; margin: 0 0 18px !important; }
-
-.tpl-row { display: flex !important; gap: 9px !important; }
-
-/* ============================================================
    16. 图片裁剪器（第三方）轻量对齐
    ============================================================ */
 .crop-done { background: var(--ink) !important; color: #fff !important; border: 0 !important; border-radius: var(--radius-sm) !important; }
@@ -1294,14 +1231,6 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 #btn-deck-export:active, #btn-deck-import:active { background: var(--fill) !important; }
 
 /* ============================================================
-   20b. 设定页预览：三种边框模板统一用牌组主色 --bk
-   （main.css 里"金线几何"写死 #d9a83a，另两个用 var(--bk)，不一致 → 预览会骗人）
-   ============================================================ */
-.back-preview.is-tpl-frame .bp-img {
-  box-shadow: inset 0 0 0 4px var(--bk, #8a7a3a), inset 0 0 0 8px rgba(255, 255, 255, .30) !important;
-}
-
-/* ============================================================
    21. 从旧皮肤层"收编"的必要规则
    ------------------------------------------------------------
    2026-09-14 把三层皮肤合成一层：
@@ -1318,52 +1247,6 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
   background-size: cover;
   background-position: center;
 }
-/* ---- 边框模板叠层（同上，靠 ::after 画在图/色之上）----
-   ⚠⚠ 2026-09-21 修的坑：这段原来只列了 frame / double / lozenge 三款，
-      而下面 corner / dotted / stripe 三款的规则只写了 inset/border/background，
-      **没有 content** —— 没有 content 的 ::after 根本不会生成，于是那几款按钮
-      点了完全没反应（用户报「设定→边框模板→斜纹 似乎是个无效按钮」）。
-      现在六款全在这一条里拿 content/定位；牌背与设定页预览两条路径都覆盖。 */
-.tcard-back.is-tpl-frame::after,
-.tcard-back.is-tpl-double::after,
-.tcard-back.is-tpl-lozenge::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-}
-/* ⚠ 别以为后三款（四角/点线/竖纹）漏了 content —— 它们在下面 §「模板画法」那段
-   由 .tcard-back[class*="is-tpl-"]::after 这条**属性选择器**一次性给了 content/定位。
-   （2026-09-21 我就因为只搜 `.is-tpl-X::after` 类选择器，误判成"四个死按钮"，
-     白加了一段重复规则 —— 要判断这类事，得连属性选择器一起搜。） */
-.tcard-back.is-tpl-frame::after {
-  inset: 4px;
-  border: 2px solid var(--bk, #cfb46a);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .5), inset 0 0 0 1px rgba(255, 255, 255, .35);
-}
-.tcard-back.is-tpl-double::after {
-  inset: 5px;
-  border: 1px solid rgba(255, 255, 255, .85);
-  box-shadow: inset 0 0 0 3px var(--bk, #cfb46a), inset 0 0 0 4px rgba(255, 255, 255, .35);
-}
-.tcard-back.is-tpl-lozenge::after {
-  inset: 4px;
-  border: 1px solid var(--bk, #cfb46a);
-  background:
-    linear-gradient(45deg, transparent 48%, var(--bk, #cfb46a) 49%, var(--bk, #cfb46a) 51%, transparent 52%) 0 0 / 14px 14px,
-    linear-gradient(-45deg, transparent 48%, var(--bk, #cfb46a) 49%, var(--bk, #cfb46a) 51%, transparent 52%) 0 0 / 14px 14px;
-}
-/* 叠层归叠层，✦ 和牌名的可读性优先 —— 去掉「斜纹」后现在共六款，要一款不落
-   （原来也漏了后几款：竖纹会从牌名上压过去） */
-.tcard-back.is-tpl-frame .cb-logo,   .tcard-back.is-tpl-frame .cb-name,
-.tcard-back.is-tpl-double .cb-logo,  .tcard-back.is-tpl-double .cb-name,
-.tcard-back.is-tpl-lozenge .cb-logo, .tcard-back.is-tpl-lozenge .cb-name,
-.tcard-back.is-tpl-corner .cb-logo,  .tcard-back.is-tpl-corner .cb-name,
-.tcard-back.is-tpl-dotted .cb-logo,  .tcard-back.is-tpl-dotted .cb-name,
-.tcard-back.is-tpl-stripe .cb-logo,  .tcard-back.is-tpl-stripe .cb-name {
-  position: relative;
-  z-index: 1;
-}
-
 /* ---- 牌面自由定位（原 v2.css）：卡面渲染的骨架，缺了整个牌面文字会错位 ----
    ★ 内边距/圆角/左右留白都按牌面宽度等比缩放（基准 90px：8px / 3px 9px / 6px），
      配合 ui.js 里 font-size: calc(var(--card-w) * 比例)，整块文字才是整体等比放大。 */
@@ -3376,157 +3259,6 @@ html[data-ui-theme="dark"] #btn-theme .ts-knob {
 }
 .set-foot .btn-ghost { flex: 1; }
 .set-foot .btn-primary { flex: 2; }
-/* 牌背设定页里的模板行：和上面的 .set-lb 对齐 */
-.sec .tpl-row { margin-top: 2px; }
-
-/* 牌背设定页：预览卡也要跟着「纸边」开关一起变（同一个开关，所见即所得） */
-.back-preview::before { content: none; }
-.back-preview.is-edge::before {
-  content: ""; position: absolute; inset: 0; border-radius: 5px;
-  pointer-events: none; z-index: 2;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, .10),
-    inset 0 1px 0 rgba(255, 255, 255, .18),
-    inset 0 -3px 10px rgba(0, 0, 0, .34);
-}
-/* 预览下面那行「当前边框模板：X」（refreshBackEditorUI 动态插进来的） */
-#back-fb {
-  font-size: 11.5px; color: var(--ink-3); text-align: center;
-  margin: -6px 0 14px; line-height: 1.7;
-}
-
-/* ============================================================
-   34. 纸边（牌背 + 牌面）· 边框模板换画法 · 新增四个模板（2026-09-18）
-   ------------------------------------------------------------
-   用户拍板：只做「纸边」，而且牌背、牌面各给一个开关（deck.backEdge / deck.faceEdge）。
-   边框模板原来的四个缩略图太丑，改成**纯文字 chip**，效果看上面那张大预览。
-   模板也从 4 个扩到 8 个。
-   ============================================================ */
-
-/* ---- 牌面纸边 ----------------------------------------------------------
-   和牌背同一套思路，但数值要改：牌面是白底 + 图 + 文字，
-   ① 内描边在浅色牌面必须是**暗线**（牌背是亮线），
-   ② 底部内凹比牌背轻得多（牌背 34% → 牌面 9%），压深了会像脏东西。
-   挂在 ::before（这个伪元素在牌面上是空的），同样不去碰 .tcard-side 的投影。 */
-.tcard-face::before { content: none !important; display: none !important; }
-.tcard-face.is-edge::before {
-  content: "" !important;
-  display: block !important;
-  position: absolute; inset: 0;
-  border-radius: calc(var(--card-r, 8px) - 1px);
-  pointer-events: none;
-  z-index: 2;                     /* 压住 .fc-img(0) 和 .face-stack(1) */
-  box-shadow:
-    inset 0 0 0 1px rgba(20, 24, 30, .055),
-    inset 0 1px 0 rgba(255, 255, 255, .85),
-    inset 0 -2px 6px rgba(20, 24, 30, .09);
-}
-/* 深色主题下牌面底色是 #1f242a（见上文），纸边要反过来 */
-html[data-ui-theme="dark"] .tcard-face.is-edge::before {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, .07),
-    inset 0 1px 0 rgba(255, 255, 255, .14),
-    inset 0 -2px 6px rgba(0, 0, 0, .35);
-}
-
-/* ---- 边框模板：文字 chip（替掉原来那四个丑缩略图） ---- */
-.tpl-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.tpl-chip {
-  border: 1px solid var(--line-hard);
-  background: #fff; color: var(--ink-2);
-  border-radius: 999px; padding: 9px 14px;
-  font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1;
-  white-space: nowrap;
-}
-.tpl-chip.is-sel { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 800; }
-.tpl-chip:active { background: var(--fill); }
-.tpl-chip.is-sel:active { background: #000; }
-html[data-ui-theme="dark"] .tpl-chip { background: #23282e; color: var(--ink-2); }
-html[data-ui-theme="dark"] .tpl-chip.is-sel { background: var(--ink); color: #14171a; border-color: var(--ink); }
-
-/* ---- 模板画法：一次声明，牌面和大预览两处生效 ----
-   ★ 原来预览是用 .bp-img 的 inset box-shadow 画的（main.css §20b 那段），
-     和新画法会叠加 → 先把老的关掉。 */
-.back-preview .bp-img { box-shadow: none !important; }
-
-.tcard-back[class*="is-tpl-"]::after,
-.back-preview[class*="is-tpl-"]::after {
-  content: ""; position: absolute; pointer-events: none; border-radius: 6px;
-}
-
-/* 1) 金线几何 */
-.tcard-back.is-tpl-frame::after,
-.back-preview.is-tpl-frame::after {
-  inset: 4px;
-  border: 2px solid var(--bk, #cfb46a);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .50), inset 0 0 0 1px rgba(255, 255, 255, .35);
-}
-/* 2) 双细线 */
-.tcard-back.is-tpl-double::after,
-.back-preview.is-tpl-double::after {
-  inset: 5px;
-  border: 1px solid rgba(255, 255, 255, .85);
-  box-shadow: inset 0 0 0 3px var(--bk, #cfb46a), inset 0 0 0 4px rgba(255, 255, 255, .35);
-}
-/* 3) 菱纹 */
-.tcard-back.is-tpl-lozenge::after,
-.back-preview.is-tpl-lozenge::after {
-  inset: 4px;
-  border: 1px solid var(--bk, #cfb46a);
-  background:
-    linear-gradient(45deg, transparent 47%, var(--bk, #cfb46a) 48%, var(--bk, #cfb46a) 52%, transparent 53%) 0 0 / 14px 14px,
-    linear-gradient(-45deg, transparent 47%, var(--bk, #cfb46a) 48%, var(--bk, #cfb46a) 52%, transparent 53%) 0 0 / 14px 14px;
-}
-/* 4) 四角（细 L 形角标，八层渐变拼出来） */
-.tcard-back.is-tpl-corner::after,
-.back-preview.is-tpl-corner::after {
-  inset: 7px;
-  background:
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) left   top    / 15px 2px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) left   top    / 2px 15px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) right  top    / 15px 2px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) right  top    / 2px 15px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) left   bottom / 15px 2px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) left   bottom / 2px 15px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) right  bottom / 15px 2px no-repeat,
-    linear-gradient(var(--bk, #cfb46a), var(--bk, #cfb46a)) right  bottom / 2px 15px no-repeat;
-}
-/* 5) 点线 */
-.tcard-back.is-tpl-dotted::after,
-.back-preview.is-tpl-dotted::after {
-  inset: 7px;
-  border: 1.5px dashed var(--bk, #cfb46a);
-}
-/* 6) 竖纹
-   ------------------------------------------------------------
-   ★ 2026-09-21 用户报「竖纹点了没什么反应」→ 换了画法。这一款前后改过三次，
-     把三次的账都记在这里，免得下次又绕回来：
-
-     ① 最初：`rgba(255,255,255,.28) 0 1.5px, transparent 1.5px 6px`（单位置 + 双位置色标）
-        —— 周期落在最后一个"双位置"的第二个位置上，解读权在 WebView 手里，不可靠。
-     ② 改成 4 个单位置色标（周期明确、任何解读下都画得出）—— 但**线上仍是 28% 白线**。
-        问题不在"画不画得出"，在**看不看得见**：预览底色是 #5b8cff→#2f6fed 的蓝，
-        28% 白线叠上去只有 ~1.2:1 的对比，112px 宽的小预览里几乎糊成一片。
-     ③ 现在：**线一律用 70% 白**（`rgba(255,255,255,.7)`）—— 白线钉死在"看得见"这一头。
-        ★ 为什么不是 --bk 边框主色：底色不归这一款管（牌背是深蓝黑、预览是亮蓝、还有纸白），
-          而 --bk 是用户给外框挑的强调色，大多是"中等亮度"（默认 #8a7a3a 就是）。
-          实测：这种中等亮度色叠在预览亮蓝底上只有 **1.13:1** —— 比 28% 白线还差，
-          等于把"看不见"这个 bug 从白色那版原样搬到主色这版。白色不吃这套。
-        实测 70% 白线：亮蓝底 1.67:1、金底 1.78:1、深蓝黑牌背 6.2:1（外框仍是 --bk，不受影响）。
-        其余仍是 4 个单位置色标、周期 6px、线宽 1.5px。
-
-   ⚠ 起始色标补 `0` 是必须的：90deg 从左起，不补的话左边缘那条线会被裁掉半条。
-   ⚠ 已删掉「斜纹」（diag）：它和竖纹来回切换看不出区别，用户 2026-09-21 让删了；
-     老装机上存过 diag 的牌组由 data.js 的 migrateDroppedBacks 静默认到竖纹。
-     要恢复斜纹，把下面这段复制一份改 id 与角度即可（走查第 15f 组会重新变成两款几何比对）。 */
-.tcard-back.is-tpl-stripe::after,
-.back-preview.is-tpl-stripe::after {
-  inset: 4px;
-  border: 1px solid var(--bk, #cfb46a);
-  background: repeating-linear-gradient(90deg,
-    rgba(255, 255, 255, .7) 0, rgba(255, 255, 255, .7) 1.5px,
-    transparent 1.5px, transparent 6px);
-}
 
 /* ============================================================
    34b. 写盘失败的常驻提示条（2026-09-21）
@@ -3852,6 +3584,13 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
   line-height: 0;
 }
 .fc-art svg { display: block; width: 100%; height: 100%; }
+/* ★ 2026-12-25 六爻「枯笔丰富版」：易经/周易两副牌的卦画放大到牌宽 70%（上一版 62%），
+   不透明度从 92% 提到 100%，否则飞白 / 水彩纹理会被背景冲淡。其余牌组的 .fc-art 不动。 */
+.fc-art.is-hex {
+  width: calc(var(--card-w, 90px) * .70);
+  height: calc(var(--card-w, 90px) * .70);
+  opacity: 1;
+}
 /* 图形是**内联 svg**（不再用 mask-image 指外部文件 —— 那条链断任何一环符号就整个消失） */
 .fc-emblem svg { display: block; width: 100%; height: 100%; }
 
@@ -3864,7 +3603,7 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
 /* ---- 内置牌背通用容器（2026-10-06 起）----
    ★ 牌背 SVG 已数据化（decks/<key>/back.svg），所有内置牌背共用这一个容器类，
      不再每副一个 .cb-aegis/.cb-guax/.cb-hero。 */
-.cb-tpl, .bp-tpl {
+.cb-tpl {
   position: absolute; inset: 0; z-index: 1;
   pointer-events: none; overflow: hidden;
   /* ★ 2026-11-19：原来写死 8px —— 牌角设 0（直角）时牌背仍被裁成 8px 圆角，
@@ -3872,7 +3611,7 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
      牌背跟 .tcard-side 的 --card-r，牌背设定预览跟 .back-preview 的 10px。 */
   border-radius: inherit;
 }
-.cb-tpl svg, .bp-tpl svg { display: block; width: 100%; height: 100%; }
+.cb-tpl svg { display: block; width: 100%; height: 100%; }
 .tcard.rev .tcard-back .cb-tpl { transform: rotate(180deg); }
 
 /* 选牌台的小牌背：原来只有一颗 ✦，现在跟着牌组的模板走 */
@@ -5170,3 +4909,82 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .upd-dialog-body[hidden] { display:none !important; }
 .upd-dialog .upd-progress { margin:10px 0 4px; }
 .upd-dialog-pct { min-height:18px; margin-bottom:10px; text-align:right; font-size:12.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
+/* 纸边切面。透明的中心不改变构图、点击区或逆位，厚度在牌的 2:3 边界内。
+   同尺寸图片只解码一次；不在每张牌创建 SVG 滤镜、canvas 或投影层。 */
+.tcard-side.is-edge, .tray-card.is-edge, .pile-stack.is-edge .ps-face { border:0 !important; }
+.paper-rim {
+  --stock:#ebdfca; --grain:.55; --depth:clamp(1.5px,calc(var(--card-w,100px)*.023),5px);
+  --surface:url(../assets/paper/paper.png);
+  position:absolute; inset:0; z-index:4; overflow:hidden; border-radius:inherit; display:block;
+  pointer-events:none; box-sizing:border-box; background:var(--stock);
+  padding:.55px calc(var(--depth)*.44) var(--depth) .55px;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor; mask-composite:exclude;
+}
+.paper-rim::before,.paper-rim::after {content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.paper-rim::before {
+  background:linear-gradient(90deg,#49392333,transparent 7%,#fff2 40%,transparent 86%,#211b154d),
+    linear-gradient(to top,#1c140d55 0%,#27150738 24%,#44352218 25%,#44352218 59%,#fff3 60%,#fff1 94%,#28190944 100%) bottom/100% var(--depth) no-repeat;
+}
+.paper-rim::after { background:var(--surface) 0 0/42px 42px; opacity:calc(var(--grain)*.45) }
+.paper-rim.finish-linen { --surface:url(../assets/paper/linen.png) }
+.paper-rim.finish-velvet { --surface:url(../assets/paper/velvet.png) }
+.paper-rim.finish-satin { --surface:url(../assets/paper/satin.png) }
+.paper-rim.rim-cloth {padding:calc(var(--depth)*1.06) calc(var(--depth)*1.38) calc(var(--depth)*1.82) calc(var(--depth)*1.06)}
+.rim-cloth::before {background:linear-gradient(110deg,#fff2,transparent 60%,#2a211b22);
+  box-shadow:inset 0 0 0 .55px #39291455,inset .7px 1.1px 1px #ffffff73,inset -.6px calc(var(--depth)*-.65) 1px #37240c59,
+    inset 0 0 0 calc(var(--depth)*.82) #fff1,inset 0 0 0 calc(var(--depth)*1.12) #35220b40;}
+.rim-cloth::after {background-size:32px 32px}
+.tcard-side.cut-torn,.bk-chip-art.cut-torn { -webkit-mask:var(--cut-silhouette,none) center/100% 100% no-repeat; }
+.paper-rim.rim-torn { padding:0;-webkit-mask:var(--cut-fibers,linear-gradient(transparent,transparent)) center/100% 100% no-repeat; }
+.rim-torn::before {background:linear-gradient(130deg,#ffffff20,transparent,#2715061c)}
+.rim-torn::after {background-size:30px 30px;opacity:calc(.35 + var(--grain)*.65)}
+.paper-rim.rim-mini {--depth:1.4px;}
+.rim-mini::after {display:none}
+/* 牌背设置：复用牌组页栏高、返回键和左对齐标题。 */
+#lib-back {background:var(--panel)}
+#lib-back .lib-head .lib-title {font-size:14px!important;line-height:1.2}
+#lib-back .lib-head .btn-done {padding-inline:13px!important}
+#lib-back .lib-scroll {padding:0 0 calc(24px + env(safe-area-inset-bottom,0px))!important;overflow-y:auto;overscroll-behavior:contain}
+#lib-back button {font-family:inherit;cursor:pointer;box-shadow:none!important;touch-action:manipulation}
+#lib-back button:disabled {opacity:.45}
+#lib-back .lib-scroll button {border:0;background:none;margin:0;padding:0;min-height:44px;color:inherit;font-size:inherit}
+#lib-back .lib-scroll [hidden] {display:none!important}
+#lib-back .lib-scroll button:active {opacity:.73}
+.bk-stage {--card-w:clamp(118px,min(35vw,18vh),156px);display:flex;justify-content:center;gap:min(8.4vw,44px);background:var(--fill);padding:19px 0 8px}
+.bk-stage>div {width:var(--card-w)}
+.bk-card {width:100%;height:calc(var(--card-w)*1.5);position:relative;pointer-events:none}
+.bk-card .tcard-side {transform:none!important;box-shadow:none!important;backface-visibility:visible!important;-webkit-backface-visibility:visible!important}
+.bk-switch,.bk-line,.bk-swatch {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bk-switch {width:100%;text-align:left;font-weight:500}
+#lib-back .bk-stage .bk-switch {font-size:13px;min-height:45px;margin-top:3px}
+.bk-switch>i {display:block;width:38px;height:23px;background:var(--line-hard);padding:3px;border-radius:20px;box-sizing:border-box;flex:none}
+.bk-switch>i::after {content:'';display:block;width:17px;height:17px;border-radius:50%;background:#fff}
+.bk-switch[aria-checked=true]>i {background:var(--accent)}
+.bk-switch[aria-checked=true]>i::after {margin-left:auto}
+.bk-prefs {max-width:552px;margin:auto;padding:0 18px;color:var(--ink);font-weight:500;font-size:15px}
+.bk-prefs>.bk-line,.bk-section,#lib-back .bk-prefs>.bk-switch {border-bottom:1px solid var(--line-hard)}
+.bk-prefs>.bk-line,#lib-back .bk-prefs>.bk-switch {min-height:68px}
+.bk-prefs>.bk-line:first-child {min-height:57px}
+.bk-prefs small,#bk-sample {color:var(--ink-2);font-size:12px;font-weight:400;display:block;line-height:1.5}
+.bk-prefs span>small {margin-top:4px}
+#lib-back #btn-pick-img,#lib-back #btn-back-default {display:flex;align-items:center;gap:6px;font-weight:500;font-size:13px;color:var(--accent)}
+#lib-back #btn-back-default {justify-content:center;width:100%;min-height:52px;color:var(--ink-2)}
+.bk-section {padding:15px 0 10px}
+.bk-options {display:flex;align-items:center;background:var(--fill);border-radius:10px;padding:3px;gap:2px}
+#lib-back .bk-options button {flex:1 0 auto;padding:0 11px;min-height:34px;position:relative;color:var(--ink-2);font-weight:500;font-size:13px;border-radius:8px}
+#lib-back .bk-options button::after {content:'';position:absolute;inset:-5px 0}
+#lib-back .bk-options button.is-sel {background:var(--panel);color:var(--accent);font-weight:600}
+.bk-cut {margin:12px 0 13px;gap:10px;padding:0;background:none}
+#lib-back .bk-cut button {display:flex;justify-content:center;align-items:center;gap:7px;min-height:49px;font-size:14px;background:var(--fill);border:1.3px solid transparent;border-radius:10px;flex:1;padding:0}
+#lib-back .bk-cut button.is-sel {border-color:var(--accent);background:var(--accent-soft)}
+.bk-chip {height:31px;width:33px;overflow:hidden;border-radius:4px;position:relative;display:block}
+.bk-chip-art {position:absolute;background:var(--chip-ink,#295248);width:144px;height:216px;bottom:1px;right:2px;--card-w:144px;border-radius:10px}
+#bk-custom .bk-line {font-size:13px;min-height:49px}
+#bk-custom input[type=color] {width:42px;height:34px;padding:2px;border-radius:8px;box-shadow:none}
+#bk-grain {flex:1;max-width:65%;accent-color:var(--accent)}
+#bk-custom output {color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums}
+#bk-sample {margin:10px 0 2px;text-align:right}
+@media(max-width:359px){.bk-prefs {padding:0 12px;font-size:14px}.bk-cut {gap:5px}#lib-back .bk-options button:not(.bk-cut button){padding-inline:8px;font-size:12px}.bk-stage{gap:6vw}}
+@media(max-height:610px) and (min-width:520px){#lib-back .lib-scroll{display:flex;align-items:flex-start}.bk-stage{position:sticky;top:0;flex:1;gap:12px;--card-w:min(17vw,27vh);min-height:100%;align-items:center}.bk-prefs{flex:1;min-width:310px}}

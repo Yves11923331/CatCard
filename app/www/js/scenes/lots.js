@@ -345,7 +345,7 @@
     _packsCache = p;
     _packsRaw = str;
     _broken = null;
-    mirror(str);
+    mirror(str, opt && opt.input);
     return true;
   }
   function packCount(ps) { let n = 0; (ps || []).forEach(function (x) { n += ((x && x.lots) || []).length; }); return n; }
@@ -360,34 +360,56 @@
       return v;
     } catch (e) { return null; }
   }
-  let _bkAt = 0;                 // 「第二份」的节流
-  let _fAt = 0, _fLast = '';      // 「文件备份」的节流（独立计时，别互相压）
-  /* 主键写成功后才调：同一串内容另存一份到 K_BAK（节流 20 秒），再走文件备份。 */
-  function mirror(str) {
-    try {
-      if (!str) return;
-      const now = Date.now();
-      if (now - _bkAt >= 20000) { localStorage.setItem(K_BAK, str); _bkAt = now; }
-    } catch (e) { /* 第二份写不下不能影响主流程 */ }
-    autoBackup(str);
+  /* 两路各自限频。只排主键已成功写入的不可变字符串，不引用可能继续编辑或写失败的 packs()。
+     每路最多一个尾写：输入只替换内容，不重置期限。失败后下次保存才重试，空闲时不轮询。 */
+  function backupQueue(interval, write) {
+    let last = null, pending = null, timer = null, next = 0, delay = interval;
+    function flush() {
+      timer = null;
+      const str = pending;
+      pending = null;
+      try {
+        // 等待期间主键可能已从其他途径恢复、替换或清空，旧队列不能覆盖恢复点。
+        if (localStorage.getItem(K_PACKS) !== str) return;
+        if (write(str)) {
+          last = str;
+          delay = interval;
+          next = Date.now() + interval;
+          return;
+        }
+      } catch (e) { /* 备用键配额满、文件桥异常：不能影响主存储 */ }
+      next = Date.now() + delay;
+      delay = Math.min(delay * 2, 5 * 60000);
+    }
+    return function (str, defer) {
+      if (str === last) {
+        // 编辑后撤回到上次成功的内容，取消中间版本。
+        if (timer !== null) clearTimeout(timer);
+        timer = pending = null;
+        return;
+      }
+      pending = str;
+      if (timer !== null) return;
+      const wait = Math.min(delay, next - Date.now()); // 系统时间回拨也不无限推迟
+      if (wait > 0 || defer) timer = setTimeout(flush, Math.max(wait, defer ? 500 : 0));
+      else flush();
+    };
   }
-
-  /* ★★ 自动文件备份（2026-09-23）：localStorage 只有一份，一旦被清/损坏就真没了。
-     每次成功落盘后，最多每 30 秒、且内容变了才往 Download/猫卡/ 写一份
-     「签文-自动备份.json」（走现成的文件桥 io.saveTextFile，不用新权限）。
-     恢复：设置 → 神签 → 导入签文 → 从文件导入，选这份文件即可。 */
+  const backupLocal = backupQueue(20000, function (str) {
+    localStorage.setItem(K_BAK, str);
+    return true;
+  });
+  // 文件桥会同步编码并写入 Download/猫卡/；不要在每次 input 的调用栈里做这件事。
   const BK_NAME = '签文-自动备份.json';
-  function autoBackup(str) {
-    try {
-      if (!str || str === _fLast) return;
-      const now = Date.now();
-      if (now - _fAt < 30000) return;
-      const io = global.MoKa && global.MoKa.io;
-      if (!io || !io.saveTextFile) return;
-      const r = io.saveTextFile(BK_NAME, str, { share: false });   // ★ 自动备份只写文件，不弹分享面板（用户报过）
-      if (r && r.err) return;                 // 写不成就静默放过，别打扰用户
-      _fAt = now; _fLast = str;
-    } catch (e) {}
+  const autoBackup = backupQueue(30000, function (str) {
+    const io = global.MoKa.io;
+    if (!io || !io.saveTextFile) return false;
+    const r = io.saveTextFile(BK_NAME, str, { share: false });
+    return r && !r.err;
+  });
+  function mirror(str, input) {
+    backupLocal(str);
+    autoBackup(str, input);
   }
   function activeIdx() {                       // 原版 get_active_idx()
     const i = parseInt(localStorage.getItem(K_ACTIVE), 10);
@@ -396,7 +418,7 @@
   }
   function setActiveIdx(i) { try { localStorage.setItem(K_ACTIVE, String(i)); } catch (e) {} }
   function lots() { return packs()[activeIdx()].lots; }
-  function saveLots(l) { const p = packs(); p[activeIdx()].lots = l; return putPacks(p); }
+  function saveLots(l, opt) { const p = packs(); p[activeIdx()].lots = l; return putPacks(p, opt); }
   function activePackName() { return packs()[activeIdx()].name; }
   function nonEmpty(l) { return l.filter(function (t) { return t && String(t).trim() !== ''; }); }
 
@@ -971,7 +993,7 @@
       if (!ta || !ta.classList || !ta.classList.contains('lot-text')) return;
       const i = parseInt(ta.getAttribute('data-idx'), 10);
       const l = lots();
-      if (i >= 0 && i < l.length) { l[i] = ta.value; saveLots(l); autoGrow(ta); updateFab(); }
+      if (i >= 0 && i < l.length) { l[i] = ta.value; saveLots(l, { input: true }); autoGrow(ta); updateFab(); }
     });
 
     // 照抄 del_lot()：前 2 次确认（计数进页面时清零）
@@ -1194,14 +1216,11 @@
       const doImport = function (parsed) {
         if (parsed === null) { UI.toast('无法解析导入内容'); return; }
         if (!parsed.length) { UI.toast('没有可导入的内容'); return; }
-        // ★ 导入是显式恢复动作：即使当前数据"读不出"也要放行（force），否则永远救不回来
-        if (isBroken()) {
-          const fresh = [{ name: activePackName(), lots: [] }];
-          if (!putPacks(fresh, { force: true })) { render(); return; }   // 起步就没写进去，别硬往下走
-        }
-        snapshot();                                     // 改动前留底
-        const p = packs();
-        const idx = activeIdx();
+        // 损坏时直接构造恢复结果，一次写入。先强写空包会把最后的可用备份也变成空包。
+        const broken = isBroken();
+        const p = broken ? [{ name: activePackName(), lots: [] }] : packs();
+        const idx = broken ? 0 : activeIdx();
+        if (!broken) snapshot();                         // 只给有效的旧签包留底
         /* ★ 2026-10-15：**导入去重**。原来一律 concat —— 同一份文件误导入两次，
            每条签文就在抽签池里各躺两份（抽中概率直接翻倍，占卜结果失真），
            还把 5MB 配额推得更快（撑爆就触发上面那条静默失败）。
@@ -1289,7 +1308,7 @@
             .then(function (ok) {
               if (!ok) return;
               snapshot();                      // 猫卡多留一手：覆盖前也存一份
-              putPacks(s.packs, { force: true });   // 找回是显式覆盖：坏数据也要能救回来
+              if (!putPacks(s.packs, { force: true })) return;   // 写失败时保留提示，不谎报恢复成功
               if (activeIdx() >= s.packs.length) setActiveIdx(0);
               closeSheet();
               UI.toast(T.lbl_restore_done);

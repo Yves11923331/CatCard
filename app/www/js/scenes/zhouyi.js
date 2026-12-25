@@ -52,14 +52,10 @@
   }
 
   /* ---------- 易经牌组：拿卦画(art) 与"刚抽到哪一卦" ---------- */
-  /* ⚠ 这两个都要缓存：`listDecks(true)` 每次都会读盘+克隆整份牌库，
-     而目录有 64 行、每行都要一次牌组和一次卦画 —— 不缓存的话点「目录」就是 64 次读盘（用户报"较大延迟"）。 */
-  var _deck = null, _art = [];
+  // 牌组按内置键取当前引用，整库替换后不读旧副本；目录仍缓存 64 张卦画。
+  var _art = [];
   function deck64() {
-    if (_deck === null) {
-      _deck = global.MoKa.data.listDecks(true).filter(function (d) { return d.builtinKey === 'zy64'; })[0] || false;
-    }
-    return _deck || null;
+    return global.MoKa.data.findBuiltinDeck('zy64') || null;
   }
   function artSVG(i) {
     if (!_art.length) {                      // 一次性把 64 张卦画的 <svg> 串做好
@@ -297,7 +293,8 @@
     if (!b) return;
     var bookOpen = !!(el.bookWrap && !el.bookWrap.classList.contains('is-hidden'));
     var guideOpen = gzOpen();
-    b.classList.toggle('is-hidden', bookOpen || guideOpen);
+    var count = $('zy-tray-btn-count');
+    b.classList.toggle('is-hidden', bookOpen || guideOpen || !!(count && count.textContent === '0'));
   }
   function openBook() {
     var show = function () {

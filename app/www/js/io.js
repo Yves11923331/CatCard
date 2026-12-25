@@ -111,13 +111,14 @@
       deck: {
         name: deck.name,
         backImage: deck.backImage || null,
-        backTemplate: deck.backTemplate || null,
+        backTemplate: D.normalizeBackTemplate(deck.backTemplate),
+        paper: D.normalizePaper(deck.paper),
         backColor: deck.backColor || '#8a7a3a',
         useRev: !!deck.useRev,
         hiRes: !!deck.hiRes,
         backEdge: deck.backEdge !== false,
         faceEdge: deck.faceEdge !== false,
-        cards: deck.cards.map(function (c) { return JSON.parse(JSON.stringify(c)); })
+        cards: deck.cards
       }
     };
     if (deck.manual) out.deck.manual = deck.manual;
@@ -204,7 +205,8 @@
       deck: {
         name: deck.name,
         backImagePath: null,
-        backTemplate: deck.backTemplate || null,
+        backTemplate: D.normalizeBackTemplate(deck.backTemplate),
+        paper: D.normalizePaper(deck.paper),
         backColor: deck.backColor || '#8a7a3a',
         useRev: !!deck.useRev,
         hiRes: !!deck.hiRes,
@@ -216,7 +218,7 @@
     if (deck.manual) manifest.deck.manual = deck.manual;
     put(deck.backImage, manifest.deck, 'backImagePath', manifest.images);
     deck.cards.forEach(function (c) {
-      const card = JSON.parse(JSON.stringify(c));
+      const card = D.clone(c);
       const img = card.image || null;
       const imgHi = card.imageHi || null;
       delete card.image;
@@ -420,7 +422,8 @@
         cards.push(card);
       }
       decks.push({
-        name: dk.name, backImage: back, backTemplate: dk.backTemplate || null,
+        name: dk.name, backImage: back, backTemplate: D.normalizeBackTemplate(dk.backTemplate),
+        paper: dk.paper == null ? undefined : D.normalizePaper(dk.paper),
         backColor: dk.backColor || '#8a7a3a',
         // ★ 这两个牌组级开关以前整段漏了 useRev —— 单个牌组 ZIP 导出再导入，
         //   「正逆位」设定会静默丢掉。这次一起补齐。
@@ -447,7 +450,13 @@
           card.imageHi = imgHi || null;
           cards.push(card);
         }
-        decks.push({ name: d0.name, backImage: back, backTemplate: d0.backTemplate || null, backColor: d0.backColor || '#8a7a3a', useRev: !!d0.useRev, hiRes: !!d0.hiRes, backEdge: d0.backEdge !== false, faceEdge: d0.faceEdge !== false, manual: d0.manual || null, cards: cards });
+        decks.push({
+          name: d0.name, backImage: back, backTemplate: D.normalizeBackTemplate(d0.backTemplate),
+          paper: d0.paper == null ? undefined : D.normalizePaper(d0.paper),
+          backColor: d0.backColor || '#8a7a3a', useRev: !!d0.useRev, hiRes: !!d0.hiRes,
+          backEdge: d0.backEdge !== false, faceEdge: d0.faceEdge !== false,
+          manual: d0.manual || null, cards: cards
+        });
       }
       return { kind: 'decks', decks: decks };
     }
@@ -546,6 +555,8 @@
                在这边「导入到当前牌组」之后就又变成开的（这正是一条静默回退）。
                牌边按文件里的布尔值套；牌背只在文件确实带了图时才覆盖。 */
             const cfg = { edge: deck.backEdge !== false, faceEdge: deck.faceEdge !== false };
+            // 老包没有材质字段，追加时不要覆盖本机已经设置的纸边。
+            if (deck.paper != null) cfg.paper = D.normalizePaper(deck.paper);
             if (hasBack) {
               cfg.image = deck.backImage || null;
               cfg.template = deck.backTemplate || null;

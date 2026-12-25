@@ -88,7 +88,7 @@
     // 真机点一下牌 = pointerdown → pointerup → click 一串，而面板正是在这一串里才铺满全屏的，
     // 于是末尾那个 click 会落在面板遮罩上 → 刚弹出就被关掉（用户报的"点牌面弹窗不跳"）。
     els.meaningLayer.addEventListener('pointerdown', function (e) {
-      if (e.target !== els.meaningLayer) return;
+      if (e.target !== els.meaningLayer || !fieldVisible()) return;
       if (Date.now() - _meaningOpenedAt < 350) return;   // 双保险
       hideMeaning();
     });
@@ -98,7 +98,8 @@
     //   只要有任何一条路径在占卜桌场景下改了牌组（比如确认弹窗开着时切走场景、回来再确定），
     //   牌堆栏就会停在旧数字上，"已抽出"里还会留着已经删掉的卡 id
     //   （自跑测试种子 100 抓到的）。syncPiles 在没有会话时自己会 return，订阅是安全的。
-    D.subscribe(function () { try { syncPiles(); } catch (e) {} });
+    // 隐藏时仍需逐次同步选堆，避免撤下后又勾回的牌堆抢回当前状态。
+    D.subscribe(syncPiles);
 
     bindViewportGestures();
     /* ★ 尺寸变化：占卜桌**没显示**的时候不量也不应用镜头。
@@ -154,6 +155,7 @@
    * ============================================================ */
   function syncPiles() {
     if (!session) return;
+    const visible = fieldVisible();
     // 上桌勾选只影响可见牌堆，不重置本局进度或移动桌上已经发出的牌。
     const byId = session.pilesById;
     byId.forEach(function (pile, id) {
@@ -161,6 +163,7 @@
       if (!deck) { byId.delete(id); return; }
       pile.name = deck.name;
       pile.cardCount = deck.cards.length;
+      if (!visible || (!pile.drawn.size && !pile.trayOrder.length)) return;
       // 即使张数没变，名单也可能已换；撤下的牌堆也要同步已删除的卡。
       const alive = new Set(deck.cards.map(function (c) { return c.id; }));
       pile.drawn.forEach(function (cardId) { if (!alive.has(cardId)) pile.drawn.delete(cardId); });
@@ -192,6 +195,16 @@
         } catch (e) {}
       }
     }
+    if (!visible) {
+      // 名单、牌面和角标留到 openTable；最后一副被撤下则不再保留全屏层。
+      if (!merged.length && trayOpen) trayClose();
+      return;
+    }
+    // 只换纸边节点，不重建牌、图片和手势。撤下但仍在牌库的来源牌组也要跟随。
+    session.tableCards.forEach(function (tc) {
+      const deck = tc.deckId && D.findDeck(tc.deckId);
+      if (deck) refreshCardPaper(tc, deck);
+    });
     renderPileStrip();
     // ★ 选牌台也要一起刷：牌组张数/名单变了之后，开着（或切场景回来还开着的）选牌台
     //   标题会停在旧数字上（自跑测试种子 42 抓到的：标题「剩 8 张」vs 实际 9 张）。
@@ -211,6 +224,28 @@
       hideCover();
     }
     showFieldTip();
+  }
+
+  function refreshCardPaper(tc, deck) {
+    if (tc.paper === deck.paper && tc.faceEdge === deck.faceEdge && tc.backEdge === deck.backEdge) return;
+    tc.paper = deck.paper;
+    tc.faceEdge = deck.faceEdge;
+    tc.backEdge = deck.backEdge;
+    const cut = deck.paper && deck.paper.cut;
+    const rimHTML = UI.paperHTML(deck.paper);
+    const sides = [
+      { el: tc.el.querySelector('.tcard-face'), edge: deck.faceEdge !== false },
+      { el: tc.el.querySelector('.tcard-back'), edge: deck.backEdge !== false }
+    ];
+    sides.forEach(function (side) {
+      if (!side.el) return;
+      side.el.classList.toggle('is-edge', side.edge);
+      side.el.classList.toggle('cut-torn', side.edge && cut === 'torn');
+      side.el.classList.toggle('cut-cloth', side.edge && cut === 'cloth');
+      const rim = side.el.querySelector('.paper-rim');
+      if (rim) rim.remove();
+      if (side.edge) side.el.insertAdjacentHTML('beforeend', rimHTML);
+    });
   }
 
   function activePile() {
@@ -241,7 +276,7 @@
   }
 
   function renderPileStrip() {
-    if (!session || !els.pileStrip) return;
+    if (!session || !els.pileStrip || !fieldVisible()) return;
     let activeLeft = 0;
     const html = session.piles.map(function (p) {
       const d = D.findDeck(p.deckId);
@@ -288,6 +323,7 @@
 
   /* ---------- 新局 ---------- */
   function openTable() {
+    ++cardTapSeq;                 // 切走又很快返回也不补弹上次的牌义
     maybeShowPullTut();          // 第一次进占卜桌：教一次"往右拉这条线"
     if (session) {
       /* ★ 2026-09-21 修的坑：hideCover() 原来排在 syncPiles() **后面** ——
@@ -305,7 +341,7 @@
       // 切回桌面时保留当前镜头位置与摆好的牌, 不重排、不弹回
       ensureOrigin();
       const p = activePile();
-      if (p && D.findDeck(p.deckId) && D.findDeck(p.deckId).cards.length === 0) {
+      if (p && p.cardCount === 0) {
         showCover('✦', '这个牌堆是空的', '去牌库给它添加猫卡再来占卜，或换一副牌。', '知道了');
       }
       return;
@@ -314,11 +350,10 @@
   }
 
   function playDeck(deckId) {
-    const decks = D.listDecks();
-    const deck = decks.find(d => d.id === deckId) || decks[0];
-    if (!deck) { renderNoDeck(); return; }
-    D.setActiveDeckId(deck.id);
-    startSession(deck.id);
+    const preferred = deckId && D.findDeck(deckId);
+    const deck = preferred && !preferred.hidden ? preferred : D.listDeckSummaries()[0];
+    if (deck) D.setActiveDeckId(deck.id);
+    startSession(deck && deck.id);  // 空库也建立会话，随后新增牌组可由订阅直接接管
   }
 
   function startSession(preferDeckId) {
@@ -339,7 +374,7 @@
     if (!session.piles.length) return;
     resetCamera(false);
     const p = activePile();
-    if (p && D.findDeck(p.deckId) && D.findDeck(p.deckId).cards.length === 0) {
+    if (p && p.cardCount === 0) {
       showCover('✦', '这个牌堆是空的', '去牌库给它添加几张猫卡再来占卜吧。', '去牌库添加', function () {
         global.MoKa.app.gotoScene('library');
         global.MoKa.library.goDeck(p.deckId);
@@ -364,7 +399,7 @@
 
   function renderNoDeck() {
     clearTableCards();
-    const noneAtAll = !D.listDecks().length;      // 一副牌都没有 vs 有牌但一个都没勾
+    const noneAtAll = !D.listDeckSummaries().length;
     if (els.pileStrip) els.pileStrip.innerHTML = '<div class="pile-empty">' +
       (noneAtAll ? '先去「牌库」新建一副牌' : '到「牌库」勾选要上桌的牌组') + '</div>';
     if (noneAtAll) {
@@ -861,6 +896,7 @@
       image: srcDeck.backImage,
       template: srcDeck.backTemplate,
       color: srcDeck.backColor,
+      paper: srcDeck.paper,
       edge: srcDeck.backEdge !== false     // 纸边：默认开
     } : {};
     const useRev = srcDeck ? !!srcDeck.useRev : false;
@@ -868,6 +904,7 @@
     const tcard = {
       uid: D.uid('tc'), card: card, x: 0, y: 0, w: baseCardW(), h: baseCardH(),
       flipped: false, moved: false, rev: isRev,
+      paper: srcDeck && srcDeck.paper, faceEdge: srcDeck && srcDeck.faceEdge, backEdge: srcDeck && srcDeck.backEdge,
       deckId: srcId || null,        // ★ 2026-11-30：牌面徽记按"这副牌"判身份，随牌记住来源
     };
     const el = document.createElement('div');
@@ -875,7 +912,6 @@
     const faceOpt = { edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
     tcard.el = el;
-    if (global.MoKa.shopMedia) global.MoKa.shopMedia.upgrade(el, card, false);
     el.dataset.uid = tcard.uid;
     session.tableCards.push(tcard);
     els.canvas.appendChild(el);
@@ -889,7 +925,7 @@
     const n = session.spawnCount || 0;
     // 起点是"视野中心"这个**点**，牌的**中心**压在它上面 —— 牌才是屏幕正中，
     // 而不是把左上角搁在正中（那样整张牌会比中间偏右下半个身位，用户看着就是"没在中心"）。
-    const w = baseCardW(), h = baseCardH();
+    const w = tcard.w, h = tcard.h;
     const OFF_X = 10, OFF_Y = 14;        // 每张错位量(露出斜角)
     const p = clampToCanvas(
       org.x - w / 2 + n * OFF_X,
@@ -929,7 +965,7 @@
     if (!pile && tc.deckId) {
       pile = session.piles.find(function (p) { return p.deckId === tc.deckId; }) || null;
     }
-    if (!pile) pile = activePile();
+    if (!tc.deckId) pile = activePile(); // 来源牌组已删除时，不能误退回当前堆里的同名 ID
     if (pile && pile.drawn && cardId) pile.drawn.delete(cardId);
     session.tableCards.splice(idx, 1);
     if (tc.el && tc.el.parentNode) tc.el.parentNode.removeChild(tc.el);
@@ -1162,13 +1198,15 @@
     if (!tc.flipped) {
       tc.flipped = true;
       tc.el.classList.add('flipped');
+      // 先用预览立即翻牌；只有真正翻开的牌才查缓存、解码商店原图。
+      if (global.MoKa.shopMedia) global.MoKa.shopMedia.upgrade(tc.el, tc.card, false);
     } else {
       /* 已翻开的牌：先等过双击窗口，确认不是撤回后再弹牌义 */
       cancelCardMeaningTimer(tc);
       const seq = ++cardTapSeq;
       tc._meaningTimer = setTimeout(function () {
         tc._meaningTimer = 0;
-        if (seq !== cardTapSeq) return;
+        if (seq !== cardTapSeq || !fieldVisible()) return;
         if (!session || session.tableCards.indexOf(tc) < 0) return;
         _pendingBackUid = tc.uid;
         openMeaning(tc);
@@ -1379,6 +1417,7 @@
 
   let _pendingBackUid = null;
   function hideMeaning() {
+    ++cardTapSeq;                        // 包括切场景时仍在等双击窗口的单击
     closeViewer();                       // 收起弹层时顺手把查看器也收掉
     els.meaningLayer.classList.add('is-hidden');
     _pendingBackUid = null;
@@ -1399,22 +1438,26 @@
     if (!cards.length) { UI.toast('当前牌堆已抽完，点「重来」或换一副'); return; }
     // ★ 2026-10-15：同理 —— 会开选牌台就说明人已经上手了，教程层别留在下面罩着桌面（见 onDraw 的注释）
     if (!pullTutSeen()) { tutLockUntil = 0; closePullTut(true, true); markPullTutSeen(); }
-    autoShuffleIfNeeded(pile, cards);      // ★ 这一局第一次点开：自动洗牌
+    ++cardTapSeq;
     renderTrayGrid(cards);
     els.trayLayer.classList.remove('is-hidden');
     trayOpen = true;
   }
   function trayClose() {
     els.trayLayer.classList.add('is-hidden');
+    els.trayGrid.style.removeProperty('--tray-back');
     trayOpen = false;
   }
   // 设置页改「缩略牌背」时调它：选牌台开着就重画一遍
-  function refreshTray() { if (trayOpen) renderTrayGrid(); }
+  function refreshTray() { if (trayOpen && fieldVisible()) renderTrayGrid(); }
 
   function updateTrayHeader(deck, left) {
     els.trayTitle.textContent = '选牌台 · ' + (deck.name || '未命名') + ' · ' +
       (left ? '剩 ' + left + ' 张' : '已抽完');
-    if (!left) els.trayGrid.innerHTML = '<div class="tray-empty">这副抽完啦 🎉<br>收起后点「重来」洗回，或切到其它牌堆</div>';
+    if (!left) {
+      els.trayGrid.style.removeProperty('--tray-back');
+      els.trayGrid.innerHTML = '<div class="tray-empty">这副抽完啦 🎉<br>收起后点「重来」洗回，或切到其它牌堆</div>';
+    }
     return left > 0;
   }
 
@@ -1429,16 +1472,21 @@
        用户在满屏牌背里挑牌，压根不知道这些牌属于哪副牌组（deck 明明已经取到了）。
        下面还有一条更暗的坑：牌堆被换掉时 activePileId 会被静默改写，标题只变了个数字。 */
     if (!updateTrayHeader(deck, cards.length)) return;
+    autoShuffleIfNeeded(pile, cards);   // 包括选牌台开着时直接切到新堆
     const edgeCls = (deck.backEdge !== false) ? ' is-edge' : '';   // 纸边跟着这副牌组的设定
     // ★ 跟着这副牌组的牌背走：自己的图 > 内置模板 > ✦（2026-09-20 补：以前只认模板，
     //   用户自己放的图在选牌台根本不显示）
-    const backMark = UI.backThumbImg(deck, 'tc-img') + UI.backThumbInner(deck, 'tc-tpl', 'tc-logo');
+    // 大图只写一次；单格继续用独立图片层，避免外层 background:…!important 覆盖。
+    const url = UI.backThumbUrl(deck);
+    els.trayGrid.style.setProperty('--tray-back', url);
+    const backMark = (url ? '<span class="tc-img" style="background-image:var(--tray-back)"></span>'
+      : UI.backThumbInner(deck, 'tc-tpl', 'tc-logo')) + (edgeCls ? UI.paperHTML(deck.paper, true) : '');
     const slotHTML = function (card, appended) {
       if (pile.drawn.has(card.id)) return '<div class="tray-slot"></div>';
       return '<div class="tray-card' + edgeCls + '" data-id="' + UI.esc(card.id) + '"' +
         (appended ? ' data-appended' : '') + '>' + backMark + '</div>';
     };
-    if (pile.trayFill && pile.trayOrder && pile.trayOrder.length) {
+    if (pile.trayFill) {
       // 洗过牌：槽位顺序**固定**为那次洗牌的结果。洗牌那一下已经把空位补齐（牌都在前排），
       // 之后每抽一张只是把该槽位变成空槽，其余牌一律不动 —— 这就是"填充是一次性的"。
       const byId = new Map(), cells = [];

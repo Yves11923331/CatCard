@@ -189,54 +189,30 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   // 选牌台：默认**没有**阴影（那个会闪的灰影）；只有 is-edge 时才画内阴影式的纸边
   const trayBase = shadowOf('\\.tray-card');
   ok(/^none/.test(trayBase || ''), '.tray-card 默认不要阴影（会闪的那个）', trayBase);
-  const trayEdge = shadowOf('\\.tray-card\\.is-edge');
-  const trayL = trayEdge ? layersOf(trayEdge) : [];
-  ok(trayL.length > 0 && trayL.every(function (x) { return x.indexOf('inset') === 0; }),
-     '选牌台纸边全是内阴影（没有外投影，不会闪）', trayEdge);
-
-  // 牌背纸边：挂在 .tcard-back::before 上，且只在 .is-edge 时渲染
-  ok(/\.tcard-back::before \{ content: none/.test(v3), '纸边关掉时 ::before 不渲染（零残留）');
-  const backBefore = v3.match(/\.tcard-back\.is-edge::before \{([^}]*)\}/);
-  ok(!!backBefore, '.tcard-back.is-edge::before 存在（纸边画在这上面）');
-  ok(!!backBefore && /inset 0 -\d+px/.test(backBefore[1]), '牌背纸边有底部内凹');
-  ok(!!backBefore && /inset 0 1px 0/.test(backBefore[1]), '牌背纸边有顶部受光');
-  ok(!!backBefore && /z-index:\s*2/.test(backBefore[1]), '纸边层在自设牌背图之上（z-index:2）');
+  ok(!shadowOf('\\.tray-card\\.is-edge'), '选牌台没有额外投影');
+  ok(/\.paper-rim\s*\{[^}]*pointer-events:none/.test(v3), '纸边不抢手势');
+  ok(/\.paper-rim\s*\{[^}]*z-index:4/.test(v3), '纸边在图层之上');
+  ok(/mask-composite:exclude/.test(v3), '镂空切面不盖住原画');
 
   // 牌堆栏：外投影 + is-edge 时叠纸边（2026-10-20 重构：这两样从 .pile-stack
   // 搬到了牌面层 .ps-face 上，舞台本身不再画东西）
   ok(/\.pile-stack \.ps-face \{[^}]*--card-shadow-sm\)/.test(v3), '.ps-face 保留外投影');
-  ok(/\.pile-stack\.is-edge \.ps-face \{[^}]*inset 0 -2px/.test(v3), '.pile-stack.is-edge 的纸边叠在 .ps-face 上');
+  ok(v3.includes('.pile-stack.is-edge .ps-face'), '牌堆纸边与大牌共享工艺');
   ok(/\.tcard-side \{[^}]*box-shadow:\s*var\(--card-shadow\)/.test(v3),
      '.tcard-side 用的是 --card-shadow');
 
   // 牌背设定页：纸边开关 + 排版规整
   const lib = fs.readFileSync(path.join(WWW, 'js/scenes/library.js'), 'utf8');
-  ok(/id="edge-on"/.test(lib) && /id="edge-off"/.test(lib), '牌背设定页有纸边 开/关');
-  ok(/edge:\s*backDraft\.edge/.test(lib), '保存时把纸边一起存进牌组');
-  ok(/backEdge !== false/.test(lib), '没有 backEdge 字段的旧牌组默认开纸边');
-  ok(lib.indexOf('display:flex;align-items:center;justify-content:space-between') === -1,
-     '没有残留的重复 inline flex（已换成 .set-row）');
-  ok(/class="set-row"/.test(lib) && /sec-card-actions/.test(lib), '用了 .set-row / .sec-card-actions 统一排版');
-  ok(/class="sec-card-h"/.test(lib), '用了 .sec-card-h 分组标题（分区卡片化）');
-  ok(/id="face-on"/.test(lib) && /id="face-off"/.test(lib), '有「牌面纸边」开关');
-  ok(/faceEdge:\s*backDraft\.faceEdge/.test(lib), '保存时把牌面纸边一起存了');
-  ok(lib.indexOf('tpl-thumb') === -1 && lib.indexOf('tpl-item') === -1,
-     '边框模板的缩略图彻底不用了（换成 .tpl-chip）');
-  const tplCount = (lib.match(/\{ id: '(?:[a-z]+)'|\{ id: null/g) || []).length;
-  eq(tplCount, 7, '模板表 = 7 项（无边框 + 6 个通用纹）；内置牌背已数据化（back.svg），不再进这张表');
-  // 通用模板在 CSS 里都要有画法，而且牌面 + 大预览两处都要覆盖
-  ['frame','double','lozenge','corner','dotted','stripe'].forEach(function (t) {
-    ok(v3.indexOf('.tcard-back.is-tpl-' + t + '::after') > -1, '模板 ' + t + ' 有牌背画法');
-    ok(v3.indexOf('.back-preview.is-tpl-' + t + '::after') > -1, '模板 ' + t + ' 有大预览画法');
-  });
-  // ★ 2026-09-21：「斜纹」下架 —— 模板表和 CSS 里都不该再有它
-  ok(lib.indexOf("'diag'") === -1 && v3.indexOf('.is-tpl-diag') === -1,
-     '★ 下架的「斜纹」在模板表和 CSS 里都清干净了');
-  ok(/\.cb-tpl, \.bp-tpl \{/.test(v3),
-     '★ 内置牌背共用 .cb-tpl/.bp-tpl 定位样式');
-  ok(/\.tpl-chip\s*\{/.test(v3) && /\.tpl-chip\.is-sel/.test(v3), '.tpl-chip 有样式和选中态');
-  ok(/\.back-preview \.bp-img \{ box-shadow: none !important/.test(v3),
-     '关掉了老画法（.bp-img 的 inset 阴影），不然两套会叠');
+  ok(lib.includes('role="switch"') && lib.includes("switchHTML('faceEdge'") && lib.includes("switchHTML('edge'"),'纸边可独立控制');
+  ok(lib.includes('backEdge !== false') && lib.includes('faceEdge !== false'),'旧牌组无字段默认开纸边');
+  ok(lib.includes('D.setDeckBack(currentDeckId, draft)') && lib.includes('D.normalizePaper(deck.paper)'), '保存牌背和工艺草稿');
+  ok(!lib.includes('BACK_TPL') && !v3.includes('.is-tpl-'),'通用装饰选择与 CSS 已移除');
+  ok(v3.includes('.cb-tpl {'),'保留内置模板');
+  const masks=fs.readFileSync(path.join(WWW,'css/paper-masks.css'),'utf8');
+  for (const name of ['silhouette','fibers']) ok(masks.includes('--cut-'+name+':url(data:image/png;base64,'), '本地撕口遮罩内嵌 '+name);
+  for (const tile of ['paper','velvet','linen','satin']) {
+    ok(v3.includes('paper/'+tile+'.png') && fs.existsSync(path.join(WWW,'assets/paper',tile+'.png')), '纸边静态资产 '+tile);
+  }
 
   // ★ 全项目扫描：grid-template-columns 里的 fr 必须写在 minmax(...) 里。
   //   1fr 其实是 minmax(auto, 1fr) —— 列宽压不到内容 min-content 以下，
@@ -294,11 +270,7 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   //   整条功能退役、防复活探针已清，这里只留正向的那条 ensureOrigin()。
   ok(/function ensureOrigin\(\)/.test(tableJs), '改成自动锚定：ensureOrigin()');
 
-  // 牌面纸边
-  const faceBefore = v3.match(/\.tcard-face\.is-edge::before \{([^}]*)\}/);
-  ok(!!faceBefore, '.tcard-face.is-edge::before 存在（牌面纸边画在这上面）');
-  ok(!!faceBefore && /inset 0 0 0 1px/.test(faceBefore[1]), '牌面纸边有内描边');
-  ok(!!faceBefore && /z-index:\s*2/.test(faceBefore[1]), '牌面纸边压在 .fc-img 之上');
+  ok(v3.includes('.paper-rim.rim-cloth') && v3.includes('.paper-rim.rim-torn'), '布包和手撕都有独立切面');
 })();
 
 // ★ 渲染性能守卫（§24 的结论 + 2026-09-18 复查）：
@@ -1193,47 +1165,30 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(!!doc.getElementById('btn-deck-settings'), '牌组页有「设定」入口');
   doc.getElementById('btn-deck-settings').click();
   ok(backPage.classList.contains('is-active'), '进入了牌背设定页');
-  // 牌背设定页：三组分区卡（牌背外观 / 纸边 / 牌面与翻牌），底部另有一张操作卡
-  eq(backPage.querySelectorAll('.sec-card:not(.sec-card-actions)').length, 4,
-     '四组 .sec-card（外观 / 纸边 / 牌面 / 缩略牌背——2026-10-11 从设置页搬来）');
+  ok(backPage.querySelector('.lib-head #btn-back-save') && backPage.querySelectorAll('.bk-card').length===2 && !backPage.querySelector('#tpl-row'), '顶栏保存、双预览、装饰边框退役');
   ok(!!backPage.querySelector('#tb-seg'), '★ 缩略牌背开关在牌背页（设置页不再有第二处"牌背"）');
   ok(!doc.querySelector('#set-page #tb-seg'), '\u2605 \u8bbe\u7f6e\u9875\u91cc\u6ca1\u6709\u7f29\u7565\u724c\u80cc\u5f00\u5173\uff08\u4e0d\u518d\u6709\u4e24\u5904\u724c\u80cc\uff09');
-  eq(backPage.querySelectorAll('#tpl-row .tpl-chip').length, 7,
-     '★ 牌背界面有 7 个 chip（无边框 + 6 个通用纹；内置牌背已数据化，不再进这张表）');
-  // 再验一次"不跨界"：临时建一副普通牌组 → 只能看到 7 个（「划杠」不给它），验完删掉
+  ok(backPage.querySelector('#bk-back .cb-tpl') && backPage.querySelectorAll('[data-cut]').length===3,'内置背图保留，只有三种纸边工艺');
   const plainId = MoKa.data.createDeck('走查-普通牌组').id;
   MoKa.library.goDeck(plainId);
   doc.getElementById('btn-deck-settings').click();      // 必须重进一次设定页才会按新牌组重画
-  eq(backPage.querySelectorAll('#tpl-row .tpl-chip').length, 7,
-     '★ 普通牌组也是 7 个 chip（通用模板人人可用，内置牌背不跨界显示）');
+  ok(backPage.querySelector('#bk-back .cb-logo') && !backPage.querySelector('#bk-back .cb-tpl'),'普通牌组不能借内置模板，空组可设置');
   MoKa.library.goDeck(deckId);
   doc.getElementById('btn-deck-settings').click();      // 切回原牌组，后面的断言照旧
   MoKa.data.deleteDeck(plainId);
-  eq(backPage.querySelectorAll('#tpl-row .tpl-thumb').length, 0, '缩略图确实没了');
-  ok(backPage.querySelector('.set-lb') && backPage.querySelectorAll('.seg').length >= 4,
-     '四个开关用的是同一种 .seg 控件');
-  const chips = backPage.querySelectorAll('#tpl-row .tpl-chip');
-  chips[4].click();
-  ok(chips[4].classList.contains('is-sel'), '点第 5 个模板 → 选中');
-  ok(backPage.querySelector('.back-preview').classList.contains('is-tpl-corner'),
-     '大预览立刻换成「四角」');
-  chips[0].click();
-  ok(!/is-tpl-/.test(backPage.querySelector('.back-preview').className), '点「无边框」→ 预览没有模板类');
-  ok(!!backPage.querySelector('.sec-card-actions'), '底部统一是 .sec-card-actions');
-  ok(!!backPage.querySelector('#back-fb'), '预览下面那行「当前边框模板」在');
-  ok(!backPage.querySelector('.back-preview').classList.contains('is-edge'), 'Love & Self 默认纸边是「关」');
-  ok(backPage.querySelector('#edge-off').classList.contains('is-sel'), '「关」是选中态');
-  ok(backPage.querySelector('#face-off').classList.contains('is-sel'), 'Love & Self 牌面纸边默认也是「关」');
-  backPage.querySelector('#edge-on').click();
-  backPage.querySelector('#face-on').click();
-  ok(backPage.querySelector('.back-preview').classList.contains('is-edge'), '点「开」→ 预览有纸边');
-  ok(backPage.querySelector('#edge-on').classList.contains('is-sel'), '「开」变选中态');
-  ok(backPage.querySelector('#face-on').classList.contains('is-sel'), '牌面纸边「开」也选中了');
-  backPage.querySelector('#edge-off').click();
-  ok(!backPage.querySelector('.back-preview').classList.contains('is-edge'), '点「关」→ 预览立刻没纸边');
-  ok(backPage.querySelector('#edge-off').classList.contains('is-sel'), '「关」变选中态');
-  backPage.querySelector('#face-off').click();
-  ok(backPage.querySelector('#face-off').classList.contains('is-sel'), '牌面纸边「关」也选中了');
+  const switchEdge=backPage.querySelector('[data-switch=edge]');
+  const switchFace=backPage.querySelector('[data-switch=faceEdge]');
+  eq(switchEdge.getAttribute('aria-checked'),'false','Love & Self 默认关闭牌背纸边');
+  eq(switchFace.getAttribute('aria-checked'),'false','Love & Self 默认关闭牌面纸边');
+  ok(!backPage.querySelector('.bk-stage .paper-rim'), '两面都关时无残留');
+  switchEdge.click();
+  ok(backPage.querySelector('#bk-back .rim-straight') && !backPage.querySelector('#bk-face .paper-rim'), '只开牌背');
+  switchFace.click();
+  eq(backPage.querySelectorAll('.bk-stage .rim-straight').length,2,'同一原切纸边展示正反面');
+  switchEdge.click();
+  ok(!backPage.querySelector('#bk-back .paper-rim') && backPage.querySelector('#bk-face .paper-rim'), '只开牌面');
+  switchFace.click();
+  ok(!backPage.querySelector('.bk-stage .paper-rim'), '预览开关实时生效');
   backPage.querySelector('#btn-back-save').click();
   eq(D.findDeck(deckId).backEdge, false, '保存后牌组 backEdge = false');
   eq(D.findDeck(deckId).faceEdge, false, '保存后牌组 faceEdge = false');
@@ -1256,8 +1211,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   MoKa.library.goDeck(deckId);
   doc.getElementById('btn-deck-settings').click();
-  backPage.querySelector('#edge-on').click();
-  backPage.querySelector('#face-on').click();
+  backPage.querySelector('[data-switch=edge]').click();
+  backPage.querySelector('[data-switch=faceEdge]').click();
   backPage.querySelector('#btn-back-save').click();
   eq(D.findDeck(deckId).backEdge, true, '改回「开」也能存');
   eq(D.findDeck(deckId).faceEdge, true, '牌面也改回「开」');
@@ -1429,7 +1384,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       pEl.click();
       T.trayOpen_();
       const c2 = doc.querySelector('#tray-grid .tray-card');
-      ok(!!c2 && c2.innerHTML.indexOf('tc-img') >= 0 && c2.innerHTML.indexOf('data:image/png') >= 0,
+      ok(!!c2 && c2.innerHTML.includes('tc-img') && c2.innerHTML.includes('var(--tray-back)') && !c2.innerHTML.includes('data:image/png') && doc.querySelector('#tray-grid').style.getPropertyValue('--tray-back').includes(IMG),
          '★ 选牌台：用户自己放的牌背图**会显示**（.tc-img 层）——以前这里是空的');
       ok(!!c2 && c2.innerHTML.indexOf('tc-logo') < 0 && c2.innerHTML.indexOf('dbb-mark') < 0,
          '★ 有图时不往图上压 ✦（和牌面大背同一规矩）');
@@ -1473,15 +1428,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         return ((b.querySelector('.deck-box-name') || {}).textContent || '') === cl.name;
       })[0].querySelector('.deck-box-back');
       const stack = pi.querySelector('.pile-stack');
+    const src = doc.querySelector('#tray-grid').style.getPropertyValue('--tray-back');
       T4.trayClose();
-      return { tray: tray ? tray.innerHTML : '', stack: stack ? stack.innerHTML : '',
+      return { src, tray: tray ? tray.innerHTML : '', stack: stack ? stack.innerHTML : '',
                box: box, boxStyle: box ? (box.getAttribute('style') || '') : '', boxHTML: box ? box.innerHTML : '' };
     };
 
     D4.setThumbBack('own');
     let r = probe();
     ok(r.stack.indexOf('ps-img') >= 0, '★ 占卜桌那一摞：显示自己放的图（ps-img 层）');
-    ok(r.tray.indexOf('tc-img') >= 0 && r.tray.indexOf(IMG) >= 0, '★ 选牌台小背：显示自己放的图（tc-img 层）');
+    ok(r.tray.includes('tc-img') && !r.tray.includes(IMG) && r.src.includes(IMG), '选牌台小背共享自定义图');
     ok(r.boxStyle.indexOf('background-image') >= 0, '★ 牌库牌盒：显示自己放的图');
 
     D4.setThumbBack('default');
@@ -1501,7 +1457,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 既没图也没模板的牌组：牌堆仍然是 ✦/▶');
 
     // 设置页那一节真的画出来了
-    window.MoKa.settings.render();
+    window.MoKa.settings.render(); window.MoKa.library.goBack(agD.id,'home');
     const seg = doc.querySelector('#tb-seg');
     ok(!!seg && seg.querySelectorAll('button').length === 2 &&
        seg.querySelector('[data-tb="own"]').className.indexOf('is-sel') >= 0,
@@ -1585,134 +1541,43 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     D5.deleteDeck(mine.id);
   })();
 
-  console.log('\n【15e】边框模板：每个按钮都必须真的画得出东西（不许有"死按钮"）');
-  // ★ 2026-09-21 用户报「设定→边框模板→斜纹 似乎是个无效按钮」。根因：
-  //   v3.css 里那条给 content/定位 的规则只列了 frame/double/lozenge，
-  //   后面 corner/dotted/stripe/diag 的 ::after 规则只写了 inset/border/background ——
-  //   **没有 content 的 ::after 不会生成**，所以那四款一直是死按钮。
-  //   这条守卫按"模板表里的 id"逐个核对 CSS，以后再加模板忘了写 content 就会红。
+  console.log('\n【15e】三种纸边工艺、自动取色、自定义和旧模板迁移');
   (function () {
-    const fs2 = require('fs'), path2 = require('path');
-    const lib = fs2.readFileSync(path2.join(WWW, 'js/scenes/library.js'), 'utf8');
-    const v3c = fs2.readFileSync(path2.join(WWW, 'css/v3.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const ids = [];
-    lib.replace(/\{ id: '([a-z]+)',\s*name: '([^']+)'/g, function (m, id) {
-      // 内置那几面牌背（aegis / guax / hero…）是 SVG 数据（back.svg → backSvg），不在这张模板表里
-      ids.push(id);
-      return m;
-    });
-    // 通用模板 6 款（frame/double/lozenge/corner/dotted/stripe）；「斜纹」2026-09-21 下架
-  ok(ids.length >= 6, '（模板表里通用边框 ' + ids.length + ' 款：' + ids.join(' / ') + '）');
-    // ⚠ content 有两条来源：① 每款自己的 `.is-tpl-X::after`；
-    //   ② 通用属性选择器 `.tcard-back[class*="is-tpl-"]::after`（§「模板画法」那段一次给全部）。
-    //   只搜 ① 会误判成"死按钮" —— 这正是 2026-09-21 我踩的坑，所以这条守卫两条都认。
-    const generic = /\[class\*="is-tpl-"\]::after[^{]*\{[^}]*content:\s*""/.test(v3c);
-    ok(generic, '★ 通用属性选择器给了 is-tpl-* 的 content（[class*="is-tpl-"]::after）');
-    const withContent = {}, withPattern = {};
-    v3c.replace(/([^{}]+)\{([^{}]*)\}/g, function (m, sel, body) {
-      (sel.match(/is-tpl-([a-z]+)::after/g) || []).forEach(function (s2) {
-        const id = s2.replace(/.*is-tpl-([a-z]+)::after/, '$1');
-        if (body.indexOf('content: ""') >= 0) withContent[id] = true;
-        if (/background:|border:/.test(body)) withPattern[id] = true;      // 每款自己的画法
-      });
-      return m;
-    });
-    const noDraw = ids.filter(function (id) { return !withPattern[id]; });
-    ok(noDraw.length === 0,
-       '★★ 每款边框模板都有自己的画法（inset + border/background）' + (noDraw.length ? '｜没画法的：' + noDraw.join(' / ') : ''));
-    const noContent = ids.filter(function (id) { return !withContent[id] && !generic; });
-    ok(noContent.length === 0, '★★ 每款的 ::after 都会真的生成（自己有 content，或通用规则兜住）');
-    // 竖纹这种"细到看不见"的也要防：白色兜底线不许淡于 .5（28% 那版就是看不见的元凶）
-    const stripeRules = v3c.match(/\.is-tpl-stripe::after[^{]*\{([^}]*)\}/g) || [];
-    const thin = stripeRules.filter(function (r) { return /rgba\(255, 255, 255, \.[0-4]\d?\)/.test(r); });
-    ok(stripeRules.length >= 1 && thin.length === 0,
-       '★ 竖纹的纹理不许淡到看不见（白色兜底线透明度须 ≥ .5）');
-  })();
-
-  /* ★★ 2026-09-21：竖纹这一款前后修了三次，把"哪里会坏"钉成一组几何/对比守卫。
-     背景见 v3.css §34 的注释：① 周期落在"双位置色标"的第二个位置上 → 解读权在浏览器手里，
-     写错一次就退化成"整块透明/只有左边一条线"；② 28% 白线叠蓝底只有 ~1.2:1 对比，
-     112px 的小预览里等于看不见（用户："竖纹没什么反应"）；③ 换成 --bk 主色更糟（1.13:1），
-     因为 --bk 是强调色、底色不归它管。最后钉在 **70% 白线**上。
-     ⚠ 「斜纹」已于同日下架（和竖纹切换看不出区别），模板表里只剩竖纹一款纹理。 */
-  console.log('\n【15f】竖纹：周期可算、白线够实、三种底上都看得见、不靠浏览器猜');
-  (function () {
-    const fs3 = require('fs'), path3 = require('path');
-    const css3 = fs3.readFileSync(path3.join(WWW, 'css/v3.css'), 'utf8');
-    // 带选择器的规则表（先挖掉注释，否则注释里那些"历史写法"会被当成真规则）
-    const bare = css3.replace(/\/\*[\s\S]*?\*\//g, '');
-    const rules = [];
-    const reR = /([^{}]+)\{([^{}]*)\}/g;
-    let rm;
-    while ((rm = reR.exec(bare))) rules.push({ sel: rm[1].trim(), body: rm[2] });
-    const rule = rules.filter(function (r) {
-      return /\.is-tpl-stripe::after/.test(r.sel) && /repeating-linear-gradient/.test(r.body);
-    })[0];
-    ok(!!rule, '★★ 竖纹这条 ::after 有 repeating-linear-gradient 画法');
-
-    // 对比度工具（WCAG 相对亮度）
-    function lum(c) {
-      const g = c.map(function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
-      return .2126 * g[0] + .7152 * g[1] + .0722 * g[2];
-    }
-    function contrast(a2, b2) { const l1 = lum(a2), l2 = lum(b2); return (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05); }
-    function mix(fg, bg2, a2) { return fg.map(function (v, i) { return Math.round(v * a2 + bg2[i] * (1 - a2)); }); }
-
-    if (rule) {
-      // 色标解析：⚠ 不能按逗号 split —— `rgba(255, 255, 255, .7)` 自己就带逗号，
-      //   一条色标会被切成四段（这里踩过两次）。改成整串正则扫描色标。
-      function parseStops(param) {
-        const re = /(rgba\(255,\s*255,\s*255,\s*([\d.]+)\)|transparent)((?:\s+0|\s+[\d.]+px|\s+[\d.]+%){1,2})?/g;
-        const out = [];
-        let mm;
-        while ((mm = re.exec(param))) {
-          out.push({
-            kind: mm[2] !== undefined ? 'white' : 'clear',
-            alpha: mm[2] !== undefined ? parseFloat(mm[2]) : 0,
-            // ⚠ 位置里的 "0" 是没单位的（CSS 里 `rgba(…) 0` 合法），parseFloat 照样认
-            pos: mm[3] ? mm[3].trim().split(/\s+/).map(function (x) { return parseFloat(x); }) : []
-          });
-          if (re.lastIndex === mm.index) re.lastIndex++;             // 防零长匹配死循环
-        }
-        return out;
-      }
-      // 一个属性写了多条时只有最后一条生效
-      const decls = rule.body.match(/background\s*:\s*[\s\S]*?;/g) || [];
-      const g = decls.length ? decls[decls.length - 1].match(/repeating-linear-gradient\(([\s\S]*?)\)\s*;/) : null;
-      ok(!!g, '★★ 竖纹的色标写法能被解析出来');
-      if (g) {
-        const stops = parseStops(g[1]);
-        const whites = stops.filter(function (s2) { return s2.kind === 'white' && s2.pos.length; });
-        const gaps = stops.filter(function (s2) { return s2.kind === 'clear' && s2.pos.length; });
-        const deg = parseFloat((g[1].match(/(-?\d+(?:\.\d+)?)deg/) || [])[1]);
-
-        // ① 竖着画，线宽和周期都写死，别靠浏览器猜
-        eq(deg, 90, '★ 竖纹就是 90deg 竖着画');
-        eq(stops.length, 4, '★★ 4 个单位置色标（周期明确：线 → 空 → 线）');
-        ok(whites.length === 2 && whites[0].pos[0] === 0 && whites[1].pos[0] === 1.5,
-           '★★ 线写在 0 → 1.5px（起始补 0：90deg 从左起，不补左边缘会掉半条）',
-           JSON.stringify(whites));
-        const tail = stops[stops.length - 1];
-        ok(tail && tail.kind === 'clear' && tail.pos.length === 1,
-           '★★ 收尾是单位置的 transparent（双位置收尾时周期解读权在浏览器手里 → 会退化成"看不见"）',
-           JSON.stringify(tail));
-        const period = gaps.length ? gaps[gaps.length - 1].pos[gaps[gaps.length - 1].pos.length - 1] : null;
-        eq(period, 6, '★ 竖纹周期 6px（项目记录 §34 的规格）');
-
-        // ② 线必须是"够实的白"：≥ .6（28% 那一版就是反面教材）
-        ok(whites.length && whites[0].alpha >= .6,
-           '★★ 线的白色浓度 ≥ .6（实际 ' + (whites[0] && whites[0].alpha) + '；28% 那版叠蓝底 ≈ 1.2:1，等于看不见）');
-
-        // ③ 三种真实底色上都要看得见（阈值 1.5：1.5px 的细线，1.5:1 已明显可见）
-        const a3 = whites[0].alpha;
-        const onPreview = contrast(mix([255, 255, 255], [77, 122, 247], a3), [77, 122, 247]);  // 预览亮蓝 #4d7af7
-        const onGold    = contrast(mix([255, 255, 255], [217, 168, 58], a3), [217, 168, 58]);  // 旧金底 #d9a83a
-        const onCard    = contrast(mix([255, 255, 255], [58, 72, 88], a3), [58, 72, 88]);       // 牌背深蓝黑
-        ok(onPreview >= 1.5, '★★ 预览亮蓝底上白线对比 ≥1.5:1（实际 ' + onPreview.toFixed(2) + '）');
-        ok(onGold >= 1.5,    '★★ 金底上白线对比 ≥1.5:1（实际 ' + onGold.toFixed(2) + '）');
-        ok(onCard >= 3,      '★★ 深色牌背底上白线对比 ≥3:1（实际 ' + onCard.toFixed(2) + '）');
+    const api = window.MoKa, d = api.data;
+    const temp = d.createDeck('纸边回归');
+    const id = temp.id;
+    d.addCard(id, { name:'纸边' });
+    api.library.goBack(id,'home');
+    const pick = sel => doc.querySelector('#lib-back '+sel).click();
+    for (const cut of ['straight','torn','cloth']) {
+      pick('[data-cut='+cut+']');
+      for (const which of ['back','face']) {
+        ok(!!doc.querySelector('#bk-'+which+' .rim-'+cut), '两面均使用真实工艺 '+which+' '+cut);
       }
     }
+    pick('[data-mode=auto]');
+    ok(!doc.querySelector('#bk-sample').hidden && doc.querySelector('#bk-sample').textContent.includes('#8A7A3A'), '无图时自动取已有底色');
+    pick('[data-mode=custom]');
+    ok(!doc.querySelector('#bk-custom').hidden,'自定义展开');
+    const color=doc.querySelector('#bk-color'),grain=doc.querySelector('#bk-grain');
+    color.value='#8c4831'; grain.value='82'; grain.dispatchEvent(new window.Event('input'));
+    for (const stock of ['paper','velvet','satin','linen']) {
+      pick('[data-texture='+stock+']');
+      const rim=doc.querySelector('#bk-face .finish-'+stock);
+      ok(rim && rim.style.getPropertyValue('--stock')==='#8c4831' && rim.style.getPropertyValue('--grain')==='0.82','颜色与强度进入纸边 '+stock);
+    }
+    pick('[data-switch=useRev]'); pick('#btn-back-save');
+    const saved=d.findDeck(id);
+    ok(saved.useRev && saved.paper.mode==='custom' && saved.paper.cut==='cloth' && saved.paper.texture==='linen','一次保存工艺、纹理、正逆位');
+    api.library.goBack(id,'home');
+    ok(doc.querySelector('#bk-grain').value==='82' && doc.querySelector('#bk-color').value==='#8c4831','重新打开回显');
+    pick('#btn-back-default'); pick('#btn-back-save');
+    ok(saved.useRev && saved.paper.cut==='straight' && saved.paper.mode==='natural','重置保留正逆位，恢复 A 原切');
+    for (const key of ['frame','double','lozenge','corner','dotted','stripe','diag']) {
+      d.setDeckBack(id,{template:key});
+      eq(saved.backTemplate,null,'旧装饰已移除 '+key);
+    }
+    d.deleteDeck(id);
   })();
 
   /* ============================================================
@@ -2917,7 +2782,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     eq(ED._draft().nameBgStyle, 'none', '★ 主题「星野」：文字样式');
     eq(ED._draft().faceTex, 'nebula', '★ 主题「星野」：质感层（星云）');
     ok(doc.querySelector('#ed-themes .ed-theme[data-theme="xingye"]').classList.contains('is-sel'), '★ 主题选中态');
-    ok((doc.querySelector('#ed-card .tcard-face').getAttribute('style') || '').indexOf('--fc-face:#141a2e') >= 0,
+    ok(doc.querySelector('#ed-card .tcard-face').style.getPropertyValue('--fc-face').trim() === '#141a2e',
       '★ 牌面行内 --fc-face（渲染层跟上了）');
     ok(!!doc.querySelector('#ed-card .fc-tex.is-tex-nebula'), '★ 主题带来的质感层真的画在牌面上');
     doc.querySelector('#ed-undo').click();
@@ -2939,7 +2804,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     /* —— 字色自由（朱砂字 / 烫金字） —— */
     click(doc.querySelector('#ed-textcolor .ed-cbtn[data-tc="#c8a45a"]'));
     eq(ED._draft().nameColor, '#c8a45a', '★ 选字色「金」进草稿');
-    ok((doc.querySelector('#ed-card .fc-chip.fc-name').getAttribute('style') || '').indexOf('color:#c8a45a') >= 0,
+    ok(/^(#c8a45a|rgb\(200,\s*164,\s*90\))$/i.test(doc.querySelector('#ed-card .fc-chip.fc-name').style.color),
       '★ 牌面 chip 行内写出该字色');
     click(doc.querySelector('#ed-textcolor .ed-cbtn[data-tc=""]'));
     ok(!ED._draft().nameColor, '★ 选「自动」→ 回到按样式取色');

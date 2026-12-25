@@ -22,8 +22,9 @@
     pages.editor = document.getElementById('lib-editor');
     pages.back = document.getElementById('lib-back');
 
-    // 牌组变化 → 若在对应页面, 自动刷新
+    // 仅勾选上桌不改变牌盒内容；由下方更新勾选和计数，不重建整页。
     D.subscribe(function () {
+      if (changingSelection) return;
       if (pages.home.classList.contains('is-active')) renderHome();
       else if (pages.deck.classList.contains('is-active') && currentDeckId) renderDeckList();
       else if (pages.editor.classList.contains('is-active') && currentDeckId) { /* 编辑态由草稿持有, 不整体刷新 */ }
@@ -33,6 +34,7 @@
 
   /* ---------- 页面栈导航 ---------- */
   function go(name) {
+    if (name !== 'back' && backDraft) { backDraft = null; pages.back.textContent = ''; }
     /* 离开编辑页：收掉它的观察器/定时器，并把底栏交还给普通牌库页。
        编辑页自己占满整屏所以隐藏底栏；以前只在进编辑页时隐藏、没有任何出口恢复，
        保存/删除/返回后底栏会永久消失，直到切一次别的场景。 */
@@ -93,6 +95,7 @@
         || String(backDraft.color || '') !== String(d.backColor || '')
         || !!backDraft.edge !== (d.backEdge !== false)
         || !!backDraft.faceEdge !== (d.faceEdge !== false)
+        || JSON.stringify(D.normalizePaper(backDraft.paper)) !== JSON.stringify(D.normalizePaper(d.paper))
         || !!backDraft.useRev !== !!d.useRev
         || !!backDraft.hiRes !== !!d.hiRes;
   }
@@ -101,7 +104,7 @@
     if (!backIsDirty()) { leaveBack(); return true; }
     UI.confirmDialog({
       icon: '⚠', title: '牌背还没保存',
-      sub: '刚选的图片 / 颜色还没保存，离开就没了。',
+      sub: '图片、纸边或正逆位的修改还没保存。',
       okText: '不保存', cancelText: '留下'
     }).then(function (ok) { if (ok) leaveBack(); });
     return true;
@@ -119,8 +122,11 @@
   /* ============================================================
    * home: 牌组列表
    * ============================================================ */
+  let changingSelection = false;
   function renderHome() {
-    const decks = D.listDecks();
+    const decks = D.listDeckOverviews();
+    const selected = new Set(D.tableDecks().map(d => d.id));
+    const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7"/></svg>';
     let html = '';
     if (!decks.length) {
       html = '<div style="text-align:center;padding:60px 20px;color:var(--ink-3)">' +
@@ -132,12 +138,12 @@
         // 牌盒缩略背(默认蓝背 / 有 backImage 用图)
         // ★ 走 UI.backThumbStyle()：它认设置页那个「缩略牌背」开关（默认/个性图片）
         const backStyle = UI.backThumbStyle(deck);
-        const on = D.isOnTable(deck.id);
-        const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7"/></svg>';
+        const on = selected.has(deck.id);
         return '<div class="deck-box' + (on ? '' : ' is-off') + '">' +
           '<div class="deck-box-back' + (UI.backThumbHasImg(deck) ? ' has-img' : '') +
               (UI.backThumbHasTpl(deck) ? ' has-tpl' : '') + '" style="' + backStyle + '">' +
             UI.backThumbInner(deck, 'dbb-tpl', 'dbb-mark') +
+            (deck.backEdge ? UI.paperHTML(deck.paper, true) : '') +
           '</div>' +
           '<div class="deck-box-main">' +
             '<div class="deck-box-top">' +
@@ -146,7 +152,7 @@
                 ' role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" title="勾上才会出现在占卜桌" aria-label="上占卜桌">' +
                 (on ? tick : '') + '</button>' +
             '</div>' +
-            '<div class="deck-box-meta">' + deck.cards.length + ' 张猫卡</div>' +
+            '<div class="deck-box-meta">' + deck.cardCount + ' 张猫卡</div>' +
             '<div class="deck-box-actions">' +
               '<button type="button" class="btn btn-soft btn-deck-back" data-id="' + UI.esc(deck.id) + '">牌背</button>' +
               '<button type="button" class="btn btn-soft btn-edit" data-id="' + UI.esc(deck.id) + '">管理</button>' +
@@ -159,7 +165,7 @@
 
     // 头部：已选计数 + 全选/全不选
     const total = decks.length;
-    const picked = D.tableDecks().length;
+    const picked = selected.size;
     pages.home.innerHTML =
       '<div class="lib-head">' +
         '<div class="lib-title">我的牌组<span class="lib-sub" id="on-table-count">' +
@@ -175,30 +181,34 @@
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         const id = btn.dataset.check;
-        const now = D.setOnTable(id, !D.isOnTable(id));
-        btn.classList.toggle('is-on', now);
-        btn.setAttribute('aria-checked', now ? 'true' : 'false');
-        btn.innerHTML = now ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7"/></svg>' : '';
-        const box = btn.closest('.deck-box');
-        if (box) box.classList.toggle('is-off', !now);
+        changingSelection = true;
+        try { updateTick(btn, D.setOnTable(id, !D.isOnTable(id))); }
+        finally { changingSelection = false; }
         refreshOnTableHead();
-        if (global.MoKa.table && global.MoKa.table.syncPiles) global.MoKa.table.syncPiles();
       });
     });
     const allBtn = pages.home.querySelector('#btn-check-all');
     if (allBtn) allBtn.addEventListener('click', function () {
       const allOn = D.tableDecks().length === decks.length && decks.length > 0;
-      D.setAllOnTable(!allOn);
-      renderHome();
-      if (global.MoKa.table && global.MoKa.table.syncPiles) global.MoKa.table.syncPiles();
+      changingSelection = true;
+      try { D.setAllOnTable(!allOn); }
+      finally { changingSelection = false; }
+      pages.home.querySelectorAll('[data-check]').forEach(btn => updateTick(btn, !allOn));
+      refreshOnTableHead();
     });
+    function updateTick(btn, now) {
+      btn.classList.toggle('is-on', now);
+      btn.setAttribute('aria-checked', String(now));
+      btn.innerHTML = now ? tick : '';
+      btn.closest('.deck-box').classList.toggle('is-off', !now);
+    }
     // 点牌组盒子本体（牌背缩略图/名字那块"牌面"）也进牌组页：以前只有里面那三个小按钮能点，
     // 点盒子本身完全没反应（真机上传来的"点击牌面没反应"）。
     // 点在小按钮上时不抢（那是 设定/管理/克隆 各自的活）。
     function refreshOnTableHead() {
       const el = pages.home.querySelector('#on-table-count');
       if (!el) return;
-      const t = D.listDecks().length, p = D.tableDecks().length;
+      const t = decks.length, p = D.tableDecks().length;
       el.textContent = p + '/' + t + ' 上桌';
       const b = pages.home.querySelector('#btn-check-all');
       if (b) b.textContent = (p === t && t) ? '全不选' : '全选';
@@ -208,7 +218,7 @@
        运行时每张卡的 image 又是完整 base64 dataURL：N 副牌组就白拷 N 遍全库，
        再叠上 renderHome/refreshOnTableHead 里另外那两三次，勾一下"上占卜桌"要拷 3 遍以上，
        牌一多就掉帧。这里只按顺序取 id 数组，语义与原来完全一致。 */
-    const homeIds = D.listDecks().map(function (d) { return d.id; });
+    const homeIds = decks.map(function (d) { return d.id; });
     pages.home.querySelectorAll('.deck-box').forEach(function (box, i) {
       const id = homeIds[i];
       if (!id) return;
@@ -227,7 +237,6 @@
       b.addEventListener('click', function () {
         const deck = D.cloneDeck(b.dataset.id);
         if (deck) UI.toast('已克隆：' + deck.name);
-        renderHome(); // 克隆会触发 subscribe → renderHome, 这行兜底
       });
     });
   }
@@ -375,23 +384,40 @@
       drag.scrollBlock = function (ev) { ev.preventDefault(); };
       document.addEventListener('touchmove', drag.scrollBlock, { passive: false });
 
-      const onMove = function (ev) {
+      const others = tiles.filter(t => t !== el);
+      let pending = null, frame = 0, rs = null;
+      const invalidate = () => { rs = null; };
+      window.addEventListener('resize', invalidate);
+      document.addEventListener('scroll', invalidate, true);
+      const move = function () {
+        frame = 0;
+        const ev = pending;
+        pending = null;
         if (!drag) return;
         const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+        if (!drag.noGeo && !rs) rs = others.map(rectOf);
         drag.el.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)';
         if (drag.noGeo) return;
-        const others = tiles.filter(function (t) { return t !== drag.el; });
-        const rs = others.map(rectOf);
         const k = dropIndexFromRects(rs, ev.clientX, ev.clientY);
         const target = others[k], tr = rs[k];
         if (!target || !tr) return;
         const after = ev.clientX > (tr.l + tr.r) / 2;
-        if (after) grid.insertBefore(drag.slot, target.nextSibling);
-        else grid.insertBefore(drag.slot, target);
+        const next = after ? target.nextSibling : target;
+        if (next === slot || slot.nextSibling === next) return;
+        grid.insertBefore(slot, next);
+        invalidate();
+      };
+      const onMove = function (ev) {
+        pending = ev;
+        if (!frame) frame = requestAnimationFrame(move);
       };
       const onUp = function () { end(true); };
       const onCancel = function () { end(false); };
       function end(commit) {
+        window.removeEventListener('resize', invalidate);
+        document.removeEventListener('scroll', invalidate, true);
+        if (frame) cancelAnimationFrame(frame);
+        if (commit && pending) move();
         document.removeEventListener('pointermove', onMove);
         document.removeEventListener('pointerup', onUp);
         document.removeEventListener('pointercancel', onCancel);
@@ -592,276 +618,156 @@
   }
 
   /* ============================================================
-   * back: 编辑牌背 (自定义图 / 边框模板 / 自动主色)
+   * back: 编辑牌背、纸边工艺与颜色质感
    * ============================================================ */
-  /* 边框模板（2026-09-18：4 → 8 个；名字统一成 2~3 个字，chip 排起来才整齐）
-     画法全在 v3.css 第 34 节：一次声明、牌面与大预览两处生效，
-     所以这里加一条只需要加个 id + 名字。
-     ★ 2026-09-21：「斜纹」（diag）**下架** —— 它和「竖纹」来回切看不出区别，用户让删了。
-       老装机上存过 diag 的牌组由 data.js 的 migrateDroppedBacks 静默认到「竖纹」，
-       模板表里有没有这一项都不影响那些牌组显示。 */
-  const BACK_TPL = [
-    { id: null,       name: '无边框' },
-    { id: 'frame',    name: '金线' },
-    { id: 'double',   name: '双线' },
-    { id: 'lozenge',  name: '菱纹' },
-    { id: 'corner',   name: '四角' },
-    { id: 'dotted',   name: '点线' },
-    { id: 'stripe',   name: '竖纹' },
-    // ★ 内置牌背（aegis/guax/hero…）已数据化（decks/<key>/back.svg），不再进这张通用模板表。
-  ];
-  /* ============================================================
-   * 缩略牌背（2026-10-11 从设置页搬来）
-   * ------------------------------------------------------------
-   * 这三处的**小牌背**显示「个性图片」还是「默认样子」：
-   *   牌库的牌盒、占卜桌上那一摞、选牌台的小背。
-   * 翻开的那张牌永远用这副牌组自己的牌背，不受这里影响。
-   * ★ 放在牌背设定页 = 用户不用再记"设置里还有个牌背开关"。
-   * ============================================================ */
-  const TB_LEVELS = [
-    { v: 'own',     t: '个性图片', note: '有自己放的牌背图就显示它（默认）' },
-    { v: 'default', t: '默认',     note: '一律用默认样子（✦ / 内置划杠·盾印）' }
-  ];
-  function thumbBackNow() { return (D.getThumbBack ? D.getThumbBack() : 'own'); }
-  function tbNote(v) {
-    const L = TB_LEVELS.filter(function (x) { return x.v === v; })[0] || TB_LEVELS[0];
-    return L.note;
+  // 牌背图片（包含内置图）和纸边是两个互不覆盖的属性。
+  let backDraft = null;
+  const cuts = [['straight','原切'],['cloth','布包'],['torn','手撕']];
+  const modes = [['natural','本色'],['auto','跟随牌背'],['custom','自定义']];
+  const stocks = [['paper','纸纹'],['linen','亚麻'],['velvet','绒面'],['satin','缎纹']];
+  function switchHTML(key, text, note) {
+    return '<button type="button" class="bk-switch" role="switch" data-switch="' + key + '"><span>' + text +
+      (note ? '<small>' + note + '</small>' : '') + '</span><i></i></button>';
   }
-  /* 改完立刻把三处缩略背重画一遍（桌面那摞 + 选牌台 + 牌库列表） */
-  function refreshThumbs() {
-    try { if (global.MoKa.table && global.MoKa.table.renderPileStrip) global.MoKa.table.renderPileStrip(); } catch (e) {}
-    try { if (global.MoKa.table && global.MoKa.table.refreshTray) global.MoKa.table.refreshTray(); } catch (e) {}
-    try { renderHome(); } catch (e) {}
+  function choices(items, key, title, id) {
+    return '<div class="bk-options bk-' + key + '" role="group" aria-label="' + title + '"' + (id ? ' id="' + id + '"' : '') + '>' +
+      items.map(function (pair) {
+        const demo = key === 'cut' ? '<i class="bk-chip"><i class="bk-chip-art cut-' + pair[0] + '">' + UI.paperHTML({ cut: pair[0] }) + '</i></i>' : '';
+        return '<button type="button" data-' + key + '="' + pair[0] + '">' + demo + pair[1] + '</button>';
+      }).join('') + '</div>';
   }
-
-  let backDraft = null; // { image, template, color }
-
   function renderBackEditor() {
     const deck = D.findDeck(currentDeckId);
     if (!deck) { goHome(); return; }
-    // 进入时载入当前牌背作为草稿
-    backDraft = {
-      image: deck.backImage || null,
-      template: deck.backTemplate || null,
-      color: deck.backColor || '#8a7a3a',
-      edge: deck.backEdge !== false,        // 牌背纸边：默认开
-      faceEdge: deck.faceEdge !== false,    // 牌面纸边：默认开
-      useRev: !!deck.useRev,
-      hiRes: !!deck.hiRes
+    const draft = backDraft = {
+      image: deck.backImage || null, template: deck.backTemplate || null,
+      color: deck.backColor || '#8a7a3a', paper: D.normalizePaper(deck.paper),
+      edge: deck.backEdge !== false, faceEdge: deck.faceEdge !== false,
+      useRev: !!deck.useRev, hiRes: !!deck.hiRes
     };
-
-    pages.back.innerHTML =
-      '<div class="lib-head">' +
-        '<button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
-        '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div>' +
-      '</div>' +
-      '<div class="lib-scroll">' +
-        '<div class="back-preview-wrap" id="back-pv-wrap"></div>' +
-
-        /* —— 一、牌背外观 —— */
-        '<div class="sec-card">' +
-          '<div class="sec-card-h">牌背外观</div>' +
-          '<button type="button" class="btn btn-soft btn-block" id="btn-pick-img">选择图片</button>' +
-          '<div class="set-hint">选图后会进入裁剪：可拖动位置、双指缩放，固定 2:3。完成后自动生成同色边框。</div>' +
-          '<div class="set-lb" style="margin-top:18px">边框模板<span class="dim">颜色自动取图主色</span></div>' +
-          '<div class="tpl-row" id="tpl-row">' +
-            (function () {
-              const shown = [];
-              BACK_TPL.forEach(function (t, i) {
-                // 内置模板不跨界显示：谁声明的这个模板，只有那副（及其克隆/改名）看得见
-                if (t.builtin && !D.deckOwnsBack(deck, t.id) && deck.backTemplate !== t.id) return;
-                shown.push({ t: t, i: i });                                                   // data-idx 用**原表**下标
-              });
-              return shown.map(function (x) {
-                return '<button type="button" class="tpl-chip' + (backDraft.template === x.t.id ? ' is-sel' : '') +
-                  '" data-idx="' + x.i + '">' + UI.esc(x.t.name) + '</button>';
-              }).join('');
-            })() +
-          '</div>' +
-        '</div>' +
-
-        /* —— 二、纸边：两个开关并排放在同一组，方便对着调 —— */
-        '<div class="sec-card">' +
-          '<div class="sec-card-h">纸边</div>' +
-          '<div class="set-row">' +
-            '<span class="set-lb">牌背纸边</span>' +
-            '<span class="seg">' +
-              '<button type="button" class="seg-btn' + (backDraft.edge !== false ? ' is-sel' : '') + '" id="edge-on">开</button>' +
-              '<button type="button" class="seg-btn' + (backDraft.edge === false ? ' is-sel' : '') + '" id="edge-off">关</button>' +
-            '</span>' +
-          '</div>' +
-          '<div class="set-row">' +
-            '<span class="set-lb">牌面纸边</span>' +
-            '<span class="seg">' +
-              '<button type="button" class="seg-btn' + (backDraft.faceEdge !== false ? ' is-sel' : '') + '" id="face-on">开</button>' +
-              '<button type="button" class="seg-btn' + (backDraft.faceEdge === false ? ' is-sel' : '') + '" id="face-off">关</button>' +
-            '</span>' +
-          '</div>' +
-        '</div>' +
-
-        /* —— 三、牌面与翻牌 —— */
-        '<div class="sec-card">' +
-          '<div class="sec-card-h">牌面与翻牌</div>' +
-          '<div class="set-row">' +
-            '<span class="set-lb">正逆位</span>' +
-            '<span class="seg">' +
-              '<button type="button" class="seg-btn' + (backDraft.useRev ? ' is-sel' : '') + '" id="rev-on">开</button>' +
-              '<button type="button" class="seg-btn' + (backDraft.useRev ? '' : ' is-sel') + '" id="rev-off">关</button>' +
-            '</span>' +
-          '</div>' +
-          '<div class="set-hint">建议在使用上下对称的牌背时开启</div>' +
-          /* ★ 2026-10-11：「高清牌面」开关**下架**（用户指出冗余）——
-             裁剪输出统一 1080 宽后，查看器本来就够清晰，再存一张 1440 大图是重复劳动。
-             老数据里的 imageHi 仍会被查看器优先使用（读逻辑没动）。 */
-          '<div class="set-hint">牌面图统一按 1080 宽高清输出（够放大镜看），不再需要单独的高清开关。</div>' +
-        '</div>' +
-
-        /* —— 缩略牌背（2026-10-11 从设置页搬来：和"牌背"放在一起，用户不用记两处） —— */
-        '<div class="sec-card">' +
-          '<div class="sec-card-h">缩略牌背</div>' +
-          '<div class="set-row">' +
-            '<span class="set-lb">小牌背用</span>' +
-            '<span class="seg" id="tb-seg">' +
-              TB_LEVELS.map(function (L) {
-                return '<button type="button" class="seg-btn' + (thumbBackNow() === L.v ? ' is-sel' : '') +
-                  '" data-tb="' + L.v + '">' + L.t + '</button>';
-              }).join('') +
-            '</span>' +
-          '</div>' +
-          '<div class="set-hint" id="tb-hint">' + tbNote(thumbBackNow()) + '</div>' +
-          '<div class="set-hint">只影响三处<b>小牌背</b>：牌库的牌盒、占卜桌上那一摞、选牌台的小背。' +
-            '翻开的那张牌永远用这副牌组自己的牌背。</div>' +
-        '</div>' +
-
-        /* —— 底部操作 —— */
-        '<div class="sec-card sec-card-actions">' +
-          '<button type="button" class="btn btn-ghost" id="btn-back-default">恢复默认</button>' +
-          '<button type="button" class="btn btn-primary" id="btn-back-save">保存牌背</button>' +
-        '</div>' +
-      '</div>';
-
-    refreshBackEditorUI();
-    /* 这一页有 4 组「开 / 关」，全是同一个控件语言 —— 用一个 bindSeg 统一，
-       不要再各写一份（原来 正逆位 / 高清 / 纸边 三套几乎一样的代码）。 */
-    function bindSeg(onId, offId, get, set) {
-      const bOn = pages.back.querySelector('#' + onId);
-      const bOff = pages.back.querySelector('#' + offId);
-      function sync() {
-        if (bOn) bOn.classList.toggle('is-sel', !!get());
-        if (bOff) bOff.classList.toggle('is-sel', !get());
-      }
-      if (bOn) bOn.addEventListener('click', function () { set(true); sync(); refreshBackEditorUI(); });
-      if (bOff) bOff.addEventListener('click', function () { set(false); sync(); refreshBackEditorUI(); });
-      sync();
-    }
-    bindSeg('edge-on',  'edge-off',  function () { return backDraft.edge !== false; },
-                                     function (v) { backDraft.edge = v; });
-    bindSeg('face-on',  'face-off',  function () { return backDraft.faceEdge !== false; },
-                                     function (v) { backDraft.faceEdge = v; });
-    bindSeg('rev-on',   'rev-off',   function () { return !!backDraft.useRev; },
-                                     function (v) { backDraft.useRev = v; });
-    /* ★ 下架：高清牌面开关（见上面的说明） */
-
-    /* 缩略牌背：点一下立刻重画三处小牌背 */
-    Array.prototype.forEach.call(pages.back.querySelectorAll('#tb-seg button'), function (b) {
-      b.addEventListener('click', function () {
-        const v = b.dataset.tb;
-        if (D.setThumbBack) D.setThumbBack(v);
-        Array.prototype.forEach.call(pages.back.querySelectorAll('#tb-seg button'), function (x) {
-          x.classList.toggle('is-sel', x.dataset.tb === v);
+    const root = pages.back;
+    root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
+      '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save">保存</button></div>' +
+      '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap">' +
+      '<div><div class="bk-card" id="bk-back"></div>' + switchHTML('edge','牌背纸边') + '</div>' +
+      '<div><div class="bk-card" id="bk-face"></div>' + switchHTML('faceEdge','牌面纸边') + '</div></div>' +
+      '<div class="bk-prefs"><div class="bk-line"><span>牌背图片</span><button type="button" id="btn-pick-img">' +
+      '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>更换图片</button></div>' +
+      '<div class="bk-section"><div class="bk-line">纸边工艺<small id="bk-help"></small></div>' + choices(cuts,'cut','纸边工艺') +
+      '<div class="bk-line bk-source">颜色与质感' + choices(modes,'mode','颜色与质感') + '</div>' +
+      '<div id="bk-custom" hidden><div class="bk-line"><label for="bk-color">纸边颜色</label><span class="bk-swatch"><output for="bk-color"></output><input type="color" id="bk-color" aria-label="选择纸边颜色"></span></div>' +
+      '<div class="bk-line">质感' + choices(stocks,'texture','纸边质感') + '</div>' +
+      '<label class="bk-line" for="bk-grain">纹理强度<input id="bk-grain" type="range" min="0" max="100"><output for="bk-grain"></output></label></div>' +
+      '<div id="bk-sample" hidden></div></div>' + switchHTML('useRev','正逆位','建议搭配上下对称的牌背') +
+      '<div class="bk-line"><span>缩略牌背<small>所有牌组 · 立即生效</small></span>' + choices([['own','个性图片'],['default','默认']],'tb','缩略牌背','tb-seg') + '</div>' +
+      '<button type="button" id="btn-back-default"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 10a8.5 8.5 0 1 1 1.1 7M3.5 4.5V10H9"/></svg>恢复默认</button></div></div>';
+    const $ = s => root.querySelector(s);
+    const paper = draft.paper;
+    let sample = paper.sample, sampling = false, stamp = 0;
+    const preview = function () {
+      $('#bk-back').innerHTML = UI.backHTML('猫卡', draft);
+      const card = deck.cards[0] || {name: deck.name};
+      $('#bk-face').innerHTML = UI.faceHTML(card, {edge:draft.faceEdge, deck: { ...deck, paper }});
+    };
+    function sync() {
+      if (draft !== backDraft) return;
+      root.querySelectorAll('[data-switch]').forEach(b => b.setAttribute('aria-checked', String(draft[b.dataset.switch])));
+      for (const key of ['cut','mode','texture','tb']) {
+        const v = key === 'tb' ? D.getThumbBack() : paper[key];
+        root.querySelectorAll('[data-' + key + ']').forEach(b => {
+          b.setAttribute('aria-pressed', String(b.dataset[key] === v));
+          b.classList.toggle('is-sel', b.dataset[key] === v);
         });
-        const hint = pages.back.querySelector('#tb-hint');
-        if (hint) hint.textContent = tbNote(v);
-        refreshThumbs();
-        UI.toast('缩略牌背：' + b.textContent);
-      });
-    });
-
-    pages.back.querySelector('#btn-back-home2').addEventListener('click', leaveBackGuarded);
-    pages.back.querySelector('#btn-pick-img').addEventListener('click', onPickImage);
-    pages.back.querySelector('#btn-back-default').addEventListener('click', function () {
-      // 只重置"牌背"本身；正逆位不是牌背的东西，别顺手关掉
-      backDraft = { image: null, template: null, color: '#8a7a3a', edge: true, faceEdge: true,
-                    useRev: backDraft.useRev };
-      refreshBackEditorUI();
-    });
-    pages.back.querySelector('#btn-back-save').addEventListener('click', function () {
-      D.setDeckBack(currentDeckId, {
-        image: backDraft.image,
-        template: backDraft.template,
-        color: backDraft.color,
-        edge: backDraft.edge,
-        faceEdge: backDraft.faceEdge
-      });
-      try { D.setUseRev(currentDeckId, !!backDraft.useRev); } catch (e) {}
-      UI.toast('牌背已保存');
-      leaveBack();          // ★ 回它进来的地方（首页进来的就回首页）
-    });
-    // 模板行
-    BACK_TPL.forEach(function (t, idx) {
-      const el = pages.back.querySelector('#tpl-row .tpl-chip[data-idx="' + idx + '"]');
-      if (el) el.addEventListener('click', function () {
-        backDraft.template = t.id;
-        refreshBackEditorUI();
-      });
-    });
-  }
-
-  // 根据草稿刷新: 大预览 + 模板选中态
-  function refreshBackEditorUI() {
-    if (!pages.back) return;
-    const wrap = pages.back.querySelector('#back-pv-wrap');
-    if (wrap) {
-      wrap.innerHTML =
-        '<div class="back-preview' + (backDraft.template ? ' is-tpl-' + backDraft.template : '') +
-          (backDraft.edge !== false ? ' is-edge' : '') + '" style="--bk:' + UI.esc(backDraft.color) + '">' +
-          (backDraft.image
-            ? '<div class="bp-img" style="background-image:url(\'' + UI.esc(backDraft.image) + '\')"></div>'
-            : '<div class="bp-img" style="background:radial-gradient(circle at 32% 22%,rgba(255,255,255,.16),transparent 58%),var(--bk, #8a7a3a)"></div>') +
-          (D.builtinBackSvg(backDraft.template) ? '<div class="bp-tpl">' + D.builtinBackSvg(backDraft.template) + '</div>' : '') +
-        '</div>';
-      let fb = wrap.nextElementSibling;
-      if (!fb || fb.id !== 'back-fb') {
-        fb = document.createElement('div');
-        fb.id = 'back-fb';
-        wrap.parentNode.insertBefore(fb, wrap.nextSibling);
       }
-      let tname = '无边框';
-      BACK_TPL.forEach(function (t) { if (t.id === backDraft.template) tname = t.name; });
-      fb.textContent = '当前边框模板：' + tname + (backDraft.image ? '（边框颜色自动取图主色）' : '');
+      $('#bk-help').textContent = !draft.edge && !draft.faceEdge ? '打开上方开关查看效果' : paper.cut === 'straight' ? '薄纸芯 · 正反面共用' : '正反面共用';
+      $('#bk-custom').hidden = paper.mode !== 'custom';
+      $('#bk-color').value = paper.color;
+      $('#bk-grain').value = paper.grain;
+      $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
+      $('output[for="bk-grain"]').textContent = paper.grain + '%';
+      $('#bk-sample').hidden = paper.mode !== 'auto';
+      if (paper.mode === 'auto' && sample) paper.sample = sample;
+      else delete paper.sample;
+      $('#bk-sample').textContent = sampling ? '正在读取牌背…' : sample ? '取自牌背 · ' + sample.color.toUpperCase() + ' · ' + stocks.find(x => x[0] === sample.texture)[1] : '';
+      $('#btn-back-save').disabled = sampling;
+      preview();
     }
-    // 模板选中态
-    // 模板选中态：现在是纯文字 chip，不用再同步缩略图
-    pages.back.querySelectorAll('#tpl-row .tpl-chip').forEach(function (it) {
-      const t = BACK_TPL[+it.dataset.idx];
-      if (t) it.classList.toggle('is-sel', backDraft.template === t.id);
-    });
-  }
-
-  function onPickImage() {
-    try {
-      if (!global.MoKa.imagecrop) { UI.toast('裁剪组件未加载，请刷新页面'); return; }
-      global.MoKa.imagecrop.open({
-        onDone: function (dataURL, err) {
-          try {
-            if (!dataURL) { if (err && err.message !== '已取消') UI.toast('未选择图片'); return; }
-            backDraft.image = dataURL;
-            refreshBackEditorUI();           // 先显示图
-            UI.extractColor(dataURL, function (hex) {   // 再取主色(异步)
-              try {
-                if (backDraft.image === dataURL) { backDraft.color = hex || '#8a7a3a'; refreshBackEditorUI(); }
-              } catch (e1) { console.error(e1); }
-            });
-          } catch (e2) {
-            console.error('[选图完成回调出错]', e2);
-            UI.toast('处理图片出错: ' + (e2 && e2.message || e2));
-          }
-        }
+    function sampleBack() {
+      const n = ++stamp;
+      sampling = true;
+      sample = null;
+      sync();
+      UI.samplePaper(draft, value => {
+        if (backDraft !== draft || n !== stamp) return;
+        sampling = false;
+        sample = value;
+        if (draft.image) draft.color = value.color;
+        sync();
       });
-    } catch (e3) {
-      console.error('[打开裁剪器出错]', e3);
-      UI.toast('打开裁剪器出错: ' + (e3 && e3.message || e3));
     }
+    root.querySelectorAll('[data-switch]').forEach(b => b.onclick = function () {
+      const k = b.dataset.switch;
+      draft[k] = !draft[k];
+      sync();
+    });
+    for (const key of ['cut','mode','texture']) {
+      root.querySelectorAll('[data-' + key + ']').forEach(b => b.onclick = function () {
+        paper[key] = b.dataset[key];
+        if (paper.mode === 'auto' && !sample && !sampling) sampleBack();
+        else sync();
+      });
+    }
+    // 调色/拖强度时只换两条纸边，不重建或重新解码两张图片。
+    function paintMaterial() {
+      paper.color = $('#bk-color').value;
+      paper.grain = Number($('#bk-grain').value);
+      $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
+      $('output[for="bk-grain"]').textContent = paper.grain + '%';
+      root.querySelectorAll('.bk-card .paper-rim').forEach(el => {
+        el.style.setProperty('--stock', paper.color);
+        el.style.setProperty('--grain', paper.grain / 100);
+      });
+    }
+    $('#bk-color').oninput = $('#bk-grain').oninput = paintMaterial;
+    $('#bk-color').onchange = $('#bk-grain').onchange = paintMaterial;
+    root.querySelectorAll('#tb-seg button').forEach(b => b.onclick = function () {
+      D.setThumbBack(b.dataset.tb);
+      const t = global.MoKa.table;
+      if (t) { t.renderPileStrip(); t.refreshTray(); }
+      renderHome();
+      sync();
+      UI.toast('缩略牌背：' + b.textContent);
+    });
+    $('#btn-back-home2').onclick = leaveBackGuarded;
+    $('#btn-pick-img').onclick = function () {
+      if (!global.MoKa.imagecrop) { UI.toast('裁剪组件未加载'); return; }
+      global.MoKa.imagecrop.open({ onDone: function (url, err) {
+        if (draft !== backDraft) return;
+        if (!url) { if (err && err.message !== '已取消') UI.toast('未选择图片'); return; }
+        draft.image = url;
+        sampleBack();
+      }});
+    };
+    $('#btn-back-default').onclick = function () {
+      ++stamp; sampling = false; sample = null;
+      const entry = (global.MoKaBuiltinDecks || []).find(x => x.key === deck.builtinKey);
+      draft.image = null;
+      draft.template = entry && entry.back ? entry.back.template : deck.backTemplate;
+      draft.color = entry && entry.back ? entry.back.color : '#8a7a3a';
+      draft.edge = !entry || entry.backEdge !== false;
+      draft.faceEdge = !entry || entry.faceEdge !== false;
+      Object.assign(paper, D.normalizePaper());
+      sync();
+    };
+    $('#btn-back-save').onclick = function () {
+      if (backDraft !== draft || sampling) return;
+      if (!D.setDeckBack(currentDeckId, draft)) { UI.toast('牌组已不存在'); return; }
+      UI.toast('牌背已保存');
+      leaveBack();
+    };
+    $('.lib-scroll').scrollTop = 0;
+    if (paper.mode === 'auto' && !sample) sampleBack();
+    else sync();
   }
 
   /* ---------- 对外接口 ---------- */

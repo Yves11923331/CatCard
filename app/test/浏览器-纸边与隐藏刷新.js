@@ -1,0 +1,72 @@
+// NODE_PATH 指向 Playwright。默认从真源打开；也可传入解包后的 assets 路径。
+'use strict';
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+
+(async () => {
+  const root = process.argv[2] || path.join(__dirname, '../www');
+  const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--disable-gpu'] });
+  try {
+    const page = await browser.newPage({ viewport:{ width: 390, height: 844 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('requestfailed', r => errors.push(r.url().slice(-90)));
+    page.setDefaultTimeout(8000);
+    await page.goto(pathToFileURL(path.resolve(root, 'index.html')).href);
+    await page.waitForSelector('#splash', {state:'hidden'});
+    const observed = await page.evaluate(() => {
+      const { app, data, library, table, zhouyiTable: zy } = MoKa;
+      const [a,b] = data.listDeckOverviews();
+      const grid = document.querySelector('#zy-tray-grid');
+      table.playDeck(b.id);
+      app.gotoScene('zhouyi');
+      const watcher = new MutationObserver(() => {});
+      watcher.observe(grid, {childList:true});
+      for (let i=0; i<5; i++) document.querySelector('#zy-pile-strip .pile-item.is-active').click();
+      const hiddenDraw = watcher.takeRecords().length;
+      zy.trayOpen_();
+      const remaining = grid.querySelectorAll('.tray-card').length;
+      const neighbor = grid.querySelectorAll('.tray-card')[1];
+      grid.querySelector('.tray-card').click();
+      const local = neighbor.isConnected && grid.querySelectorAll('.tray-card').length === remaining-1;
+      zy.trayClose();
+      app.gotoScene('library');
+      library.goHome();
+      watcher.takeRecords();
+      let copies = 0;
+      const real = data.listDecks;
+      data.listDecks = (...args) => { copies++; return real(...args); };
+      const btn = document.querySelectorAll('#lib-home [data-check]')[1];
+      btn.click(); btn.click();
+      data.listDecks = real;
+      const hiddenUpdate = watcher.takeRecords().length;
+      watcher.disconnect();
+      app.gotoScene('table');
+      const active = table.snapshot_().activePileId === a.id;
+      const el = table.dealToDesk(data.findDeck(a.id).cards[0],false,a.id).el;
+      window.firstFace = el.querySelector('.fc-img img');
+      app.gotoScene('library'); library.goBack(a.id,'home');
+      return { hiddenDraw, remaining, local, copies, hiddenUpdate, active };
+    });
+    assert.deepEqual(observed, { hiddenDraw:0, remaining:59, local:true, copies:0, hiddenUpdate:0, active:true });
+    await page.click('[data-switch=edge]');
+    await page.click('[data-switch=faceEdge]');
+    await page.click('[data-cut=torn]');
+    assert.match(await page.locator('#bk-face .cut-torn').evaluate(el => getComputedStyle(el).webkitMaskImage.slice(0,48)), /data:image\/png/);
+    await page.click('[data-mode=custom]');
+    await page.fill('#bk-color','#893949');
+    await page.click('[data-texture=velvet]');
+    await page.click('#btn-back-save');
+    await page.evaluate(async () => { await MoKa.data.flushPersist(); MoKa.app.gotoScene('table'); });
+    assert(await page.evaluate(() => window.firstFace.isConnected && window.firstFace.closest('.tcard').querySelectorAll('.rim-torn.finish-velvet').length === 2));
+    await page.reload();
+    await page.waitForSelector('#splash', {state:'hidden'});
+    await page.evaluate(() => { MoKa.app.gotoScene('library'); MoKa.library.goBack(MoKa.data.listDeckOverviews()[0].id,'home'); });
+    assert.equal(await page.inputValue('#bk-color'),'#893949');
+    assert.equal(await page.locator('.bk-stage .rim-torn.finish-velvet').count(),2);
+    assert.deepEqual(errors,[]);
+    console.log('周易隐藏零刷新、选牌局部更新、上桌顺序、纸边原地更新与重启回显通过');
+  } finally { await browser.close(); }
+})();

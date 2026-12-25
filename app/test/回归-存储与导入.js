@@ -41,6 +41,7 @@ function makeIdb() {
   const fake = {
     disk,
     pending,
+    scans: 0, keyScans: 0,
     verdict: 'complete', // null = 暂停写事务
     release(verdict) {
       fake.verdict = verdict;
@@ -89,7 +90,17 @@ function makeIdb() {
             });
             return request;
           },
+          getAllKeys() {
+            fake.keyScans++;
+            const request = {};
+            setImmediate(() => {
+              request.result = [...disk.keys()];
+              request.onsuccess?.({ target: request });
+            });
+            return request;
+          },
           openCursor() {
+            fake.scans++;
             const request = {};
             const entries = [...disk];
             let i = 0;
@@ -150,7 +161,7 @@ async function boot(storage, idb, payload) {
   const { data, images, io } = w.MoKa;
   await data.ready();
   await data.flushPersist();
-  return { data, images, io, toasts, confirms, toastSnapshots };
+  return { data, images, io, toasts, confirms, toastSnapshots, w };
 }
 
 const deck = (name, image = PNG) => ({ name, cards: [{ name: '测试卡', image }] });
@@ -277,7 +288,17 @@ async function testFailedMetaGc(backend) {
 async function testBackupSizeSkip() {
   const storage = makeStorage();
   const idb = makeIdb();
-  const { data } = await boot(storage, idb);
+  const { data, w } = await boot(storage, idb);
+  // 监控的是 VM 内部的 JSON 调用；断言不只看“最后没写盘”，还要确保没构造超限大串。
+  vm.runInContext(`{
+    const stringify = JSON.stringify;
+    window.largeSerializations = 0;
+    JSON.stringify = function (value, ...args) {
+      const text = stringify(value, ...args);
+      if (text && text.length > 4 * 1024 * 1024) window.largeSerializations++;
+      return text;
+    };
+  }`, w);
   const BIG = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024 + 64);
   data.importDeck({ name: '大牌组', cards: [{ name: '大牌面', image: BIG }] });
   const saved = await data.flushPersist();
@@ -293,12 +314,97 @@ async function testBackupSizeSkip() {
   assert.equal(last.bakSkipped, true);
   assert.equal(last.ok, true);
   assert.equal(last.unresolvedImgs, 0);
+  assert.equal(w.largeSerializations, 0, '大图不经整库 JSON 克隆或超限备份序列化');
+  assert.ok(idb.keyScans > 0, 'GC 应枚举图片键');
+  assert.equal(idb.scans, 0, 'GC 不应扫描图片值');
+}
+
+async function testSnapshot() {
+  const storage = makeStorage(), idb = makeIdb();
+  const { data } = await boot(storage, idb);
+  idb.verdict = null;
+  const made = data.importDeck({
+    ...deck('旧快照'), backImage: GIF, paper: { mode: 'auto', sample: { color: '#112233' } },
+    manual: { sections: [{ body: '原说明' }] }
+  });
+  await waitFor(() => idb.pending.length > 0, '等待快照提交');
+  const live = data.findDeck(made.id);
+  live.name = '新名称';
+  live.cards[0].image = GIF;
+  live.paper.sample.color = '#445566';
+  live.manual.sections[0].body = '新说明';
+  idb.release('complete');
+  assert.equal((await data.flushPersist()).ok, true);
+  for (const key of [MAIN, BAK]) {
+    const saved = JSON.parse(storage.getItem(key))[0];
+    assert.equal(saved.name, '旧快照');
+    assert.equal(saved.paper.sample.color, '#112233');
+    assert.equal(saved.manual.sections[0].body, '原说明');
+  }
+  const backup = JSON.parse(storage.getItem(BAK))[0];
+  assert.equal(backup.backImage, GIF);
+  assert.equal(backup.cards[0].image, PNG);
+  const marker = assertStoredImage(storage, idb, made.id, PNG, 'idb');
+  idb.disk.delete(marker.slice(4));
+  const reopened = await boot(storage, idb);
+  assert.equal(reopened.data.findDeck(made.id).cards[0].image, PNG, '缺图可按原 id 从备份恢复');
+}
+
+async function testPaper() {
+  const storage = makeStorage(), idb = makeIdb();
+  const retired = ['frame', 'double', 'lozenge', 'corner', 'dotted', 'stripe', 'diag'];
+  storage.setItem(MAIN, JSON.stringify([
+    ...retired.map(id => ({ id, name: id, backTemplate: id, backImage: GIF, cards: [] })),
+    { id: 'hidden', name: '隐藏组', hidden: true, builtinKey: 'zy64', backTemplate: 'guax', cards: [] }
+  ]));
+  const { data, io } = await boot(storage, idb);
+  for (const id of retired) {
+    assert.equal(data.findDeck(id).backTemplate, null);
+    assert.equal(data.findDeck(id).backImage, GIF);
+  }
+  assert.equal(data.findBuiltinDeck('zy64'), data.findDeck('hidden'));
+  assert.equal(data.findBuiltinDeck('zy64').backTemplate, 'guax');
+  const plain = x => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(plain(data.normalizePaper({ cut: PNG, mode: 'bad', color: GIF, texture: {}, grain: NaN, sample: { color: '#112233' } })),
+    { cut: 'straight', mode: 'natural', color: '#ebdfca', texture: 'paper', grain: 55 });
+  const paper = { cut: 'torn', mode: 'auto', color: '#123ABC', texture: 'linen', grain: 120, src: GIF,
+    sample: { color: '#ffeedd', texture: 'satin', grain: -1, image: PNG } };
+  const expected = { cut: 'torn', mode: 'auto', color: '#123abc', texture: 'linen', grain: 100,
+    sample: { color: '#ffeedd', texture: 'satin', grain: 0 } };
+  let changes = 0;
+  data.subscribe(() => changes++);
+  data.setDeckBack('frame', { template: 'lovearmour', useRev: true, edge: false, paper });
+  assert.equal(changes, 1, '正逆位与纸边一次合并保存');
+  const live = data.findDeck('frame');
+  assert.equal(live.useRev, true);
+  const rows = data.listDeckOverviews();
+  assert.equal(rows.length, retired.length);
+  assert.equal(rows[0].cardCount, 0);
+  assert.ok(!('cards' in rows[0]));
+  assert.equal(rows[0].backEdge, false);
+  assert.equal(rows[0].backImage, GIF);
+  rows[0].paper.sample.color = '#000000';
+  assert.deepEqual(plain(live.paper), expected);
+  const copy = data.cloneDeck(live.id);
+  assert.notEqual(data.findDeck(copy.id).paper.sample, live.paper.sample);
+  assert.deepEqual(JSON.parse(io.buildSingleJson_(copy)).deck.paper, expected);
+  const manifest = io.buildZipManifest_(copy, () => {});
+  for (const m of [manifest, { kind: 'moka-decks-v1', decks: [manifest.deck] }]) {
+    const hydrated = await io.hydrateManifest_(m, async () => GIF);
+    assert.deepEqual(plain(hydrated.decks[0].paper), expected);
+  }
+  await data.flushPersist();
+  const reopened = await boot(storage, idb);
+  assert.deepEqual(plain(reopened.data.findDeck(copy.id).paper), expected);
+  assert.equal(reopened.data.findDeck(copy.id).backTemplate, 'lovearmour');
+  assert.equal(reopened.data.findDeck(copy.id).backImage, GIF);
 }
 
 async function testImport(route, outcome) {
   const storage = makeStorage();
   const idb = makeIdb();
   const incoming = [deck('导入一'), deck('导入二', GIF)];
+  incoming[0].paper = { cut: 'cloth', mode: 'custom', color: '#123456', unknown: PNG };
   if (route === 'append') incoming[0].backImage = GIF; // 追加卡牌和套用牌背是两次保存
   const payload = route === 'multi'
     ? { app: 'moka', kind: 'moka-decks-v1', decks: incoming }
@@ -345,6 +451,8 @@ async function testImport(route, outcome) {
   assert.deepEqual(atSuccess.images, idb.disk, '提示成功时图库也必须已提交');
   const rows = readMeta(storage);
   assert.equal(rows.length, route === 'multi' ? 2 : 1);
+  assert.equal(rows[0].paper.cut, 'cloth');
+  assert.equal(rows[0].paper.unknown, undefined);
   assertStoredImage(storage, idb, rows[0].id, PNG, 'idb', route === 'append' ? 1 : 0);
   if (route === 'append') {
     assert.equal(rows[0].id, target.id);
@@ -358,6 +466,8 @@ async function testImport(route, outcome) {
 
 const cases = [
   ['IDB 请求成功不等于事务提交（写入及删除）', testTransactions],
+  ['写图期间隔离主记录与备份快照，缺图逐字段恢复', testSnapshot],
+  ['纸边清理、旧装饰迁移、浅概览及复制/JSON/ZIP 往返', testPaper],
   ['大牌组的兜底备份超过 4MB 只跳过，不算写盘失败', testBackupSizeSkip],
   ...['idb', 'ls'].flatMap(backend => [
     [`${backend}：删除后同会话重导相同图片并重开`, () => testReimport(backend)],

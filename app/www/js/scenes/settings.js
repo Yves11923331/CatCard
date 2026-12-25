@@ -19,9 +19,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.3.14';
+  const VERSION = '3.4.0';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '394';
+  const BUILD = '395';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -324,8 +324,8 @@
     const w = getCardW();
     const io = global.MoKa.io || {};
     const tpl = io.exportTpl ? io.exportTpl() : '{name}_{date}-{time}';
-    const decks = D.listDecks();
-    const cards = decks.reduce(function (a, d) { return a + ((d.cards && d.cards.length) || 0); }, 0);
+    const decks = D.listDeckOverviews();
+    const cards = decks.reduce(function (a, d) { return a + d.cardCount; }, 0);
     const imgMode = (D.imageStoreMode ? D.imageStoreMode() : 'idb');
     const imgTxt = (imgMode === 'idb') ? 'IndexedDB' : '内嵌（受限）';
     /* ★ 2026-10-15：占用只算**一次** —— dataBytes() 要全量遍历 localStorage 并累加字符串长度，

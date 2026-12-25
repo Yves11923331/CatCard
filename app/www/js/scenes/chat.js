@@ -50,15 +50,20 @@
   var inScene = false, view = 'roll';        // view: roll（聊天）| settings（设置）
   var timers = [], fastMode = false, force = {};
   var roundInFlight = false, emitsPending = 0;   // R1：只允许一轮在飞，并等它的"打字"落完
-  var gen = 0;                                    // 清空/离开时 +1：之前排的回调全部作废（防竞态）
+  var gen = 0;                                    // 清空时 +1；离开后已排队的回复仍然落库
 
   /* ---------------- 存档 ---------------- */
   function loadMsgs() {
     var a = null;
     try { a = JSON.parse(localStorage.getItem(K_MSG) || 'null'); } catch (e) {}
-    return Array.isArray(a) ? a.filter(function (m) {
-      return m && (m.text || m.recalled || (m.parts && (m.slip || m.card)));
-    }) : [];
+    if (!Array.isArray(a)) return [];
+    // 老存档可能超长或夹着无效记录；首次渲染也只取最近的 200 条有效消息。
+    var recent = [];
+    for (var i = a.length - 1; i >= 0 && recent.length < MAX_MSG; i--) {
+      var m = a[i];
+      if (m && (m.text || m.recalled || (m.parts && (m.slip || m.card)))) recent.push(m);
+    }
+    return recent.reverse();
   }
   function saveMsgs() {
     try { localStorage.setItem(K_MSG, JSON.stringify(msgs.slice(-MAX_MSG))); return true; }
@@ -109,7 +114,8 @@
       'stroke="currentColor" stroke-width="' + (sw || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' +
       ICON[k] + '</svg>';
   }
-  function $(s) { return page ? page.querySelector(s) : null; }
+  // 离开后排队的回复只更新数据，不刷新隐藏页；再进入时 render() 按数据重画。
+  function $(s) { return inScene && page ? page.querySelector(s) : null; }
   function uid() { return RND.uid('m'); }
   function rnd(a, b) { return RND.range(a, b); }
   function pick(a) { return RND.pick(a); }
@@ -118,7 +124,7 @@
     var g = gen;
     var t = setTimeout(function () {
       timers = timers.filter(function (x) { return x !== t; });
-      if (g !== gen) return;                       // 已经清空/离开过：这一枪作废
+      if (g !== gen) return;                       // 已经清空过：这一枪作废
       fn();
     }, fastMode ? Math.max(15, ms * 0.02) : Math.max(15, ms));
     timers.push(t);
@@ -375,7 +381,7 @@
         '<div class="d">你发一句，我回你一签、一牌，或一签加一牌。<br>材料来自「神签」的所有签文包和「牌库」的所有猫卡。</div></div>';
     }
     return msgs.map(bubble).join('') +
-      '<div class="ch-row them is-typing" id="ch-typing" hidden><div class="ch-face">签</div>' +
+      '<div class="ch-row them is-typing" id="ch-typing"' + (typingOn ? '' : ' hidden') + '><div class="ch-face">签</div>' +
       '<div class="ch-bub ch-typing"><span>正在输入</span><i></i><i></i><i></i></div></div>';
   }
   function headHTML() {
@@ -674,10 +680,9 @@
     var t = l.querySelector('#ch-typing');
     if (t) t.insertAdjacentHTML('beforebegin', bubble(m));
     else l.insertAdjacentHTML('beforeend', bubble(m));
-    /* ★ 消息上限 200 条：数组截掉最老的之后，界面也得跟着扔（不然聊到两百条以后，
-       界面上的气泡只增不减，滚动条会越来越长 —— 千步测试抓到的） */
-    var rows = l.querySelectorAll('[data-id]');
-    while (rows.length > msgs.length) rows[0].remove();
+    // 只数直接子元素，末尾的「正在输入」不算消息。querySelectorAll 是静态快照，删节点不会改变其长度。
+    var excess = l.childElementCount - (t ? 1 : 0) - msgs.length;
+    for (var i = 0; i < excess; i++) l.firstElementChild.remove();
   }
   function toBottom() {
     var l = $('#ch-list');

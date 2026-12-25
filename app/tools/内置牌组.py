@@ -128,20 +128,6 @@ def palette():
     return re.findall(r"'(#[0-9a-fA-F]{3,8})'", m.group(1))
 
 
-def back_templates():
-    """library.js 的 BACK_TPL：{id: builtin?}（id 为 None 的那项是「无边框」）"""
-    src = read(LIB_JS)
-    m = re.search(r'const BACK_TPL = \[(.*?)\n  \];', src, re.S)
-    if not m:
-        err('library.js', '找不到 BACK_TPL')
-        return {}
-    out = {}
-    for item in re.finditer(r"\{\s*id:\s*(null|'([a-z0-9_\-]+)')[^}]*?(builtin:\s*true)?\s*\}", m.group(1)):
-        raw, ident, builtin = item.group(1), item.group(2), item.group(3)
-        out[None if raw == 'null' else ident] = bool(builtin)
-    return out
-
-
 def js_sources():
     """www/js 下所有手写的 js（生成物 builtin-decks.js 不算 —— 它会被重生成）。"""
     out = []
@@ -156,7 +142,7 @@ def hard_key_refs():
     """代码里按 key 硬找牌组的地方：`builtinKey === 'x'` 里的 x。
     ★ 这是"删了牌组、功能静静坏掉"的头号来源（周易桌就是按 'zy64' 找牌的）。"""
     out = set()
-    pat = re.compile(r"builtinKey\s*===\s*'([a-z0-9_\-]+)'")
+    pat = re.compile(r"(?:builtinKey\s*===\s*|findBuiltinDeck\(\s*)'([a-z0-9_\-]+)'")
     for p in js_sources():
         for m in pat.finditer(read(p)):
             out.add(m.group(1))
@@ -168,7 +154,6 @@ def validate():
     decks = load_decks()
     syms = symbol_tables()
     pal = palette()
-    tpls = back_templates()
     if not decks:
         err('decks/', '一副内置牌组都没有')
     skipped = [d.get('name') for _, d in decks if isinstance(d, dict) and d.get('key') in not_packed()]
@@ -245,9 +230,8 @@ def validate():
             back = {}
         tpl = back.get('template')
         has_back_svg = os.path.exists(os.path.join(os.path.dirname(path), 'back.svg'))
-        if tpl is not None and tpl not in tpls and not has_back_svg:
-            err(fn, 'back.template「%s」既不是通用模板（library.js 的 BACK_TPL）、又没有 back.svg —— '
-                    '内置牌背必须配 decks/%s/back.svg' % (tpl, key))
+        if tpl is not None and (not has_back_svg or tpl in ('diag','frame','double','lozenge','corner','dotted','stripe')):
+            err(fn, 'back.template「%s」需配 decks/%s/back.svg，且不可复用已下架的装饰模板名' % (tpl, key))
         color = back.get('color')
         if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color or ''):
             err(fn, 'back.color 必须是 #rrggbb 形式（现在：%r）' % color)
@@ -823,11 +807,12 @@ DECK_PATCHES = {
          '牌面图外置 decks/lovearmour/faces → www/assets/deckimg/lovearmour（gen_lovearmour.py --check）；'
          '牌背沿用原 Amour 的深墨绿玫瑰心结盘（back.svg 跟目录走）；'
          '卡带 styleKey=lovearmour（v3.css 里那条素字光晕）；旧两副已进「不打包.txt」。'
-         '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
+         '纸边默认值只用于新建，删除时一并清掉 applyBuiltinDeckFlags 的旧存档保护。',
+         [('www/js/data.js', ['lovearmour'])]),
     ],
     'psycho': [
         ('2026-12-15 新建：精神分析牌组 8 张；牌面图外置（decks/psycho/faces → www/assets/deckimg/psycho，gen_psycho.py --check）；'
-         '牌背 back.svg 跟目录走；卡带 styleKey=psycho，默认开正逆位；'
+         '牌背 back.svg 跟目录走；卡带 styleKey=psycho 但没有按 key 的 CSS；默认开正逆位；'
          '删除 = 删目录 + 资源图，代码里没有按 key 的硬引用', []),
     ],
 }

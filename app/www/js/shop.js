@@ -90,6 +90,10 @@
     };
     // 只在有说明时写入，老牌组的指纹保持不变。
     if (deck.manual) payload.manual = deck.manual;
+    if (deck.paper && D.normalizePaper) {
+      const paper = D.normalizePaper(deck.paper);
+      if (JSON.stringify(paper) !== JSON.stringify(D.normalizePaper())) payload.paper = paper;
+    }
     return fnv1a(JSON.stringify(payload));
   }
   function verParts(v) {

@@ -89,13 +89,20 @@
     });
   }
 
-  // 枚举当前全部键(清理孤儿图片用)
+  // 清理孤儿图只需键，不要再次取回整个图库的值。
   function keys() {
     return new Promise(function (resolve) {
       if (!ok || !db) { resolve([]); return; }
       try {
+        const s = store('readonly');
+        if (typeof s.getAllKeys === 'function') {
+          const request = s.getAllKeys();
+          request.onsuccess = function () { resolve(request.result); };
+          request.onerror = function () { resolve([]); };
+          return;
+        }
         const out = [];
-        const r = store('readonly').openCursor();
+        const r = s.openKeyCursor();
         r.onsuccess = function () {
           const cur = r.result;
           if (cur) { out.push(cur.key); cur.continue(); }

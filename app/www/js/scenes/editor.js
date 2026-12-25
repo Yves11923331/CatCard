@@ -16,7 +16,7 @@
  *   4. 双指捏合缩放字号（不再只靠滑条）
  *   5. 39 款样式改**实况预览网格**（与台面共用 ui.js chipHTMLFor —— 预览即台面）
  *   6. 起手式「挑底子」：主题一键套用（牌面底色+质感+两块文字样式打包）
- *   7. 牌面底色可单卡设定（faceBg）；纸边只有牌组级一个开关（牌背设定页）
+ *   7. 牌面底色可单卡设定（faceBg）；纸边由牌组统一设定（牌背设定页）
  *   8. 图片 = 真图层：拖动平移 / 捏合缩放 / 滤镜（imgScale/imgX/imgY/imgFilter）
  *   9. 复制这张卡（cloneCard）
  *   10. 导出牌面 / 牌背为高清 PNG（Java 端 WebView 截图 → Download，不溢出相册）
@@ -246,7 +246,7 @@
   function refreshDirty() { dirty = !sameAsClean(); }
 
   /* 命令栈：每次**离散操作**（按钮/滑条松手/拖动结束/捏合结束/输入框失焦）提交一步 before 快照 */
-  function commit(before) {
+  function commit(before, fromText) {
     if (!before) return;
     /* 第一次动手 → 收起操作教程行（它会了，别一直占一行） */
     if (showHint) {
@@ -259,7 +259,8 @@
     redoStack.length = 0;
     refreshDirty();
     syncUndoBtns();
-    persistSoon();
+    // 输入时已安排写盘。停笔后再失焦只记一步历史，未存成功则照旧重试。
+    if (!fromText || !editSession.draftStored) persistSoon();
   }
   function applyHistoryState(state) {
     if (state && state.deckStyles) {
@@ -283,10 +284,11 @@
   function undo() {
     commitActiveText();
     if (!undoStack.length) return;
+    const previous = draft;
     const state = undoStack.pop();
     redoStack.push(historyState(state));
     applyHistoryState(state);
-    repaintAll();
+    repaintAll(previous);
     refreshDirty();
     syncUndoBtns();
     persistSoon();
@@ -294,10 +296,11 @@
   function redo() {
     commitActiveText();
     if (!redoStack.length) return;
+    const previous = draft;
     const state = redoStack.pop();
     undoStack.push(historyState(state));
     applyHistoryState(state);
-    repaintAll();
+    repaintAll(previous);
     refreshDirty();
     syncUndoBtns();
     persistSoon();
@@ -315,6 +318,7 @@
   /* 草稿自动保存：debounce 写 localStorage（剥离大图防 QuotaExceeded） */
   function persistSoon() {
     if (draftMuted) return;
+    editSession.draftStored = false;
     cancelDraftWrite();
     showDraftStatus('编辑中');
     draftTimer = setTimeout(writeDraft, 500);
@@ -362,6 +366,8 @@
     }
   }
   function removeMatchingDraft() {
+    editSession.draftStored = false;
+    editSession.encodedImage = null;
     try {
       localStorage.removeItem(draftSlot());
       finishDraftTransfer();
@@ -371,6 +377,24 @@
     cancelDraftWrite();
     draftMuted = true;
     removeMatchingDraft();
+  }
+  // 草稿仍是可独立恢复的 v1 记录，整条一次 setItem；不引用可能被换掉或删掉的库内图。
+  // 只缓存当前一张大图的 JSON 字符串，所有用户数据（包括图片）都由 JSON.stringify 转义。
+  function encodeDraft() {
+    const slim = Object.assign({}, draft, { imageHi: null });
+    const image = slim.image;
+    if (typeof image !== 'string' || image.length < 32768) {
+      editSession.encodedImage = null;
+      return JSON.stringify({ deckId, cardId, draft: slim, t: Date.now() });
+    }
+    let cached = editSession.encodedImage;
+    if (!cached || cached.image !== image) {
+      cached = editSession.encodedImage = { image, json: JSON.stringify(image) };
+    }
+    delete slim.image;
+    // 分别在非空对象的末尾补入 draft 与 image，避免再扫描大图；不按占位字符串替换。
+    const meta = JSON.stringify({ deckId, cardId, t: Date.now() });
+    return meta.slice(0, -1) + ',"draft":' + JSON.stringify(slim).slice(0, -1) + ',"image":' + cached.json + '}}';
   }
   function writeDraft() {
     draftTimer = null;
@@ -382,13 +406,12 @@
       return true;
     }
     try {
-      // 先剥离高清图，避免为丢弃它而把整张大图序列化两遍。
-      const slim = Object.assign({}, draft, { imageHi: null });
-      localStorage.setItem(draftSlot(), JSON.stringify({ deckId, cardId, draft: slim, t: Date.now() }));
+      localStorage.setItem(draftSlot(), encodeDraft());
       finishDraftTransfer();
+      editSession.draftStored = true;
       showDraftStatus('草稿已存');
       return true;
-    } catch (e) { showDraftStatus('草稿未存', true); return false; }
+    } catch (e) { editSession.draftStored = false; showDraftStatus('草稿未存', true); return false; }
   }
   function readDraft() {
     const legacy = matchingDraft(DRAFT_KEY);
@@ -419,13 +442,20 @@
     }
     baseVH = window.innerHeight || 0;
     baseVW = window.innerWidth || 0;
-    window.addEventListener('resize', function () { syncKb(); fitBigCard(); syncMeaningFull(); scheduleMeaningMeasure(); });
+    function resize() {
+      if (!draft || !pageEl.classList.contains('is-active')) return;
+      syncKb(); fitBigCard(); syncMeaningFull(); scheduleMeaningMeasure();
+    }
+    window.addEventListener('resize', resize);
     window.addEventListener('pointermove', onWindowMove);
     window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('pointercancel', onWindowUp);
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', function () { syncKb(); fitBigCard(); syncMeaningFull(); scheduleMeaningMeasure(); });
-      window.visualViewport.addEventListener('scroll', function () { syncKb(); fitBigCard(); });
+      window.visualViewport.addEventListener('resize', resize);
+      window.visualViewport.addEventListener('scroll', function () {
+        if (!draft || !pageEl.classList.contains('is-active')) return;
+        syncKb(); fitBigCard();
+      });
     }
   }
   /* ★ 软键盘：WebView 调 adjustResize 后可视高会明显变矮。
@@ -446,10 +476,28 @@
     closeProof(false);
     sheetOpen = false;
     lastTap = { t: 0, x: 0, y: 0, kind: null };
+    if (pointerFrame) cancelAnimationFrame(pointerFrame);
+    pointerFrame = 0; latestPointerEvent = null;
+    gPtr = {}; gDrag = gPinch = iDrag = iPinch = null;
     cancelMeaningMeasure();
     if (stageRO) { try { stageRO.disconnect(); } catch (e) {} stageRO = null; }
     if (revealTimer !== null) { clearTimeout(revealTimer); revealTimer = null; }
     if (sheetHideTimer !== null) { clearTimeout(sheetHideTimer); sheetHideTimer = null; }
+  }
+  // library 离页和 render 重画都需 teardown；只有真正离页才释放常驻页内的 DOM 与历史。
+  function leave() {
+    commitActiveText();
+    flushDraft();
+    teardown();
+    if (pageEl) pageEl.textContent = '';
+    if (editSession) editSession.encodedImage = null;
+    if (editSession && editSession.visitingBack) return; // resume 会用原草稿、原快照和历史重画
+    cancelDraftWrite();
+    draftMuted = true;
+    draft = cleanSnap = editSession = null;
+    undoStack = []; redoStack = [];
+    dirty = imgMode = false;
+    deckId = cardId = null;
   }
   function syncKb() {
     if (!pageEl) return;
@@ -564,8 +612,10 @@
 
   async function open(deckId0, cardId0, opts) {
     opts = opts || {};
-    if (deckId0 !== deckId || (cardId0 || null) !== cardId) flushDraft();
-    teardown();
+    if (editSession) {
+      editSession.visitingBack = false;
+      leave();
+    }
     const deck = D.findDeck(deckId0);
     if (!deck) { L.goHome(); return; }
     // 新开会话时，别让上一个编辑器挂起的定时器写到这次的草稿里。
@@ -573,7 +623,7 @@
     draftMuted = true;
     deckId = deckId0;
     cardId = cardId0 || null;
-    const session = editSession = { pendingId: null, saving: false };
+    const session = editSession = { pendingId: null, saving: false, visitingBack: false, draftStored: false, encodedImage: null };
 
     /* 草稿恢复：上次编辑没保存（闪退/误退）→ 问一句 */
     const saved = readDraft();
@@ -585,7 +635,7 @@
         okText: '恢复', cancelText: '不要了', distinguishDismiss: true
       });
       if (session !== editSession) return;
-      if (restored === null) { L.goDeck(deckId); return; }
+      if (restored === null) { leave(); L.goDeck(deckId0); return; }
       if (!restored) removeMatchingDraft();
     }
     const card = cardId ? deck.cards.find(function (c) { return c.id === cardId; }) : null;
@@ -595,8 +645,11 @@
     cleanSnap = snap(); // 即便恢复了草稿，也要与库内原状（或新卡初始状态）比较
     if (restored) {
       draft = D.withCardStyle(saved.draft);
-      // 草稿未保存高清图；预览图相同时，沿用原本已经入库的高清图。
-      draft.imageHi = (draft.image || null) === cleanSnap.image ? cleanSnap.imageHi : null;
+      // 只在预览图完全相同时沿用库内高清图；同时复用库内字符串，避免每次判脏都逐字比大图。
+      if ((draft.image || null) === cleanSnap.image) {
+        draft.image = cleanSnap.image;
+        draft.imageHi = cleanSnap.imageHi;
+      } else draft.imageHi = null;
     }
     refreshDirty();
     draftMuted = false;
@@ -610,7 +663,7 @@
     /* 从「保存并新建下一张」进来时，光标直接落到卡名 —— 连做卡片少点一次。 */
     if (opts.focusName) {
       requestAnimationFrame(function () {
-        if (!pageEl || !pageEl.classList.contains('is-active')) return;
+        if (session !== editSession || !pageEl || !pageEl.classList.contains('is-active')) return;
         focusInput('name');
       });
     }
@@ -618,14 +671,15 @@
 
   /* 从牌背设定页回来：草稿还在，直接重画（别重建草稿） */
   function resume() {
-    if (!deckId || !D.findDeck(deckId)) { L.goHome(); return; }
+    if (editSession) editSession.visitingBack = false;
+    if (!draft || !deckId || !D.findDeck(deckId)) { leave(); L.goHome(); return; }
     L._go('editor');
     render();
   }
 
   /* 系统返回键 / 「‹」按钮：有未保存改动先确认 */
   async function back() {
-    if (exporting) return true;
+    if (exporting || !draft) return true;
     if (closeProof()) return true;
     if (editSession && editSession.saving) { UI.toast('正在写入，请稍等'); return true; }
     /* ★★ 2026-10-15 修（这一条会**静默吃掉用户刚敲的字**）：
@@ -640,12 +694,13 @@
     commitActiveText();
     refreshDirty();
     if (dirty) {
+      const session = editSession;
       const ok = await UI.confirmDialog({
         icon: '⚠', title: '有未保存的修改',
         sub: '离开后这些改动会丢失（或恢复上次的草稿）。',
         okText: '不保存', cancelText: '留下'
       });
-      if (!ok) return true;    // 留下 → 吃掉这次返回
+      if (!ok || session !== editSession) return true;    // 留下 → 吃掉这次返回
       clearDraft();            // 主动放弃 → 草稿也别再弹
     } else {
       cancelDraftWrite();
@@ -675,9 +730,6 @@
     /* #lib-editor 是常驻节点，类不会随 innerHTML 重建，先把上一张可能留下的状态清掉。 */
     pageEl.classList.remove('is-mz-open', 'is-mz-full', 'is-editing', 'is-kb-mz');
     meaningLong = false; meaningMeasured = false; cardBaseW = 0; cardScale = 1;
-    if (pointerFrame) cancelAnimationFrame(pointerFrame);
-    pointerFrame = 0; latestPointerEvent = null;
-    gPtr = {}; gDrag = gPinch = iDrag = iPinch = null;
     pageEl.innerHTML =
       '<div class="lib-head ed-head">' +
         /* ★ 2026-10-11：顶栏图标改成 **Lucide 线条 SVG**（与 App 其它图标同一套语言）——
@@ -1117,10 +1169,8 @@
     if (!pageEl) return;
     const node = pageEl.querySelector('#ed-card');
     if (!node) return;
-    /* 纸边只有牌组级一个开关（牌背设定页）→ 画布必须跟着它画，不然编辑时看到的
-       和台面 / 导出对不上。 */
-    const dk0 = D.findDeck(deckId);
-    const edgeOpt = { edge: !dk0 || dk0.faceEdge !== false, deck: dk0 };   // ★ 徽记身份按这副牌判
+    // 纸边和徽记由共享渲染器按牌组判定，画布、预览、台面、导出同源。
+    const deck = D.findDeck(deckId);
     const p = Object.assign({}, D.withCardStyle(draft));
     if (!p.name) p.name = '卡名';
     if (!p.keyword) p.keyword = '关键词';
@@ -1128,7 +1178,9 @@
        关没关只体现为压暗（.is-off，样式在 v3.css）。台面/导出仍走 faceHTML 的真值。 */
     p.nameOn = true;
     p.kwOn = true;
-    node.innerHTML = UI.faceHTML(p, edgeOpt);
+    node.innerHTML = UI.faceHTML(p, { deck });
+    node._editorImage = p.image || null; // 不从 DOM 读回/复制大段 data URL
+    if (editSession.encodedImage && editSession.encodedImage.image !== node._editorImage) editSession.encodedImage = null;
     if (!draft.name) { const c = node.querySelector('.fc-chip.fc-name'); if (c) c.classList.add('is-ph'); }
     if (!draft.keyword) { const c = node.querySelector('.fc-chip.fc-keyword'); if (c) c.classList.add('is-ph'); }
     applySel();
@@ -1197,14 +1249,21 @@
 
   function paintTextureAlpha() {
     if (!pageEl || !draft) return;
+    const face = pageEl.querySelector('#ed-card .tcard-face');
+    if (!face) return;
     const a = Math.max(0, Math.min(100, parseFloat(draft.faceTexA)));
     const op = (isNaN(a) ? 45 : a) / 100;
-    const layer = pageEl.querySelector('#ed-card .fc-tex');
-    if (layer) {
+    const layer = face.querySelector('.fc-tex');
+    if (layer && layer.className === 'fc-tex is-tex-' + draft.faceTex) {
       layer.style.opacity = op.toFixed(2);
       layer.style.display = op > 0 ? '' : 'none';
-    } else if (draft.faceTex && op > 0) {
-      paintFace();
+      return;
+    }
+    if (layer) layer.remove();
+    if (draft.faceTex && op > 0) {
+      // 纹理紧随图片，没有图片则排第一；不覆盖徽记、字块和最上方的纸边。
+      const image = face.querySelector('.fc-img');
+      (image || face).insertAdjacentHTML(image ? 'afterend' : 'afterbegin', UI.texHTML(draft));
     }
   }
 
@@ -1521,19 +1580,41 @@
     });
   }
 
-  function repaintAll() {
-    paintFace();
-    if (imgMode && !draft.image) setImgMode(false);
+  // 历史恢复替换 draft 对象，previous 即旧值；批量套用原地改字段，不传 previous。
+  // 仅换图/删图会改变徽记及图片结构。其余复用画布、图片和手势绑定。
+  function repaintAll(previous) {
+    const node = pageEl.querySelector('#ed-card');
+    if (!node || node._editorImage !== (draft.image || null) || !node.querySelector('.tcard-face')) {
+      paintFace();
+    } else {
+      const changed = key => !previous || previous[key] !== draft[key];
+      if (changed('faceBg')) paintFaceColor();
+      if (changed('faceTex') || changed('faceTexA')) paintTextureAlpha();
+      if (draft.image && ['imgScale', 'imgX', 'imgY', 'imgFilter'].some(changed)) paintImg();
+      if (changed('nameOn') || changed('kwOn')) paintOnOff();
+      ['name', 'kw'].forEach(function (kind) {
+        if (['Font', 'Weight', 'BgStyle'].some(k => changed(kind + k))) {
+          paintChip(kind);
+          return;
+        }
+        if (['Bg', 'BgA', 'Color'].some(k => changed(kind + k))) paintChipColors(kind);
+        if (changed(kind === 'kw' ? 'keyword' : 'name')) paintText(kind);
+        else if (changed('autoFit') || ['Vy', 'H', 'Fs', 'Wrap2'].some(k => changed(kind + k))) paintBlock(kind);
+      });
+    }
+    if (imgMode) setImgMode(!!draft.image);
     refreshPreviews();
     dockSync();
     const meIn = pageEl.querySelector('#ed-meaning');
-    if (meIn && document.activeElement !== meIn) meIn.value = draft.meaning || '';
-    scheduleMeaningMeasure(0);
-    fitBigCard();
+    if (meIn && document.activeElement !== meIn && meIn.value !== (draft.meaning || '')) {
+      meIn.value = draft.meaning || '';
+      scheduleMeaningMeasure(0);
+    }
+    // 坞高变化由 ResizeObserver 合并处理，旧 WebView 才需要主动收敛。
+    if (!stageRO) requestAnimationFrame(fitBigCard);
   }
 
-  function paintChipColors() {
-    const kind = P();
+  function paintChipColors(kind = P()) {
     const chip = pageEl.querySelector('#ed-card .fc-wrap[data-kind="' + kind + '"] .fc-chip');
     if (!chip) return;
     const sample = document.createElement('template');
@@ -1610,7 +1691,24 @@
   /* ============================================================
    * 事件
    * ============================================================ */
+  // 文件选择器可能在换卡后才返回，不要让回调持有 bindEvents 的控件树或污染新会话。
+  function pickImage() {
+    if (!global.MoKa.imagecrop) { UI.toast('裁剪组件未加载'); return; }
+    const session = editSession;
+    global.MoKa.imagecrop.open({
+      onDone: function (dataURL) {
+        if (!dataURL || session !== editSession || session.visitingBack) return;
+        const before = snap();
+        draft.image = dataURL;
+        draft.imageHi = null;      // 高清大图下架（老数据里的 imageHi 仍可读，只是不再新生成）
+        repaintAll();
+        commit(before);
+        setImgMode(true);          // 选完图直接进入图片调整（刚放的图总要摆一摆）
+      }
+    });
+  }
   function bindEvents() {
+    const session = editSession;
     bindProof();
     /* ★ 2026-11-14（第三轮）：面板铺满 —— 点击 / **上滑铺满** / **下滑收回** 都行。
        用户实测「上滑铺满没生效」：上一版只绑了 click，手势一个都没接。 */
@@ -1793,7 +1891,7 @@
         sub: '把这张卡的「底子 / 字号 / 字重 / 位置 / 样式 / 图片排版 / 上牌面开关」应用到这副牌的其它所有卡。每张卡自己的名字、关键词、牌义、图片不动。',
         okText: '应用', cancelText: '再想想'
       });
-      if (!ok) return;
+      if (!ok || session !== editSession) return;
       // 在应用前取快照；撤销/重做以卡片 id 对齐，不因列表顺序变化串位。
       const beforeDeckStyles = D.takeDeckStyles(deckId, cardId);
       const n = D.applyStyleToDeck(deckId, D.withCardStyle(draft), cardId);
@@ -1937,16 +2035,14 @@
                '字体、字色、位置都不动；特别长的卡名仍会被宽度上限压一点，免得冲出牌面。',
           okText: '统一', cancelText: '再想想'
         });
-        if (!ok) return;
+        if (!ok || session !== editSession) return;
         const beforeDraft = snap();
         const beforeDeckStyles = D.takeDeckStyles(deckId, cardId);
         draft.autoFit = false;          // 当前这张也跟着切手动（开关立刻变灰）
         const n = D.applyStylePatchToDeck(deckId, { nameFs: fsN, kwFs: fsK, autoFit: false }, cardId);
-        repaintAll(); dockSync();
-        undoStack.push(Object.assign({ deckStyles: beforeDeckStyles }, beforeDraft));
-        if (undoStack.length > MAX_UNDO) undoStack.shift();
-        redoStack.length = 0;
-        refreshDirty(); syncUndoBtns();
+        paintBlock('name'); paintBlock('kw');
+        refreshPreviews(); dockSync();
+        commit(Object.assign({ deckStyles: beforeDeckStyles }, beforeDraft));
         UI.toast(n ? ('已统一 ' + n + ' 张卡的字号 · ' + fsN + '%') : '没有可统一的卡');
       });
     }
@@ -2004,7 +2100,7 @@
       b.addEventListener('click', function () {
         const before = snap();
         draft[P() + 'Color'] = b.dataset.tc || null;
-        repaintAll(); commit(before);
+        paintChipColors(); refreshPreviews(); dockSync(); commit(before);
       });
     });
     bindLiveColor(pageEl.querySelector('#ed-tc-custom'), function (value) { draft[P() + 'Color'] = value; }, paintChipColors);
@@ -2035,20 +2131,7 @@
     }
 
     /* —— 图片 —— */
-    pageEl.querySelector('#ed-pick-img').addEventListener('click', function () {
-      if (!global.MoKa.imagecrop) { UI.toast('裁剪组件未加载'); return; }
-      global.MoKa.imagecrop.open({
-        onDone: function (dataURL) {
-          if (!dataURL) return;
-          const before = snap();
-          draft.image = dataURL;
-          draft.imageHi = null;      // 高清大图下架（老数据里的 imageHi 仍可读，只是不再新生成）
-          repaintAll();
-          commit(before);
-          setImgMode(true);          // 选完图直接进入图片调整（刚放的图总要摆一摆）
-        }
-      });
-    });
+    pageEl.querySelector('#ed-pick-img').addEventListener('click', pickImage);
     pageEl.querySelector('#ed-clear-img').addEventListener('click', function () {
       const before = snap();
       draft.image = null;
@@ -2096,7 +2179,7 @@
     function armTxt() { if (!txtBefore) txtBefore = snap(); }
     function disarmTxt() {
       const before = txtBefore; txtBefore = null;
-      if (before && !matchesSnapshot(before)) commit(before);
+      if (before && !matchesSnapshot(before)) commit(before, true);
     }
     /* ★ 2026-11-29：不管是从牌面上双击进来的，还是直接点输入条，
        只要焦点落在卡名/关键词上，就算「正在改字」——
@@ -2206,8 +2289,10 @@
       UI.toast(c ? ('已复制「' + c.name + '」') : '复制失败');
     });
     pageEl.querySelector('#ed-goto-back').addEventListener('click', function () {
+      if (session.saving) { UI.toast('正在写入，请稍等'); return; }
       commitActiveText();
       setSheet(false);
+      session.visitingBack = true;
       L.goBack(deckId, 'canvas');
     });
     const delBtn = pageEl.querySelector('#ed-del-card');
@@ -2218,7 +2303,7 @@
         icon: '✕', title: '删除这张猫卡？', sub: '「' + (draft.name || '') + '」将被删除，无法恢复。',
         okText: '删除', cancelText: '再想想'
       });
-      if (!ok) return;
+      if (!ok || session !== editSession) return;
       D.deleteCard(deckId, cardId);
       clearDraft();
       L.goDeck(deckId);
@@ -2608,6 +2693,7 @@
   }
 
   function onWindowUp(e) {
+    if (!gPtr[e.pointerId] && !gDrag && !gPinch && !iDrag && !iPinch) return;
     flushPendingPointer();
     delete gPtr[e.pointerId];
     const stage = pageEl.querySelector('#ed-stage');
@@ -2809,7 +2895,7 @@
     try {
       card.innerHTML = back ? UI.backHTML(deck.name, {
         image: deck.backImage, template: deck.backTemplate,
-        color: deck.backColor || '#8a7a3a', edge: deck.backEdge !== false
+        color: deck.backColor || '#8a7a3a', edge: deck.backEdge !== false, paper: deck.paper
       }) : UI.faceHTML(view, { deck });
       document.body.appendChild(stage);
       const dpr = window.devicePixelRatio || 1;
@@ -2965,7 +3051,7 @@
   global.MoKa = global.MoKa || {};
   global.MoKa.editor = {
     init, open, resume, back,
-    leave: teardown,
+    leave,
     _buildDraft: buildDraft,
     // 自跑测试用
     _draft: function () { return draft; },

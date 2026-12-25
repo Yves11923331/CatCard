@@ -299,6 +299,9 @@
        缺字段（老数据）一律按"显示"处理；编辑页为了能调样式会强制两块都渲染，再压暗。 */
     const nameOn = st.nameOn !== false && name;
     const kwOn = st.kwOn !== false && c.keyword;
+    const artRaw = cardArt(c);
+    const artColor = palColor(c.color, '#343a45');
+    const hexArt = artRaw ? hexDryBrushSVG(artRaw, artColor) : null;
 
     function block(kind, vy, text) {
       const { fs, wrap, pin } = fitCardText(st, kind, text);
@@ -342,7 +345,7 @@
        v3.css 里就能只给这一副改版式（放大图形区、名字/关键词让位），不必写死类名去猜是哪副牌。 */
     const styleCls = c.styleKey ? ' is-fc-' + String(c.styleKey).replace(/[^a-z0-9_-]/gi, '') : '';
     return '' +
-      '<div class="tcard-side tcard-face' + faceEdge + styleCls + '"' + faceBgStyle + '>' +
+      '<div class="tcard-side tcard-face' + faceEdge + styleCls + (edgeOn ? paperClass(opts.deck && opts.deck.paper) : '') + '"' + faceBgStyle + '>' +
         (c.image ? '<div class="fc-img">' + fcImgHTML(c, st) + '</div>' : '') +
         texHTML(st) +
         // 符号：只有"有身份的卡"才画（星语那 12 个，见 symForCard）。
@@ -361,12 +364,14 @@
         (bandOn
           ? '<div class="fc-band" style="background:' + esc(palColor(c.color, '#6f7f9c')) + '"></div>'
           : '') +
-        (cardArt(c)
-          ? '<div class="fc-art' + (bandOn ? ' has-band' : '') + '" style="color:' + esc(palColor(c.color, '#343a45')) + '">' +
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-            'stroke-linecap="round" stroke-linejoin="round">' + cardArt(c) + '</svg></div>'
+        (artRaw
+          ? '<div class="fc-art' + (hexArt ? ' is-hex' : '') + (bandOn ? ' has-band' : '') +
+            '" style="color:' + esc(artColor) + '">' +
+            (hexArt || ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+            'stroke-linecap="round" stroke-linejoin="round">' + artRaw + '</svg>')) + '</div>'
           : '') +
         '<div class="face-stack">' + faceInner + '</div>' +
+        (edgeOn ? paperHTML(opts.deck && opts.deck.paper) : '') +
       '</div>';
   }
 
@@ -420,6 +425,11 @@
      所以把 ' 换成 %27 对任何正常牌背图都是**零影响**，只让恶意串失效。
      ★ 三处调用：backThumbStyle / backThumbImg / backHTML —— 以后再加内联 url 也走这里。 */
   function cssUrl(v) { return esc(String(v == null ? '' : v).replace(/'/g, '%27')); }
+  // 供两张桌子的网格根节点设置 CSS 变量；不是 HTML 属性，不能二次实体转义。
+  function backThumbUrl(deck) {
+    const src = thumbOwnImg(deck);
+    return src ? "url('" + String(src).replace(/[\\'\r\n\f]/g, c => encodeURIComponent(c).replace(/'/g, '%27')) + "')" : '';
+  }
   function backThumbStyle(deck) {
     const img = thumbOwnImg(deck);
     return img ? ("background-image:url('" + cssUrl(img) + "');background-size:cover;background-position:center") : '';
@@ -521,6 +531,7 @@
         backThumbImg(d, 'ps-img') +
         (backThumbHasTpl(d) ? backThumbInner(d, 'ps-tpl', 'ps-mark') : '') +
         (backThumbHasDesign(d) ? '' : '<span class="ps-mark">' + (active ? '▶' : '✦') + '</span>') +
+        (d.backEdge === false ? '' : paperHTML(d.paper, true)) +
       '</div>' +
       '<span class="ps-left" aria-hidden="true">' + left + '</span>' +
     '</div>';
@@ -547,6 +558,20 @@
     '</div>';
   }
 
+  // 仅插入一层纸边，正反面沿用同一切面。颜色/强度由数据层白名单限定，
+  // 纹理和撕口遮罩随包共用；抽牌或拖动时不读画布、不复制图片。
+  function paperClass(p) {
+    return p && p.cut === 'torn' ? ' cut-torn' : p && p.cut === 'cloth' ? ' cut-cloth' : '';
+  }
+  function paperHTML(value, small) {
+    const p = global.MoKa.data.normalizePaper(value);
+    const ink = p.mode === 'auto' ? p.sample : p.mode === 'custom' ? p : null;
+    const style = ink ? ' style="--stock:' + ink.color + ';--grain:' + (ink.grain / 100) + '"' : '';
+    const texture = ink ? ink.texture : p.cut === 'cloth' ? 'linen' : 'paper';
+    return '<i aria-hidden="true" class="paper-rim rim-' + p.cut + ' finish-' + texture +
+      (small ? ' rim-mini' : '') + '"' + style + '></i>';
+  }
+
   function backHTML(deckName, back) {
     back = back || {};
     const color = back.color || '#2f6fed';
@@ -570,12 +595,12 @@
       inner = '<div class="cb-logo">✦</div>' +
         '<div class="cb-name">' + esc(deckName || '猫卡') + '</div>';
     }
-    const tpl = back.template ? ' is-tpl-' + esc(back.template) : '';
+    const tpl = bsvg ? ' is-tpl-' + esc(back.template) : '';
     // 纸边：每副牌组自己的设定（deck.backEdge），默认开；关了就不加这个类
     const edge = (back.edge === false) ? '' : ' is-edge';
     return '' +
-      '<div class="tcard-side tcard-back' + tpl + edge + '" style="--bk:' + esc(color) + '">' +
-        inner +
+      '<div class="tcard-side tcard-back' + tpl + edge + (edge ? paperClass(back.paper) : '') + '" style="--bk:' + esc(color) + '">' +
+        inner + (edge ? paperHTML(back.paper) : '') +
       '</div>';
   }
 
@@ -636,6 +661,186 @@
       if (ART_TAGS.indexOf(t) < 0) return null;
     }
     return s;
+  }
+
+  /* ============================================================
+   * 六爻「枯笔丰富版」（2026-12-25 用户定）
+   * ------------------------------------------------------------
+   * 用户选了枯笔，并要求笔画更丰富（不是更方正）。这一块仍是模板，
+   * 不是逐张画：
+   *   ① 只吃 art 里 6 行水平 <line>（6 条阳爻 / 阴爻拆两段，最多 12 条）；
+   *   ② 一行一爻用 Ma Shan Zheng 的「一」字轮廓，按种子做行高 / 上下微差；
+   *   ③ 主墨层 + 外沿深墨层各拿一条拉丝飞白蒙版，再叠水彩 / 拉丝 / 颗粒；
+   *   ④ 位移滤镜收尾毛边，不用糖果高光、不用黑色暗部。
+   * 配色取 PALETTE 20~27 的八宫主色；亮/暗只认下面 8 个 Tailwind 官方
+   * 400/600 阶。用户自己改过色或复制出去的牌会走同色相提亮/压暗的兜底。
+   * 图形是内联 SVG，外层只管 70% 尺寸。
+   * ============================================================ */
+  var HEX_ART_SEQ = 0;
+  var HEX_TONES = {
+    '#ef4444': ['#f87171', '#dc2626'],   // 乾 · Tailwind red
+    '#f97316': ['#fb923c', '#ea580c'],   // 兑 · orange
+    '#f59e0b': ['#fbbf24', '#d97706'],   // 离 · amber
+    '#22c55e': ['#4ade80', '#16a34a'],   // 震 · green
+    '#14b8a6': ['#2dd4bf', '#0d9488'],   // 巽 · teal
+    '#3b82f6': ['#60a5fa', '#2563eb'],   // 坎 · blue
+    '#6366f1': ['#818cf8', '#4f46e5'],   // 艮 · indigo
+    '#a855f7': ['#c084fc', '#9333ea']    // 坤 · purple
+  };
+  function hexCssColor(v) {
+    var s = String(v || '').trim().toLowerCase();
+    if (/^#[0-9a-f]{3}$/.test(s)) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    return /^#[0-9a-f]{6}$/.test(s) ? s : '';
+  }
+  function hexDark(hex, k) {
+    var b = hexCssColor(hex);
+    if (!b) return '#333333';
+    var n = parseInt(b.slice(1), 16);
+    function part(shift) {
+      var s = Math.round(((n >> shift) & 255) * k).toString(16);
+      return s.length < 2 ? '0' + s : s;
+    }
+    return '#' + part(16) + part(8) + part(0);
+  }
+  function hexTones(hex) {
+    var b = hexCssColor(hex) || '#343a45';
+    if (HEX_TONES[b]) return HEX_TONES[b];
+    return [mixWhite(b, .72) || b, hexDark(b, .78)];
+  }
+  /* 从 art 里还原 6 个爻位；只要有一笔不是“水平 line”、不是 6 行、
+   * 或者某行超过两段，就整张不认（交回老的 24×24 原样渲染）。 */
+  function hexRows(art) {
+    if (typeof art !== 'string') return null;
+    var s = art.trim();
+    if (!s || !/^(?:\s*<line\b[^>]*\/>\s*)+$/.test(s)) return null;
+    var re = /<line\b([^>]*?)\/>/g, m, rows = {}, n = 0;
+    while ((m = re.exec(s))) {
+      var attrs = {}, ar = /([a-zA-Z][a-zA-Z0-9]*)\s*=\s*"([^"]*)"/g, am;
+      while ((am = ar.exec(m[1]))) attrs[am[1]] = am[2];
+      var x1 = parseFloat(attrs.x1), y1 = parseFloat(attrs.y1);
+      var x2 = parseFloat(attrs.x2), y2 = parseFloat(attrs.y2);
+      if (!isFinite(x1) || !isFinite(y1) || !isFinite(x2) || !isFinite(y2)) return null;
+      if (Math.abs(y1 - y2) > 0.001 || x2 <= x1) return null;
+      var key = y1.toFixed(2);
+      (rows[key] = rows[key] || []).push({ x1: x1, x2: x2, y: y1 });
+      n++;
+    }
+    var keys = Object.keys(rows);
+    if (keys.length !== 6 || n < 6 || n > 12) return null;
+    var out = [];
+    for (var i = 0; i < keys.length; i++) {
+      var segs = rows[keys[i]].sort(function (a, b) { return a.x1 - b.x1; });
+      if (segs.length > 2) return null;
+      if (segs.length === 2 && !(segs[0].x2 < segs[1].x1)) return null;
+      out.push({ y: segs[0].y, segs: segs });
+    }
+    return out;
+  }
+  /* ★ 2026-12-25 六爻「枯笔丰富版」：
+     笔形取自项目自带 Ma Shan Zheng 的「一」字轮廓（归一化到 0..1，矢量内联），
+     每张牌从 art 的六行还原爻位，再用 art 的哈希当确定性种子逐张生成，不是逐张手画。
+     一道墨层 + 一道外沿深墨层，各拿一条不同的拉丝飞白蒙版；再叠水彩 / 拉丝 / 颗粒，
+     最后加一点位移毛边。行高、飞白取哪一段都由种子决定，重渲染不会变。 */
+  var HEX_BRUSH_GLYPH = 'M0.81 0.05Q0.83 0 0.84 0Q0.85 -0 0.89 0.04Q0.93 0.07 0.94 0.1Q0.96 0.13 0.98 0.22Q0.99 0.28 0.99 0.33Q1 0.37 1 0.49Q1 0.71 0.99 0.79Q0.97 0.88 0.93 0.85Q0.9 0.83 0.9 0.82Q0.9 0.8 0.83 0.74Q0.76 0.67 0.67 0.67Q0.58 0.67 0.43 0.71Q0.28 0.75 0.26 0.78Q0.14 0.93 0.14 0.98Q0.13 1 0.11 1Q0.09 1 0.08 0.97Q0.06 0.92 0.03 0.78Q0 0.65 0 0.61Q-0 0.59 0.01 0.52Q0.03 0.45 0.03 0.44Q0.09 0.36 0.14 0.32Q0.18 0.28 0.3 0.23Q0.39 0.19 0.43 0.17Q0.48 0.15 0.58 0.12Q0.68 0.1 0.73 0.1Q0.79 0.1 0.81 0.05Z';
+  var HEX_BRUSH_OFFSETS = [320, 336, 352, 368, 384, 400, 416];
+  function hexHash(s) {
+    var h = 2166136261 >>> 0;
+    s = String(s || '');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    h ^= h >>> 13;
+    h = Math.imul(h, 0x5bd1e995);
+    h ^= h >>> 15;
+    return h >>> 0;
+  }
+  function hexRand(seed, n) {
+    var x = (seed + Math.imul(n + 1, 0x9e3779b1)) >>> 0;
+    x ^= x >>> 16; x = Math.imul(x, 0x7feb352d);
+    x ^= x >>> 15; x = Math.imul(x, 0x846ca68b);
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+  }
+  function hexBrushUses(rows, gid, rowH, rowY, hMul, yShift) {
+    var out = '';
+    rows.forEach(function (row, ri) {
+      var h = rowH[ri] * hMul;
+      var y = rowY[ri] + yShift - h / 2;
+      row.segs.forEach(function (l, si) {
+        var w = l.x2 - l.x1;
+        var flip = ((ri + si) % 2 === 1);
+        var tx = flip ? (l.x1 + w) : l.x1;
+        var sx = flip ? -w : w;
+        out += '<use href="#' + gid + '" transform="translate(' + tx.toFixed(2) + ' ' + y.toFixed(3) +
+          ') scale(' + sx.toFixed(2) + ' ' + h.toFixed(3) + ')"/>';
+      });
+    });
+    return out;
+  }
+  function hexDryBrushSVG(art, color) {
+    var rows = hexRows(art);
+    if (!rows) return null;
+    var base = hexCssColor(color) || '#343a45';
+    var tone = hexTones(base), light = tone[0], shade = tone[1];
+    var seq = ++HEX_ART_SEQ;
+    var seed = hexHash(art);
+    var gid = 'hbg' + seq, fid = 'hbf' + seq, mid = 'hbs' + seq, uid = 'hbu' + seq;
+    var cid = 'hbc' + seq, rid = 'hbr' + seq, lid = 'hbl' + seq;
+    var maid = 'hba' + seq, mbid = 'hbb' + seq;
+    var wid = 'hbw' + seq, tid = 'hbt' + seq, nid = 'hbn' + seq;
+    var rowH = [], rowY = [];
+    rows.forEach(function (row, ri) {
+      rowH.push(1.9 * (0.92 + 0.16 * hexRand(seed, ri * 5 + 1)));
+      rowY.push(row.y + (hexRand(seed, ri * 3 + 2) - 0.5) * 0.04);
+    });
+    var mainUses = hexBrushUses(rows, gid, rowH, rowY, 1, 0);
+    var underUses = hexBrushUses(rows, gid, rowH, rowY, 1.08, 0.02);
+    var yA = HEX_BRUSH_OFFSETS[seed % HEX_BRUSH_OFFSETS.length];
+    var yB = HEX_BRUSH_OFFSETS[Math.floor(seed / 7) % HEX_BRUSH_OFFSETS.length];
+    var defs = '<defs>' +
+      '<path id="' + gid + '" d="' + HEX_BRUSH_GLYPH + '"/>' +
+      '<linearGradient id="' + fid + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + light + '"/><stop offset=".42" stop-color="' + base + '"/>' +
+        '<stop offset="1" stop-color="' + shade + '"/></linearGradient>' +
+      '<g id="' + mid + '">' + mainUses + '</g>' +
+      '<g id="' + uid + '">' + underUses + '</g>' +
+      '<clipPath id="' + cid + '"><use href="#' + mid + '"/></clipPath>' +
+      '<pattern id="' + wid + '" width="24" height="24" patternUnits="userSpaceOnUse">' +
+        '<image href="assets/tex/watercolor.png" x="-84" y="-132" width="192" height="288" preserveAspectRatio="none"/>' +
+      '</pattern>' +
+      '<pattern id="' + tid + '" width="24" height="24" patternUnits="userSpaceOnUse">' +
+        '<image href="assets/tex/brushed.png" x="-224" y="-352" width="64" height="64" preserveAspectRatio="none"/>' +
+      '</pattern>' +
+      '<pattern id="' + nid + '" width="24" height="24" patternUnits="userSpaceOnUse">' +
+        '<image href="assets/tex/grain.png" x="-84" y="-132" width="192" height="288" preserveAspectRatio="none"/>' +
+      '</pattern>' +
+      '<filter id="' + rid + '" filterUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">' +
+        '<feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="' + (seed % 97) + '"/>' +
+        '<feDisplacementMap in="SourceGraphic" scale=".34"/>' +
+      '</filter>' +
+      '<filter id="' + lid + '" filterUnits="userSpaceOnUse" x="0" y="0" width="24" height="24" color-interpolation-filters="sRGB">' +
+        '<feComponentTransfer><feFuncR type="linear" slope=".8" intercept=".2"/><feFuncG type="linear" slope=".8" intercept=".2"/><feFuncB type="linear" slope=".8" intercept=".2"/></feComponentTransfer>' +
+      '</filter>' +
+      '<mask id="' + mbid + '" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">' +
+        '<g filter="url(#' + lid + ')"><svg x="0" y="0" width="24" height="24" viewBox="192 ' + yB + ' 64 64" preserveAspectRatio="none">' +
+          '<image href="assets/tex/brushed.png" x="0" y="0" width="512" height="768" preserveAspectRatio="none"/></svg></g>' +
+      '</mask>' +
+      '<mask id="' + maid + '" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">' +
+        '<g filter="url(#' + lid + ')"><svg x="0" y="0" width="24" height="24" viewBox="224 ' + yA + ' 64 64" preserveAspectRatio="none">' +
+          '<image href="assets/tex/brushed.png" x="0" y="0" width="512" height="768" preserveAspectRatio="none"/></svg></g>' +
+      '</mask>' +
+    '</defs>';
+    var under = '<g mask="url(#' + mbid + ')" opacity=".36"><use href="#' + uid + '" fill="' + shade + '"/></g>';
+    var main = '<g mask="url(#' + maid + ')">' +
+      '<use href="#' + mid + '" fill="url(#' + fid + ')"/>' +
+      '<g clip-path="url(#' + cid + ')" style="mix-blend-mode:overlay" opacity=".68"><rect width="24" height="24" fill="url(#' + wid + ')"/></g>' +
+      '<g clip-path="url(#' + cid + ')" style="mix-blend-mode:overlay" opacity=".28"><rect width="24" height="24" fill="url(#' + tid + ')"/></g>' +
+      '<g clip-path="url(#' + cid + ')" style="mix-blend-mode:overlay" opacity=".32"><rect width="24" height="24" fill="url(#' + nid + ')"/></g>' +
+      '<use href="#' + mid + '" fill="none" stroke="' + shade + '" stroke-opacity=".22" stroke-width=".09"/>' +
+    '</g>';
+    return '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" data-hex="brush">' + defs +
+      '<g filter="url(#' + rid + ')">' + under + main + '</g></svg>';
   }
 
   /* 层级条（Aegis 那副）：卡上带 band 就画一条全宽色条（底色＝层级色、字自动反色）。
@@ -782,6 +987,66 @@
     });
   }
 
+  // 本地 file:// 画布不能可靠读回 APK 内的 JPEG；随包图使用离线边缘取样值。
+  // 用户裁剪图只在换图/第一次选跟随时读取一次，从外圈的主色簇估计细纹强度。
+  function samplePaper(back, done) {
+    const fallback = { color: /^#[0-9a-f]{6}$/i.test(back.color) ? back.color : '#ebdfca', texture:'paper', grain:55 };
+    if (!back.image) {
+      const presets = {
+        lovearmour: ['#2e5449','velvet',36], psycho: ['#ebdec5','linen',71],
+        xiangchao: ['#e6d8ce','paper',82], guax: ['#272c34','paper',12]
+      };
+      const stock = Object.prototype.hasOwnProperty.call(presets, back.template) && presets[back.template];
+      done(stock ? {color:stock[0], texture:stock[1], grain:stock[2]} : fallback);
+      return;
+    }
+    const img = new Image();
+    let finished = false;
+    const finish = s => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      img.onload = img.onerror = null;
+      done(s);
+    };
+    const timer = setTimeout(() => finish(fallback), 5000);
+    img.onerror = () => finish(fallback);
+    img.onload = function () {
+      let result = fallback;
+      try {
+        const tile = document.createElement('canvas');
+        const w = tile.width = 96, h = tile.height = 144;
+        const ctx = tile.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const raw = ctx.getImageData(0, 0, w, h).data;
+        const buckets = new Map();
+        let best;
+        for (let y=1; y<h-1; y++) for (let x=1; x<w-1; x++) {
+          if (x>=10 && x<w-10 && y>=20 && y<h-20) continue;
+          const a = (y*w+x)*4;
+          if (raw[a+3] < 128) continue;
+          const r=raw[a], g=raw[a+1], b=raw[a+2];
+          const key = (r>>5)*64 + (g>>5)*8 + (b>>5);
+          let c = buckets.get(key);
+          if (!c) { c={n:0,r:0,g:0,b:0,x:0,y:0}; buckets.set(key,c); }
+          c.n++; c.r+=r; c.g+=g; c.b+=b;
+          c.x+=Math.min(48,Math.abs(g-raw[a-3]));
+          c.y+=Math.min(48,Math.abs(g-raw[a+1-w*4]));
+          if (!best || c.n>best.n) best=c;
+        }
+        if (best) {
+          const avg = k => Math.round(best[k]/best.n);
+          const grain = Math.min(100, Math.round(12+3.4*(best.x+best.y)/best.n));
+          const directional = Math.max(best.x,best.y) > 1.65*Math.min(best.x,best.y);
+          result={color:rgbToHex(avg('r'),avg('g'),avg('b')), grain,
+            texture:grain<24 ? 'paper' : directional ? 'satin' : grain>70 ? 'linen' : 'velvet'};
+        }
+      } catch (_) { /* 跨域或失效图片回退到已有主色，不能阻断保存。 */ }
+      finish(result);
+    };
+    img.src = back.image;
+  }
+
   // 从图片提取"主色"(取缩略画布的平均色调 → hex)
   function extractColor(src, cb) {
     const img = new Image();
@@ -810,7 +1075,7 @@
   }
 
   global.MoKa = global.MoKa || {};
-  global.MoKa.ui = { esc, faceHTML, backHTML, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
+  global.MoKa.ui = { esc, faceHTML, backHTML, paperHTML, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
     symSVG: symSVG, symId: symId, symInner: symInner, symForCard: symForCard, cardArt: cardArt, bandText: bandText,
     textOn: textOn,
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）

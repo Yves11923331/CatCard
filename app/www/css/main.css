@@ -200,7 +200,6 @@ body {
   z-index: 10;
   transition: box-shadow .18s ease, left .18s cubic-bezier(.2,.7,.3,1), top .18s cubic-bezier(.2,.7,.3,1);
   cursor: grab;
-  will-change: transform;
 }
 .tcard.is-reloc { transition: left .26s cubic-bezier(.2,.8,.3,1), top .26s cubic-bezier(.2,.8,.3,1); }
 
@@ -208,6 +207,7 @@ body {
    ★ 2026-11-13 用户：「拖动的时候不需要加个黑线方框，也不需要变透明」
      所以这里不再画描边环、不再调亮度、不再降透明度；"正在拖"由 1.06 微放大 + 更深阴影表达。 */
 .tcard.is-drag {
+  will-change: transform;
   transition: none !important;
   cursor: grabbing;
 }
@@ -1064,32 +1064,6 @@ body {
   padding: 14px 16px 24px;
 }
 
-/* 牌背实时预览 */
-.back-preview-wrap { display: flex; justify-content: center; padding: 6px 0 16px; }
-.back-preview {
-  position: relative;
-  width: 150px;
-  height: 225px;
-  border-radius: 6px;
-  border: 1px solid #7b97cc;
-  overflow: hidden;
-  background: linear-gradient(155deg, #5b8cff, #2f6fed 60%, #1e4fd0);
-}
-.back-preview .bp-img {
-  position: absolute;
-  inset: 0;
-  background-position: center;
-  background-size: cover;
-}
-.back-preview .bp-mask {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-/* 边框模板选择 */
-.tpl-row { display: flex; gap: 10px; flex-wrap: wrap; }
-
 /* ---- 主页按钮(顶栏左, mQimen 子功能返回) ---- */
 .table-home-btn {
   display: inline-flex;
@@ -1125,13 +1099,6 @@ body {
 .mf-card.mf-new { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; background:#fff; padding:6px; text-align:center; }
 .mf-card.mf-new .mf-name { font-weight:700; font-size:12px; color:var(--ink-deep); letter-spacing:1px; }
 .mf-card.mf-new .mf-keyword { font-size:9px; padding:1px 6px; border-radius:6px; background:rgba(47,111,237,.12); color:var(--primary-deep); }
-
-/* 牌背边框模板：更明显的选中反馈 */
-/* 大预览的边框模板提示（无图时也能看出模板变化） */
-.back-preview.is-tpl-frame .bp-img { box-shadow: inset 0 0 0 4px #d9a83a, inset 0 0 0 8px rgba(217,168,58,.28); }
-.back-preview.is-tpl-double .bp-img { box-shadow: inset 0 0 0 3px var(--bk,#8a7a3a), inset 0 0 0 7px rgba(255,255,255,.55); }
-.back-preview.is-tpl-lozenge .bp-img { box-shadow: inset 0 0 0 2px var(--bk,#8a7a3a), inset 0 0 0 11px rgba(255,255,255,.45); }
-#back-fb { text-align:center; font-size:12px; color:var(--primary-deep); padding-top:4px; }
 
 /* ====== 占卜桌/牌库 精简高度（v2.1） ====== */
 :root { --tabbar-h: calc(46px + env(safe-area-inset-bottom, 0px)); }

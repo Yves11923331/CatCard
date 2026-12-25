@@ -376,7 +376,7 @@ function project(d) {
       const bh = UI.backHTML(bd.name, { template: bd.backTemplate, color: bd.backColor });
       ok(bh.indexOf('deckimg/lovearmour/_back.jpg') > 0, '★ 牌背渲染走外置图分支（back.svg 里的 _back.jpg）');
     }
-    ok(/deckOwnsBack\(deck, t\.id\)/.test(lib), '★ 模板列表用的是 deckOwnsBack 泛化判定');
+    ok(!lib.includes('BACK_TPL') && lib.includes('UI.backHTML(') && lib.includes('template: deck.backTemplate'), '★ 不再提供装饰模板，预览沿用牌组原背图');
   }
 
   /* ============================================================
@@ -1085,6 +1085,25 @@ function project(d) {
     ok(D._applyBuiltinDeckFlags(D.listDecks(true), E.gua64) === 0,
       '★ 幂等：新装机上再跑一遍迁移 = 0 处改动');
 
+    // Love & Self：默认关，旧存档的开/开不能在重启时被当成出厂值覆盖。
+    {
+      const love = D.listDecks(true).find(d => d.builtinKey === 'lovearmour');
+      ok(love && love.backEdge === false && love.faceEdge === false, 'Love & Self 新建仍默认关/关');
+      const start = deck => boot({ 'moka.decks.v1': JSON.stringify([deck]) });
+      const legacy = { ...love, backEdge: true, faceEdge: false };
+      delete legacy.edgeStamp;
+      const oldWindow = start(legacy);
+      const old = oldWindow.MoKa.data;
+      old.setDeckBack(legacy.id, { edge: true, faceEdge: true });
+      await old.flushPersist();
+      const saved = JSON.parse(oldWindow.localStorage.getItem('moka.decks.v1')).find(d => d.id === legacy.id);
+      const after = start(saved).MoKa.data.findDeck(legacy.id);
+      ok(after.backEdge && after.faceEdge, 'Love & Self 旧存档从开/关改成开/开，重启仍为开/开');
+      const stamped = { ...saved, edgeStamp: JSON.stringify({ backEdge: true, faceEdge: true }) };
+      const upgraded = start(stamped).MoKa.data.findDeck(legacy.id);
+      ok(upgraded.backEdge && upgraded.faceEdge, 'Love & Self 旧指纹也不覆盖已保存的开启状态');
+    }
+
     /* ② 老装机（这两个字段从来没有过 = 默认开）：迁移成 false/false */
     const legacyDeck = (name, extra) => Object.assign({
       id: 'deck-legacy-1', name: name, createdAt: 1, backImage: null,
@@ -1155,6 +1174,29 @@ function project(d) {
       ok(G.cards.length === 64, '64 张（现在 ' + G.cards.length + '）');
       ok(G.symbols === 'none' && G.cards.every(c => !c.sym && !c.symbol),
         '★ symbols 留 none：不带符号身份（用户自己的同名卡不会被认成内置身份）');
+      ok(!!G.cardStyle && G.cardStyle.nameVy === 16 && G.cardStyle.kwVy === 84,
+        '★ 牌名/关键词位置：16/84（卦画放大到 70% 后上下让位，2026-12-25）');
+      /* ★★ 2026-12-25：位置又改了一版。老装机上留着 14/84 或 20/80 的卡，
+         必须能刷到 16/84；用户自己调过字号的卡一根手指都不许碰。 */
+      const entryG = B.find(e => e.key === G.key);
+      const prevOld = (G.cardStylePrev || []).find(o => o.nameVy === 14 && o.kwVy === 84);
+      const prevNew = (G.cardStylePrev || []).find(o => o.nameVy === 20 && o.kwVy === 80);
+      ok(!!prevOld && !!prevNew, '★★ 保留 14/84 与 20/80 两版历史样式快照（老装机迁移用）');
+      if (prevOld && prevNew && entryG) {
+        const mkDeck = (style) => ({ id: 'deck-old-gua', name: G.name, builtinKey: G.key, createdAt: 1,
+          cards: [Object.assign(w.MoKa.data.withCardStyle({ id: 'old-gua-card', name: '乾为天', keyword: '' }), style)] });
+        const dOld = mkDeck(prevOld), dNew = mkDeck(prevNew);
+        const nOld = w.MoKa.data._applyBuiltinCardStyle([dOld], entryG);
+        const nNew = w.MoKa.data._applyBuiltinCardStyle([dNew], entryG);
+        ok(nOld === 1 && nNew === 1 &&
+           dOld.cards[0].nameVy === 16 && dOld.cards[0].kwVy === 84 &&
+           dNew.cards[0].nameVy === 16 && dNew.cards[0].kwVy === 84,
+          '★★ 位置迁移：老装机的 14/84、20/80 卡片都能刷到 16/84');
+        const touched = mkDeck(prevOld);
+        touched.cards[0].nameFs = 123;
+        ok(w.MoKa.data._applyBuiltinCardStyle([touched], entryG) === 0 && touched.cards[0].nameFs === 123,
+          '★★ 用户自己调过样式的卡不碰（nameFs 还是 123）');
+      }
       // ③ 牌名：3~4 字；8 重卦「X为Y」；两字卦名写全称
       const lens = G.cards.map(c => Array.from(c.name).length);
       ok(lens.every(n => n >= 3 && n <= 4),
@@ -1189,20 +1231,21 @@ function project(d) {
         '★ art 里没有 <img> / url( / <script / 外链（内联矢量，不落图片文件）');
       ok(G.cards.every(c => String(UI.artSVG(c)).indexOf('<svg') === 0 && UI.artSVG(c).length > 100),
         '★★ 64 张 art 都真的画得出来（UI.artSVG 出 <svg>，不是空的）');
-      /* ⑦ 色号＝「京房八宫」（2026-10-02 用户指定），PALETTE 下标 11~18：
-            乾黄金 / 兑银灰 / 离红 / 坎蓝 / 艮深黄 / 坤淡黄 / 巽绿 / 震青。
+      /* ⑦ 色号＝八宫色（2026-12-25 用户改成按先天八卦数递进的 Tailwind 官方 500 阶），
+            PALETTE 下标 20~27：20 乾红 / 21 兑橙 / 22 离琥珀 / 23 震绿 /
+            24 巽青绿 / 25 坎蓝 / 26 艮靛 / 27 坤紫。
          ★★ 这里**逐卦核对宫属**，不是只数数量 —— 只数数量的话，"把两宫的卦对调"照样绿。
             （同一个宫里的 8 卦，上卦各不相同：火天大有属乾宫但上卦是离、泽雷随属震宫但上卦是兑、
               山水蒙属离宫但上卦是艮 —— 所以"按宫"和"按上卦"是两套分组，不能混。） */
       const PALACE_OF = {
-        11: ['乾为天', '天风姤', '天山遁', '天地否', '风地观', '山地剥', '火地晋', '火天大有'],
-        12: ['兑为泽', '泽水困', '泽地萃', '泽山咸', '水山蹇', '地山谦', '雷山小过', '雷泽归妹'],
-        13: ['离为火', '火山旅', '火风鼎', '火水未济', '山水蒙', '风水涣', '天水讼', '天火同人'],
-        14: ['坎为水', '水泽节', '水雷屯', '水火既济', '泽火革', '雷火丰', '地火明夷', '地水师'],
-        15: ['艮为山', '山火贲', '山天大畜', '山泽损', '火泽睽', '天泽履', '风泽中孚', '风山渐'],
-        16: ['坤为地', '地雷复', '地泽临', '地天泰', '雷天大壮', '泽天夬', '水天需', '水地比'],
-        17: ['巽为风', '风天小畜', '风火家人', '风雷益', '天雷无妄', '火雷噬嗑', '山雷颐', '山风蛊'],
-        18: ['震为雷', '雷地豫', '雷水解', '雷风恒', '地风升', '水风井', '泽风大过', '泽雷随'],
+        20: ['乾为天', '天风姤', '天山遁', '天地否', '风地观', '山地剥', '火地晋', '火天大有'],
+        21: ['兑为泽', '泽水困', '泽地萃', '泽山咸', '水山蹇', '地山谦', '雷山小过', '雷泽归妹'],
+        22: ['离为火', '火山旅', '火风鼎', '火水未济', '山水蒙', '风水涣', '天水讼', '天火同人'],
+        23: ['震为雷', '雷地豫', '雷水解', '雷风恒', '地风升', '水风井', '泽风大过', '泽雷随'],
+        24: ['巽为风', '风天小畜', '风火家人', '风雷益', '天雷无妄', '火雷噬嗑', '山雷颐', '山风蛊'],
+        25: ['坎为水', '水泽节', '水雷屯', '水火既济', '泽火革', '雷火丰', '地火明夷', '地水师'],
+        26: ['艮为山', '山火贲', '山天大畜', '山泽损', '火泽睽', '天泽履', '风泽中孚', '风山渐'],
+        27: ['坤为地', '地雷复', '地泽临', '地天泰', '雷天大壮', '泽天夬', '水天需', '水地比'],
       };
       const nameColor = {};
       G.cards.forEach(c => { nameColor[c.name] = c.color; });
@@ -1215,7 +1258,7 @@ function project(d) {
         });
       });
       ok(palaceCount === 64, '★ 八宫表覆盖 64 卦（不重不漏，实际 ' + palaceCount + '）');
-      ok(wrongPalace.length === 0, '★★ 64 卦逐个核对：色号＝所属宫（11 乾/12 兑/13 离/14 坎/15 艮/16 坤/17 巽/18 震）'
+      ok(wrongPalace.length === 0, '★★ 64 卦逐个核对：色号＝所属宫（20 乾/21 兑/22 离/23 震/24 巽/25 坎/26 艮/27 坤）'
         + (wrongPalace.length ? '　→ ' + wrongPalace.slice(0, 6).join('；') : ''));
       /* 调色板直接从 data.js 源码读（和 tools/内置牌组.py 的 palette() 同一口径，
          不依赖 jsdom 里的 MoKa）。 */
@@ -1224,6 +1267,19 @@ function project(d) {
       const pal19 = palM ? palM[1].split(',').map(x => x.trim().replace(/^'|'$/g, '')) : [];
       ok(pal19.slice(11, 19).join(',') === '#8a7cff,#ff5fa2,#ff5252,#4a9eff,#26d0ce,#ffd93d,#4cd964,#ff9f1a',
         '★★ PALETTE 11~18 ＝ 八宫色（乾薰衣草/兑粉/离珊瑚/坎天蓝/艮青/坤亮黄/巽嫩绿/震橙）实为 ' + pal19.slice(11, 19).join(','));
+      ok(pal19.slice(20, 28).join(',') === '#ef4444,#f97316,#f59e0b,#22c55e,#14b8a6,#3b82f6,#6366f1,#a855f7',
+        '★★ PALETTE 20~27 ＝ 先天八卦数八宫新色（Tailwind 500 阶：红/橙/琥珀/绿/青绿/蓝/靛/紫）实为 ' + pal19.slice(20, 28).join(','));
+      /* ⑦b 牌面渲染：六爻 art 必须由统一模板画成枯笔丰富版，而不是老的原样 <line> */
+      const faceG = G.cards.map(c => UI.faceHTML(c));
+      ok(faceG.every(h => h.indexOf('fc-art is-hex') >= 0 && h.indexOf('data-hex="brush"') >= 0),
+        '★★ 64 张牌面都识别成六爻图，走统一的枯笔丰富模板（.fc-art.is-hex）');
+      ok(faceG.every(h => h.indexOf('assets/tex/brushed.png') >= 0 &&
+          h.indexOf('assets/tex/watercolor.png') >= 0 && h.indexOf('assets/tex/grain.png') >= 0),
+        '★★ 模板带拉丝飞白蒙版 + 水彩 / 颗粒叠色（不是逐张手画）');
+      ok(faceG[0].indexOf('#f87171') >= 0 && faceG[0].indexOf('#dc2626') >= 0,
+        '★★ 乾为天牌面取到 Tailwind 400 高光 / 600 暗部（#f87171 / #dc2626）');
+      const v3Src5 = fs.readFileSync(path.join(ROOT, 'css', 'v3.css'), 'utf8');
+      ok(/\.fc-art\.is-hex\s*\{[^}]*\.70/.test(v3Src5), '★★ .fc-art.is-hex 把六爻卦画放大到牌宽 70%');
       // ⑧ 牌背：自有模板 guax，且它已经在 BACK_TPL 里（不打包时要进包的第一道）
       ok(G.back.template === 'guax' && G.back.color === '#46543f', '牌背＝内置「三爻」＋ 松绿 #46543f');
       const libSrc = fs.readFileSync(path.join(ROOT, 'js', 'scenes', 'library.js'), 'utf8');
@@ -1243,8 +1299,8 @@ function project(d) {
      这副牌**不进牌库列表**（hidden=true），是周易功能专用（scenes/zhouyi*）。
      两者必须严丝合缝：周易桌按位取卦（第 i 卦 = 第 i 张），画法或色号一差，就是"另一幅卦"。
      2026-11-17 方案一：两副一起同步到用户导出包口径（关键词素字、牌背/牌面纸边关）。
-     ★ 方案二（zy64 换古卦画 ＋ 复古八宫色）**不在本轮**：别在这里提前钉 polyline / 20~27，
-       真落地时这一组的 art / color 断言要跟着改（设计稿在 临时/易经Plus-方案/）。
+     2026-12-25：卦画改为 ui.js 的统一枯笔丰富模板（牌宽 70%、毛笔笔形 + 拉丝飞白 + 水彩叠色），
+     八宫色改用 PALETTE 20~27（Tailwind 官方 500 阶，按先天八卦数 乾兑离震巽坎艮坤）。
      ============================================================ */
   group('5b. 周易牌组（zy64）：与 gua64 同名同序、画法/色号/文案 64/64 一致');
   {
@@ -1262,6 +1318,8 @@ function project(d) {
         '★ 牌组级纸边：backEdge=false / faceEdge=false（用户导出包口径）');
       ok(!!Z.cardStyle && Z.cardStyle.kwBgStyle === 'plain' && Z.cardStyle.nameBgStyle === 'plain',
         '★ 出厂样式：卡名/关键词都是素字（2026-11-30 用户定；原来卡名是 plate 胶囊）');
+      ok(Z.cardStyle.nameVy === 16 && Z.cardStyle.kwVy === 84,
+        '★ 牌名/关键词位置：16/84（与 gua64 同一套，2026-12-25）');
       /* ② 64 张、与易经牌组同名同序 */
       ok(Z.cards.length === 64, '64 张（现在 ' + Z.cards.length + '）');
       ok(Z.cards.map(c => c.name).join('|') === G5.cards.map(c => c.name).join('|'),
@@ -1288,9 +1346,9 @@ function project(d) {
       ok(new Set(Z.cards.map(c => c.art)).size === 64, '★ 64 段 art 互不相同（没有两张牌一个卦画）');
       ok(Z.cards.every(c => String(c.art || '').indexOf('<img') < 0 && String(c.art || '').indexOf('http') < 0),
         '★ art 里没有 <img> / 外链（内联矢量，不落图片文件、不加新资源）');
-      /* ⑤ 色号仍是「京房八宫」11~18（与 gua64 同一套；方案二的复古色 20~27 未落地） */
-      ok(Z.cards.every(c => c.color >= 11 && c.color <= 18),
-        '★ 色号都在 11~18（京房八宫色，与 gua64 同一套）');
+      /* ⑤ 色号是八宫新色 20~27（与 gua64 同一套；2026-12-25 按先天八卦数 + Tailwind 官方 500 阶） */
+      ok(Z.cards.every(c => c.color >= 20 && c.color <= 27),
+        '★ 色号都在 20~27（八宫新色，与 gua64 同一套）');
     }
   }
 
@@ -1520,6 +1578,14 @@ function project(d) {
       ok(!layer.classList.contains('is-on'), e.key + '：hideManual() 收起来了');
       ok(w.MoKa.library.hideManual() === false, e.key + '：没开着时 hideManual() 返回 false（不吃返回键）');
     });
+
+    // 商店 / 导入牌组自带 manual：不靠 builtinKey 也能打开
+    const custom = { name: '自定牌组', manual: { title: '自定牌组 · 说明', sections: [{ title: '用法', body: '# 小标题\n- 条目\n> 批注' }] } };
+    ok(w.MoKa.library.showManual(custom) === true, '非内置牌组自己的 manual 也能打开说明');
+    const layer = w.document.getElementById('manual-layer');
+    ok(layer.querySelector('.manual-title').textContent.indexOf('自定牌组 · 说明') >= 0, '自带说明标题显示');
+    ok(layer.querySelector('.ml-h') && layer.querySelector('.ml-i') && layer.querySelector('.ml-note'), '自带说明的轻标记正常渲染');
+    w.MoKa.library.hideManual();
   }
 
   console.log('\n----------------------------------------');
