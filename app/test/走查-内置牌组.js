@@ -1174,24 +1174,28 @@ function project(d) {
       ok(G.cards.length === 64, '64 张（现在 ' + G.cards.length + '）');
       ok(G.symbols === 'none' && G.cards.every(c => !c.sym && !c.symbol),
         '★ symbols 留 none：不带符号身份（用户自己的同名卡不会被认成内置身份）');
-      ok(!!G.cardStyle && G.cardStyle.nameVy === 16 && G.cardStyle.kwVy === 84,
-        '★ 牌名/关键词位置：16/84（卦画放大到 70% 后上下让位，2026-12-25）');
-      /* ★★ 2026-12-25：位置又改了一版。老装机上留着 14/84 或 20/80 的卡，
-         必须能刷到 16/84；用户自己调过字号的卡一根手指都不许碰。 */
+      ok(!!G.cardStyle && G.cardStyle.nameVy === 18 && G.cardStyle.kwVy === 82,
+        '★ 牌名/关键词位置：18/82（卦画墨迹视觉居中后文字微收，2026-12-26）');
+      /* ★★ 2026-12-26：位置又改了一版。老装机上留着 16/84、14/84 或 20/80 的卡，
+         必须能刷到 18/82；用户自己调过字号的卡一根手指都不许碰。 */
       const entryG = B.find(e => e.key === G.key);
+      const prev16 = (G.cardStylePrev || []).find(o => o.nameVy === 16 && o.kwVy === 84);
       const prevOld = (G.cardStylePrev || []).find(o => o.nameVy === 14 && o.kwVy === 84);
       const prevNew = (G.cardStylePrev || []).find(o => o.nameVy === 20 && o.kwVy === 80);
-      ok(!!prevOld && !!prevNew, '★★ 保留 14/84 与 20/80 两版历史样式快照（老装机迁移用）');
-      if (prevOld && prevNew && entryG) {
+      ok(!!prev16 && !!prevOld && !!prevNew,
+        '★★ 保留 16/84、14/84 与 20/80 三版历史样式快照（老装机迁移用）');
+      if (prev16 && prevOld && prevNew && entryG) {
         const mkDeck = (style) => ({ id: 'deck-old-gua', name: G.name, builtinKey: G.key, createdAt: 1,
           cards: [Object.assign(w.MoKa.data.withCardStyle({ id: 'old-gua-card', name: '乾为天', keyword: '' }), style)] });
-        const dOld = mkDeck(prevOld), dNew = mkDeck(prevNew);
+        const d16 = mkDeck(prev16), dOld = mkDeck(prevOld), dNew = mkDeck(prevNew);
+        const n16 = w.MoKa.data._applyBuiltinCardStyle([d16], entryG);
         const nOld = w.MoKa.data._applyBuiltinCardStyle([dOld], entryG);
         const nNew = w.MoKa.data._applyBuiltinCardStyle([dNew], entryG);
-        ok(nOld === 1 && nNew === 1 &&
-           dOld.cards[0].nameVy === 16 && dOld.cards[0].kwVy === 84 &&
-           dNew.cards[0].nameVy === 16 && dNew.cards[0].kwVy === 84,
-          '★★ 位置迁移：老装机的 14/84、20/80 卡片都能刷到 16/84');
+        ok(n16 === 1 && nOld === 1 && nNew === 1 &&
+           d16.cards[0].nameVy === 18 && d16.cards[0].kwVy === 82 &&
+           dOld.cards[0].nameVy === 18 && dOld.cards[0].kwVy === 82 &&
+           dNew.cards[0].nameVy === 18 && dNew.cards[0].kwVy === 82,
+          '★★ 位置迁移：老装机的 16/84、14/84、20/80 卡片都能刷到 18/82');
         const touched = mkDeck(prevOld);
         touched.cards[0].nameFs = 123;
         ok(w.MoKa.data._applyBuiltinCardStyle([touched], entryG) === 0 && touched.cards[0].nameFs === 123,
@@ -1280,6 +1284,8 @@ function project(d) {
         '★★ 乾为天牌面取到 Tailwind 400 高光 / 600 暗部（#f87171 / #dc2626）');
       const v3Src5 = fs.readFileSync(path.join(ROOT, 'css', 'v3.css'), 'utf8');
       ok(/\.fc-art\.is-hex\s*\{[^}]*\.70/.test(v3Src5), '★★ .fc-art.is-hex 把六爻卦画放大到牌宽 70%');
+      ok(/\.fc-art\.is-hex\s*\{[^}]*top:\s*calc\(50%\s*\+\s*var\(--card-w[^)]*\)\s*\*\s*\.041\)/.test(v3Src5),
+        '★★ 六爻墨迹下移 4.1% 牌宽（视觉居中；2026-12-26）');
       // ⑧ 牌背：自有模板 guax，且它已经在 BACK_TPL 里（不打包时要进包的第一道）
       ok(G.back.template === 'guax' && G.back.color === '#46543f', '牌背＝内置「三爻」＋ 松绿 #46543f');
       const libSrc = fs.readFileSync(path.join(ROOT, 'js', 'scenes', 'library.js'), 'utf8');
@@ -1318,8 +1324,8 @@ function project(d) {
         '★ 牌组级纸边：backEdge=false / faceEdge=false（用户导出包口径）');
       ok(!!Z.cardStyle && Z.cardStyle.kwBgStyle === 'plain' && Z.cardStyle.nameBgStyle === 'plain',
         '★ 出厂样式：卡名/关键词都是素字（2026-11-30 用户定；原来卡名是 plate 胶囊）');
-      ok(Z.cardStyle.nameVy === 16 && Z.cardStyle.kwVy === 84,
-        '★ 牌名/关键词位置：16/84（与 gua64 同一套，2026-12-25）');
+      ok(Z.cardStyle.nameVy === 18 && Z.cardStyle.kwVy === 82,
+        '★ 牌名/关键词位置：18/82（与 gua64 同一套，2026-12-26）');
       /* ② 64 张、与易经牌组同名同序 */
       ok(Z.cards.length === 64, '64 张（现在 ' + Z.cards.length + '）');
       ok(Z.cards.map(c => c.name).join('|') === G5.cards.map(c => c.name).join('|'),

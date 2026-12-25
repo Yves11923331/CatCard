@@ -12,7 +12,7 @@
     "template": "guax",
     "color": "#46543f"
   },
-  "note": "周易功能专用（牌库不显示）。内容 = 易经牌组 gua64 的同一套：64 张同名同序，art／色号／关键词／牌义逐张一致（周易桌按位取卦：第 i 卦 = 第 i 张），所以牌名与牌义的解释见 decks/gua64/deck.json，这里不重复。★ 2026-11-17（方案一）跟用户导出包「易经牌组_20261117-1412」与 gua64 同批同步：关键词素字（kwBgStyle=plain）、牌组级纸边关（backEdge=false / faceEdge=false）。Plus 版（古卦画 阴爻作「∧」、八宫复古色）是**方案二**，本轮不动；设计稿与考据在 临时/易经Plus-方案/。 ★ 2026-12-25：卦画改由 ui.js 的统一模板画成「枯笔丰富版」（牌宽 70%、Ma Shan Zheng 毛笔「一」字轮廓 + 双拉丝飞白蒙版 + 水彩/颗粒叠色 + 外沿深墨层；不逐张手画）；八宫色按先天八卦数改用 Tailwind 官方 500 阶——乾红/兑橙/离琥珀/震绿/巽青绿/坎蓝/艮靛/坤紫（PALETTE 下标 20~27，旧 11~18 留给其它牌组）。 牌名/关键词位置 16/84（2026-12-25，卦画再放大到 70% 后上下让位）；旧装机的 14/84 与 20/80 卡片由 cardStylePrev 迁移。",
+  "note": "周易功能专用（牌库不显示）。内容 = 易经牌组 gua64 的同一套：64 张同名同序，art／色号／关键词／牌义逐张一致（周易桌按位取卦：第 i 卦 = 第 i 张），所以牌名与牌义的解释见 decks/gua64/deck.json，这里不重复。★ 2026-11-17（方案一）跟用户导出包「易经牌组_20261117-1412」与 gua64 同批同步：关键词素字（kwBgStyle=plain）、牌组级纸边关（backEdge=false / faceEdge=false）。Plus 版（古卦画 阴爻作「∧」、八宫复古色）是**方案二**，本轮不动；设计稿与考据在 临时/易经Plus-方案/。 ★ 2026-12-25：卦画改由 ui.js 的统一模板画成「枯笔丰富版」（牌宽 70%、Ma Shan Zheng 毛笔「一」字轮廓 + 双拉丝飞白蒙版 + 水彩/颗粒叠色 + 外沿深墨层；不逐张手画）；八宫色按先天八卦数改用 Tailwind 官方 500 阶——乾红/兑橙/离琥珀/震绿/巽青绿/坎蓝/艮靛/坤紫（PALETTE 下标 20~27，旧 11~18 留给其它牌组）。 牌名/关键词位置 18/82（2026-12-26，卦画墨迹视觉居中后文字微收）；旧装机的 16/84、14/84 与 20/80 卡片由 cardStylePrev 迁移。",
   "retiredNames": [],
   "cards": [
     {
@@ -657,14 +657,14 @@
     }
   ],
   "cardStyle": {
-    "nameVy": 16,
+    "nameVy": 18,
     "nameH": "c",
     "nameFs": 100,
     "nameBg": "#ffffff",
     "nameBgA": 62,
     "nameFont": "sys",
     "nameBgStyle": "plain",
-    "kwVy": 84,
+    "kwVy": 82,
     "kwH": "c",
     "kwFs": 76,
     "kwBg": "#ffffff",
@@ -714,6 +714,32 @@
     },
     {
       "nameVy": 14,
+      "nameH": "c",
+      "nameFs": 100,
+      "nameBg": "#ffffff",
+      "nameBgA": 62,
+      "nameFont": "sys",
+      "nameBgStyle": "plain",
+      "kwVy": 84,
+      "kwH": "c",
+      "kwFs": 76,
+      "kwBg": "#ffffff",
+      "kwBgA": 62,
+      "kwFont": "sys",
+      "kwBgStyle": "plain",
+      "autoFit": true,
+      "nameWeight": 700,
+      "kwWeight": 700,
+      "kwOn": true,
+      "faceEdge": true,
+      "faceTexA": 45,
+      "imgScale": 100,
+      "imgX": 0,
+      "imgY": 0,
+      "imgFilter": "none"
+    },
+    {
+      "nameVy": 16,
       "nameH": "c",
       "nameFs": 100,
       "nameBg": "#ffffff",

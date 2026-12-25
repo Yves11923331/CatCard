@@ -3590,6 +3590,10 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
   width: calc(var(--card-w, 90px) * .70);
   height: calc(var(--card-w, 90px) * .70);
   opacity: 1;
+  /* ★ 2026-12-26：枯笔墨迹在 24×24 画框里只占 y≈1.8~19.4，视觉中心比画框中心高
+     2.8% 牌高，实机上看着"牌名贴卦画、关键词离卦画远"。整幅下移 4.1% 牌宽
+     （= 2.73% 牌高）让墨迹视觉居中；文字位置随之为 18/82。 */
+  top: calc(50% + var(--card-w, 90px) * .041);
 }
 /* 图形是**内联 svg**（不再用 mask-image 指外部文件 —— 那条链断任何一环符号就整个消失） */
 .fc-emblem svg { display: block; width: 100%; height: 100%; }
