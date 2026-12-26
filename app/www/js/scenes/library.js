@@ -104,7 +104,7 @@
     if (!backIsDirty()) { leaveBack(); return true; }
     UI.confirmDialog({
       icon: '⚠', title: '牌背还没保存',
-      sub: '图片、纸边或正逆位的修改还没保存。',
+      sub: '图片、立体效果或正逆位的修改还没保存。',
       okText: '不保存', cancelText: '留下'
     }).then(function (ok) { if (ok) leaveBack(); });
     return true;
@@ -279,7 +279,7 @@
     //   UI.faceHTML(card)。以前这里另拼一套小布局（色条/名字/徽记/关键词各写一遍），于是每加一种
     //   图案都得在这套里再补一行 —— 牌背、自定义牌面图、层级条都是这么补出来的，还漏过。
     //   现在牌面里设计的东西一律自动出现。尺寸由外层 .deck-grid 上的 --card-w 控制（见 renderDeckList）。
-    /* ★ 2026-11-29：牌面纸边只剩牌组级开关 → 缩略图也按 deck.faceEdge 画，
+    /* ★ 2026-11-29：立体牌面只剩牌组级开关 → 缩略图也按 deck.faceEdge 画，
        否则牌背设定页关了纸边，牌组页的小牌还留着白框。 */
     const dk = D.findDeck(currentDeckId);
     return '<div class="grid-tile deck-card dc-face-tile" data-id="' + UI.esc(card.id) + '">' +
@@ -618,22 +618,54 @@
   }
 
   /* ============================================================
-   * back: 编辑牌背、纸边工艺与颜色质感
+   * back: 编辑牌背和立体效果
    * ============================================================ */
-  // 牌背图片（包含内置图）和纸边是两个互不覆盖的属性。
+  // 牌背图片（包含内置图）和立体效果是两个互不覆盖的属性。
   let backDraft = null;
-  const cuts = [['straight','原切'],['cloth','布包'],['torn','手撕']];
-  const modes = [['natural','本色'],['auto','跟随牌背'],['custom','自定义']];
-  const stocks = [['paper','纸纹'],['linen','亚麻'],['velvet','绒面'],['satin','缎纹']];
+  const finishes = [['classic','哑光'],['game','镭射'],['crystal','玻璃']];
+  const modes = [['natural','材质色'],['auto','随牌背'],['custom','自选色']];
+  const edgeSwatches = [['瓷白','#f4f1eb'],['银灰','#b1b3b6'],['香槟金','#d4b885'],['玫瑰金','#bd8e80'],['松绿','#40645d'],['墨黑','#302f33']];
+  function edgeSlider(key, label) {
+    const id = 'bk-' + key;
+    return '<div class="ed-row bk-slider"><label class="ed-lb" for="' + id + '">' + label + '</label>' +
+      '<input id="' + id + '" type="range" min="0" max="100"><output class="ed-vv" for="' + id + '"></output></div>';
+  }
+  // 横拖只改变视角，不写入牌组。纵向滚动交给浏览器，松手回到桌上的观感。
+  function bindTilt(stage) {
+    let pointer = null, start;
+    function reset(e) {
+      if (pointer !== e.pointerId) return;
+      pointer = null;
+      stage.classList.remove('is-tilting');
+      UI.resetLight(stage);
+    }
+    stage.onpointerdown = function (e) {
+      if (pointer !== null || e.button !== 0 || !e.target.closest('.bk-card')?.querySelector('.is-edge')) return;
+      pointer = e.pointerId;
+      start = e.clientX;
+      stage.setPointerCapture(pointer);
+    };
+    stage.onpointermove = function (e) {
+      if (pointer !== e.pointerId) return;
+      const dx = e.clientX - start;
+      if (Math.abs(dx) < 4 && !stage.classList.contains('is-tilting')) return;
+      stage.classList.add('is-tilting');
+      UI.tiltLight(stage, Math.sign(dx) * Math.max(0, Math.abs(dx) - 4) / 90, 0);
+    };
+    stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = reset;
+  }
   function switchHTML(key, text, note) {
-    return '<button type="button" class="bk-switch" role="switch" data-switch="' + key + '"><span>' + text +
-      (note ? '<small>' + note + '</small>' : '') + '</span><i></i></button>';
+    return '<button type="button" class="ed-switch bk-switch" role="switch" data-switch="' + key + '"><span>' + text +
+      (note ? '<small>' + note + '</small>' : '') + '</span><span class="ed-switch-track"><span class="ed-switch-knob"></span></span></button>';
   }
   function choices(items, key, title, id) {
-    return '<div class="bk-options bk-' + key + '" role="group" aria-label="' + title + '"' + (id ? ' id="' + id + '"' : '') + '>' +
-      items.map(function (pair) {
-        const demo = key === 'cut' ? '<i class="bk-chip"><i class="bk-chip-art cut-' + pair[0] + '">' + UI.paperHTML({ cut: pair[0] }) + '</i></i>' : '';
-        return '<button type="button" data-' + key + '="' + pair[0] + '">' + demo + pair[1] + '</button>';
+    const texture = key === 'finish';
+    const group = texture ? 'ed-texes' : 'seg is-mini';
+    return '<div class="' + group + ' bk-' + key + '" role="group" aria-label="' + title + '"' + (id ? ' id="' + id + '"' : '') + '>' +
+      items.map(function ([value, label]) {
+        const dot = key === 'mode' ? '<i class="bk-dot" aria-hidden="true"></i>' : '';
+        const content = texture ? '<span class="ed-tex-pv bk-chip"></span><em>' + label + '</em>' : dot + label;
+        return '<button type="button" class="' + (texture ? 'ed-tex' : 'seg-btn') + '" data-' + key + '="' + value + '">' + content + '</button>';
       }).join('') + '</div>';
   }
   function renderBackEditor() {
@@ -649,50 +681,89 @@
     root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
       '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save">保存</button></div>' +
       '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap">' +
-      '<div><div class="bk-card" id="bk-back"></div>' + switchHTML('edge','牌背纸边') + '</div>' +
-      '<div><div class="bk-card" id="bk-face"></div>' + switchHTML('faceEdge','牌面纸边') + '</div></div>' +
+      '<div><div class="bk-card" id="bk-back"></div>' + switchHTML('edge','立体牌背') + '</div>' +
+      '<div><div class="bk-card" id="bk-face"></div>' + switchHTML('faceEdge','立体牌面') + '</div></div>' +
       '<div class="bk-prefs"><div class="bk-line"><span>牌背图片</span><button type="button" id="btn-pick-img">' +
       '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>更换图片</button></div>' +
-      '<div class="bk-section"><div class="bk-line">纸边工艺<small id="bk-help"></small></div>' + choices(cuts,'cut','纸边工艺') +
-      '<div class="bk-line bk-source">颜色与质感' + choices(modes,'mode','颜色与质感') + '</div>' +
-      '<div id="bk-custom" hidden><div class="bk-line"><label for="bk-color">纸边颜色</label><span class="bk-swatch"><output for="bk-color"></output><input type="color" id="bk-color" aria-label="选择纸边颜色"></span></div>' +
-      '<div class="bk-line">质感' + choices(stocks,'texture','纸边质感') + '</div>' +
-      '<label class="bk-line" for="bk-grain">纹理强度<input id="bk-grain" type="range" min="0" max="100"><output for="bk-grain"></output></label></div>' +
-      '<div id="bk-sample" hidden></div></div>' + switchHTML('useRev','正逆位','建议搭配上下对称的牌背') +
+      '<div class="bk-section ed-look"><div class="ed-row"><span class="ed-lb">材质</span>' + choices(finishes,'finish','表面材质') +
+      '<div class="bk-actions"><button type="button" id="bk-reverse" aria-pressed="false">逆位预览</button><small id="bk-help"></small></div></div>' +
+      '<div id="bk-light">' + edgeSlider('depth','厚度') + edgeSlider('gloss','光泽') +
+      '<div id="bk-colors"><div class="ed-row bk-source"><span class="ed-lb">侧边</span>' + choices(modes,'mode','侧边颜色') + '</div>' +
+      '<div id="bk-custom" hidden><div class="ed-swatches">' +
+      edgeSwatches.map(([name,color]) => '<button type="button" class="ed-swatch" aria-label="' + name + '" data-color="' + color + '" style="--sw:' + color + '"></button>').join('') +
+      '<label class="ed-custom-sw"><input type="color" id="bk-color" class="ed-color" aria-label="选择任意侧边颜色"></label></div>' +
+      '<output for="bk-color"></output></div>' +
+      '<div id="bk-sample" hidden></div></div><small id="bk-flat" hidden>厚度为零，保留光泽和投影</small></div></div>' + switchHTML('useRev','正逆位','建议搭配上下对称的牌背') +
       '<div class="bk-line"><span>缩略牌背<small>所有牌组 · 立即生效</small></span>' + choices([['own','个性图片'],['default','默认']],'tb','缩略牌背','tb-seg') + '</div>' +
       '<button type="button" id="btn-back-default"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 10a8.5 8.5 0 1 1 1.1 7M3.5 4.5V10H9"/></svg>恢复默认</button></div></div>';
     const $ = s => root.querySelector(s);
     const paper = draft.paper;
     let sample = paper.sample, sampling = false, stamp = 0;
-    const preview = function () {
-      $('#bk-back').innerHTML = UI.backHTML('猫卡', draft);
-      const card = deck.cards[0] || {name: deck.name};
-      $('#bk-face').innerHTML = UI.faceHTML(card, {edge:draft.faceEdge, deck: { ...deck, paper }});
+    const stage = $('.bk-stage');
+    bindTilt(stage);
+    $('#bk-reverse').onclick = function () {
+      const reversed = stage.classList.toggle('is-rev');
+      this.setAttribute('aria-pressed', String(reversed));
     };
+    let lastImage, lastTemplate;
+    function preview() {
+      const back = $('#bk-back'), face = $('#bk-face');
+      if (!back.firstChild || lastImage !== draft.image || lastTemplate !== draft.template) {
+        back.innerHTML = UI.backHTML('猫卡', draft);
+        lastImage = draft.image;
+        lastTemplate = draft.template;
+      } else {
+        back.firstElementChild.style.setProperty('--bk', draft.color);
+        UI.updateEdge(back.firstElementChild, draft.edge, paper);
+      }
+      if (!face.firstChild) {
+        face.innerHTML = UI.faceHTML(deck.cards[0] || {name: deck.name}, {turnable:true, edge:draft.faceEdge, deck: { ...deck, paper }});
+      } else UI.updateEdge(face.firstElementChild, draft.faceEdge, paper);
+    }
+    const sliders = ['depth','gloss'];
+    function displayValues() {
+      $('#bk-colors').hidden = !paper.depth;
+      $('#bk-flat').hidden = !!paper.depth;
+      $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
+      $('[data-mode=custom] i').style.background = paper.color;
+      $('[data-mode=natural] i').style.background = UI.edgeColor({finish:paper.finish});
+      $('[data-mode=auto] i').style.background = sample ? sample.color : draft.color;
+      $('#bk-custom .ed-custom-sw').style.setProperty('--sw', paper.color);
+      root.querySelectorAll('[data-color]').forEach(b => {
+        const selected = b.dataset.color === paper.color;
+        b.setAttribute('aria-pressed', String(selected));
+        b.classList.toggle('is-sel', selected);
+      });
+      sliders.forEach(k => {
+        $('output[for="bk-' + k + '"]').textContent = paper[k] + '%';
+      });
+    }
     function sync() {
       if (draft !== backDraft) return;
       root.querySelectorAll('[data-switch]').forEach(b => b.setAttribute('aria-checked', String(draft[b.dataset.switch])));
-      for (const key of ['cut','mode','texture','tb']) {
-        const v = key === 'tb' ? D.getThumbBack() : paper[key];
+      const active = draft.edge || draft.faceEdge;
+      for (const key of ['finish','mode','tb']) {
+        const v = key === 'tb' ? D.getThumbBack() : key === 'finish' && !active ? null : paper[key];
         root.querySelectorAll('[data-' + key + ']').forEach(b => {
           b.setAttribute('aria-pressed', String(b.dataset[key] === v));
           b.classList.toggle('is-sel', b.dataset[key] === v);
         });
       }
-      $('#bk-help').textContent = !draft.edge && !draft.faceEdge ? '打开上方开关查看效果' : paper.cut === 'straight' ? '薄纸芯 · 正反面共用' : '正反面共用';
+      $('#bk-help').textContent = active ? '左右拖动看光泽' : '选材质开启立体牌背';
+      $('#bk-light').hidden = !active;
       $('#bk-custom').hidden = paper.mode !== 'custom';
       $('#bk-color').value = paper.color;
-      $('#bk-grain').value = paper.grain;
-      $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
-      $('output[for="bk-grain"]').textContent = paper.grain + '%';
+      sliders.forEach(k => { $('#bk-' + k).value = paper[k]; });
+      displayValues();
       $('#bk-sample').hidden = paper.mode !== 'auto';
       if (paper.mode === 'auto' && sample) paper.sample = sample;
       else delete paper.sample;
-      $('#bk-sample').textContent = sampling ? '正在读取牌背…' : sample ? '取自牌背 · ' + sample.color.toUpperCase() + ' · ' + stocks.find(x => x[0] === sample.texture)[1] : '';
+      $('#bk-sample').textContent = sampling ? '正在取色…' : sample ?
+        (draft.image || draft.template ? '牌背边缘 ' : '牌背底色 ') + sample.color.toUpperCase() : '';
       $('#btn-back-save').disabled = sampling;
       preview();
     }
-    function sampleBack() {
+    function sampleBack(replacing = false) {
       const n = ++stamp;
       sampling = true;
       sample = null;
@@ -701,7 +772,7 @@
         if (backDraft !== draft || n !== stamp) return;
         sampling = false;
         sample = value;
-        if (draft.image) draft.color = value.color;
+        if (replacing) draft.color = value.color;
         sync();
       });
     }
@@ -710,26 +781,32 @@
       draft[k] = !draft[k];
       sync();
     });
-    for (const key of ['cut','mode','texture']) {
+    for (const key of ['finish','mode']) {
       root.querySelectorAll('[data-' + key + ']').forEach(b => b.onclick = function () {
+        if (key === 'finish' && !draft.edge && !draft.faceEdge) draft.edge = true;
         paper[key] = b.dataset[key];
         if (paper.mode === 'auto' && !sample && !sampling) sampleBack();
         else sync();
       });
     }
-    // 调色/拖强度时只换两条纸边，不重建或重新解码两张图片。
+    // 只改预览层的数值，不重建图片或中断取色。
     function paintMaterial() {
       paper.color = $('#bk-color').value;
-      paper.grain = Number($('#bk-grain').value);
-      $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
-      $('output[for="bk-grain"]').textContent = paper.grain + '%';
+      sliders.forEach(k => { paper[k] = Number($('#bk-' + k).value); });
+      displayValues();
       root.querySelectorAll('.bk-card .paper-rim').forEach(el => {
-        el.style.setProperty('--stock', paper.color);
-        el.style.setProperty('--grain', paper.grain / 100);
+        if (paper.mode === 'custom') el.style.setProperty('--stock', paper.color);
+        el.style.setProperty('--thickness', paper.depth / 100);
+        el.style.setProperty('--gloss', paper.gloss / 100);
       });
     }
-    $('#bk-color').oninput = $('#bk-grain').oninput = paintMaterial;
-    $('#bk-color').onchange = $('#bk-grain').onchange = paintMaterial;
+    root.querySelectorAll('[data-color]').forEach(b => b.onclick = function () {
+      $('#bk-color').value = b.dataset.color;
+      paintMaterial();
+    });
+    $('#bk-light').querySelectorAll('input').forEach(input => {
+      input.oninput = input.onchange = paintMaterial;
+    });
     root.querySelectorAll('#tb-seg button').forEach(b => b.onclick = function () {
       D.setThumbBack(b.dataset.tb);
       const t = global.MoKa.table;
@@ -745,11 +822,13 @@
         if (draft !== backDraft) return;
         if (!url) { if (err && err.message !== '已取消') UI.toast('未选择图片'); return; }
         draft.image = url;
-        sampleBack();
+        sampleBack(true);
       }});
     };
     $('#btn-back-default').onclick = function () {
       ++stamp; sampling = false; sample = null;
+      stage.classList.remove('is-rev');
+      $('#bk-reverse').setAttribute('aria-pressed','false');
       const entry = (global.MoKaBuiltinDecks || []).find(x => x.key === deck.builtinKey);
       draft.image = null;
       draft.template = entry && entry.back ? entry.back.template : deck.backTemplate;
@@ -757,7 +836,7 @@
       draft.edge = !entry || entry.backEdge !== false;
       draft.faceEdge = !entry || entry.faceEdge !== false;
       Object.assign(paper, D.normalizePaper());
-      sync();
+      sampleBack();
     };
     $('#btn-back-save').onclick = function () {
       if (backDraft !== draft || sampling) return;
@@ -766,7 +845,7 @@
       leaveBack();
     };
     $('.lib-scroll').scrollTop = 0;
-    if (paper.mode === 'auto' && !sample) sampleBack();
+    if (!sample && (!draft.image || paper.mode === 'auto')) sampleBack();
     else sync();
   }
 

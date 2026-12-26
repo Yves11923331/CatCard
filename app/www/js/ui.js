@@ -345,7 +345,9 @@
        v3.css 里就能只给这一副改版式（放大图形区、名字/关键词让位），不必写死类名去猜是哪副牌。 */
     const styleCls = c.styleKey ? ' is-fc-' + String(c.styleKey).replace(/[^a-z0-9_-]/gi, '') : '';
     return '' +
-      '<div class="tcard-side tcard-face' + faceEdge + styleCls + (edgeOn ? paperClass(opts.deck && opts.deck.paper) : '') + '"' + faceBgStyle + '>' +
+      '<div class="tcard-side tcard-face' + faceEdge + styleCls + '"' + faceBgStyle + '>' +
+        // 逆位和长按看图共用同一旋转中心，光泽和侧面留在图文层外。
+        (opts.turnable ? '<div class="fc-content">' : '') +
         (c.image ? '<div class="fc-img">' + fcImgHTML(c, st) + '</div>' : '') +
         texHTML(st) +
         // 符号：只有"有身份的卡"才画（星语那 12 个，见 symForCard）。
@@ -371,6 +373,7 @@
             'stroke-linecap="round" stroke-linejoin="round">' + artRaw + '</svg>')) + '</div>'
           : '') +
         '<div class="face-stack">' + faceInner + '</div>' +
+        (opts.turnable ? '</div>' : '') +
         (edgeOn ? paperHTML(opts.deck && opts.deck.paper) : '') +
       '</div>';
   }
@@ -558,18 +561,152 @@
     '</div>';
   }
 
-  // 仅插入一层纸边，正反面沿用同一切面。颜色/强度由数据层白名单限定，
-  // 纹理和撕口遮罩随包共用；抽牌或拖动时不读画布、不复制图片。
-  function paperClass(p) {
-    return p && p.cut === 'torn' ? ' cut-torn' : p && p.cut === 'cloth' ? ' cut-cloth' : '';
+  // 原色由材质决定。预览、牌面和翻牌时的侧壁都从这里取色。
+  function edgeColor(p) {
+    if (p.mode === 'custom') return p.color;
+    if (p.mode === 'auto' && p.sample) return p.sample.color;
+    return { classic:'#c9bfb0', game:'#b4a481', crystal:'#ededeb' }[p.finish];
   }
   function paperHTML(value, small) {
     const p = global.MoKa.data.normalizePaper(value);
-    const ink = p.mode === 'auto' ? p.sample : p.mode === 'custom' ? p : null;
-    const style = ink ? ' style="--stock:' + ink.color + ';--grain:' + (ink.grain / 100) + '"' : '';
-    const texture = ink ? ink.texture : p.cut === 'cloth' ? 'linen' : 'paper';
-    return '<i aria-hidden="true" class="paper-rim rim-' + p.cut + ' finish-' + texture +
-      (small ? ' rim-mini' : '') + '"' + style + '></i>';
+    const color = edgeColor(p);
+    const style = '--thickness:' + p.depth / 100 + ';--gloss:' + p.gloss / 100 + ';--stock:' + color;
+    return '<i aria-hidden="true" class="paper-rim rim-' + p.finish +
+      (small ? ' rim-mini' : '') + '" style="' + style + '"></i>';
+  }
+
+  // 设置页和两张桌共用局部更新，不动图片、翻面状态和手势。
+  function updateEdge(el, enabled, paper) {
+    if (!el) return;
+    el.classList.toggle('is-edge', enabled);
+    const rim = el.querySelector('.paper-rim');
+    if (rim) rim.remove();
+    if (enabled) el.insertAdjacentHTML('beforeend', paperHTML(paper));
+  }
+
+  // 翻牌轴上另有实体侧壁。仅在桌上创建，避免缩略牌也承担 3D 合成开销。
+  function setCardDepth(el, deck) {
+    const inner = el.querySelector('.tcard-inner');
+    if (!inner) return;
+    const active = deck.backEdge !== false || deck.faceEdge !== false;
+    inner.classList.toggle('has-depth', active);
+    if (!active) {
+      delete inner.dataset.finish;
+      inner.style.removeProperty('--stock');
+      inner.style.removeProperty('--thickness');
+      return;
+    }
+    const p = global.MoKa.data.normalizePaper(deck.paper);
+    inner.dataset.finish = p.finish;
+    inner.style.setProperty('--thickness', p.depth / 100);
+    inner.style.setProperty('--stock', edgeColor(p));
+  }
+
+  // 光照跟着屏幕方向。只保留最新手势坐标，每个显示帧最多更新一次。
+  // 牌位仍直接跟手，只有倾角和高光做按时间计算的低通滤波。
+  const lightStates = new WeakMap();
+  const reduceMotion = global.matchMedia?.('(prefers-reduced-motion: reduce)');
+  function tiltLight(el, x, y, side) {
+    if (reduceMotion?.matches || !global.requestAnimationFrame) return;
+    let s = lightStates.get(el);
+    if (!s) {
+      // 桌上只动可见面的反光层，避免整张牌、图文和背面继承逐帧变化的变量。
+      const rim = side ? el.querySelector(side + ' .paper-rim') : el;
+      if (!rim) return;
+      s = { rim, inner: side && el.querySelector('.tcard-inner'), x:0, y:0, frame:null };
+      lightStates.set(el, s);
+    }
+    // 位移以牌宽/牌高为单位。长距离缓慢趋向最大倾角，不在一张牌宽处截断。
+    const length = Math.hypot(1, x, y);
+    s.tx = x / length;
+    s.ty = y / length;
+    if (s.frame !== null) return;
+    s.time = performance.now();
+    s.frame = global.requestAnimationFrame(step);
+
+    function step(now) {
+      s.frame = null;
+      if (!s.rim.isConnected || reduceMotion?.matches) { resetLight(el); return; }
+      const ease = 1 - Math.exp(-Math.max(1, now - s.time) / 32);
+      s.time = now;
+      s.x += (s.tx - s.x) * ease;
+      s.y += (s.ty - s.y) * ease;
+      if (Math.hypot(s.tx - s.x, s.ty - s.y) > .0008) {
+        s.frame = global.requestAnimationFrame(step);
+      } else {
+        s.x = s.tx; s.y = s.ty;
+      }
+      const r = Math.hypot(s.x, s.y);
+      const power = r / Math.hypot(.26, r);
+      // 反光层自身抵消长按转角，横纵位移始终使用屏幕方向。
+      const u = -24 * s.x - 7 * s.y, v = -12 * s.y;
+      s.rim.style.setProperty('--glint', 'translate3d(' + u.toFixed(3) + '%,' + v.toFixed(3) + '%,0)');
+      s.rim.style.setProperty('--light-power', power.toFixed(4));
+      if (s.inner) {
+        s.inner.style.rotate = r < .0001 ? 'none' :
+          (-s.y).toFixed(4) + ' ' + s.x.toFixed(4) + ' 0 ' + (r * 13).toFixed(3) + 'deg';
+      } else {
+        el.style.setProperty('--tilt', s.x.toFixed(4));
+      }
+    }
+  }
+  function resetLight(el) {
+    const s = lightStates.get(el);
+    if (!s) return;
+    lightStates.delete(el);
+    if (s.frame !== null) global.cancelAnimationFrame(s.frame);
+    if (s.inner) s.inner.style.removeProperty('rotate');
+    else el.style.removeProperty('--tilt');
+    s.rim.style.removeProperty('--glint');
+    s.rim.style.removeProperty('--light-power');
+  }
+  function dragLight(tc, dx, dy, slop) {
+    if (!tc.paper || (tc.flipped ? tc.faceEdge : tc.backEdge) === false) return;
+    // 扣掉点击容差，刚越过判定线时从零起亮。缩放画布时容差与拖动同单位。
+    const gain = slop ? 1 - slop / Math.max(slop, Math.hypot(dx, dy)) : 1;
+    tiltLight(tc.el, gain * dx / tc.w, gain * dy / tc.h, tc.flipped ? '.tcard-face' : '.tcard-back');
+  }
+
+  // 长按时翻面可能还剩最后几帧。等 Y 轴交接完再转 Z 轴，避免动画覆盖转向。
+  function turnCard(el, turned) {
+    const body = el.querySelector('.tcard-inner') || el;
+    const flip = el.classList.contains('is-flipping') &&
+      body.getAnimations?.().find(a => a.animationName === 'cardTurn');
+    if (flip) {
+      const next = () => global.requestAnimationFrame(begin);
+      flip.finished.then(next, next);
+    } else begin();
+
+    function begin() {
+      if (!el.isConnected) return;
+      el.classList.toggle('is-turned', turned);
+      if (reduceMotion?.matches || !body.getAnimations || !el.querySelector('.tcard-face .paper-rim')) return;
+      el.classList.add('is-turning');
+      const turn = body.getAnimations().find(a => a.transitionProperty === 'transform');
+      const done = () => {
+        // 极快地再按一次时，前一段被取消，清理交给新的转向。
+        if (el.classList.contains('is-turned') === turned) el.classList.remove('is-turning');
+      };
+      if (turn) turn.finished.then(done, done);
+      else done();
+    }
+  }
+
+  // 翻牌只在实际揭牌时触发。刷新材质、恢复牌桌时重建的反光层不再重播。
+  function flipCard(el) {
+    el.classList.add('flipped');
+    if (reduceMotion?.matches || !global.matchMedia) return;
+    const inner = el.querySelector('.tcard-inner');
+    if (!inner) return;
+    function finish(e) {
+      if (e.animationName !== 'cardTurn' || e.target !== inner) return;
+      el.classList.remove('is-flipping');
+      inner.removeEventListener('animationend', finish);
+      inner.removeEventListener('animationcancel', finish);
+    }
+    inner.addEventListener('animationend', finish);
+    inner.addEventListener('animationcancel', finish);
+    el.classList.add('is-flipping');
   }
 
   function backHTML(deckName, back) {
@@ -599,7 +736,7 @@
     // 纸边：每副牌组自己的设定（deck.backEdge），默认开；关了就不加这个类
     const edge = (back.edge === false) ? '' : ' is-edge';
     return '' +
-      '<div class="tcard-side tcard-back' + tpl + edge + (edge ? paperClass(back.paper) : '') + '" style="--bk:' + esc(color) + '">' +
+      '<div class="tcard-side tcard-back' + tpl + edge + '" style="--bk:' + esc(color) + '">' +
         inner + (edge ? paperHTML(back.paper) : '') +
       '</div>';
   }
@@ -988,16 +1125,15 @@
   }
 
   // 本地 file:// 画布不能可靠读回 APK 内的 JPEG；随包图使用离线边缘取样值。
-  // 用户裁剪图只在换图/第一次选跟随时读取一次，从外圈的主色簇估计细纹强度。
+  // 用户裁剪图只在换图/第一次选跟随时读取一次，提取外圈主色。
   function samplePaper(back, done) {
-    const fallback = { color: /^#[0-9a-f]{6}$/i.test(back.color) ? back.color : '#ebdfca', texture:'paper', grain:55 };
+    const fallback = { color: /^#[0-9a-f]{6}$/i.test(back.color) ? back.color : '#ebdfca' };
     if (!back.image) {
       const presets = {
-        lovearmour: ['#2e5449','velvet',36], psycho: ['#ebdec5','linen',71],
-        xiangchao: ['#e6d8ce','paper',82], guax: ['#272c34','paper',12]
+        lovearmour: '#2e5449', psycho: '#ebdec5', xiangchao: '#e6d8ce', guax: '#272c34'
       };
       const stock = Object.prototype.hasOwnProperty.call(presets, back.template) && presets[back.template];
-      done(stock ? {color:stock[0], texture:stock[1], grain:stock[2]} : fallback);
+      done(stock ? { color: stock } : fallback);
       return;
     }
     const img = new Image();
@@ -1028,18 +1164,13 @@
           const r=raw[a], g=raw[a+1], b=raw[a+2];
           const key = (r>>5)*64 + (g>>5)*8 + (b>>5);
           let c = buckets.get(key);
-          if (!c) { c={n:0,r:0,g:0,b:0,x:0,y:0}; buckets.set(key,c); }
+          if (!c) { c={n:0,r:0,g:0,b:0}; buckets.set(key,c); }
           c.n++; c.r+=r; c.g+=g; c.b+=b;
-          c.x+=Math.min(48,Math.abs(g-raw[a-3]));
-          c.y+=Math.min(48,Math.abs(g-raw[a+1-w*4]));
           if (!best || c.n>best.n) best=c;
         }
         if (best) {
           const avg = k => Math.round(best[k]/best.n);
-          const grain = Math.min(100, Math.round(12+3.4*(best.x+best.y)/best.n));
-          const directional = Math.max(best.x,best.y) > 1.65*Math.min(best.x,best.y);
-          result={color:rgbToHex(avg('r'),avg('g'),avg('b')), grain,
-            texture:grain<24 ? 'paper' : directional ? 'satin' : grain>70 ? 'linen' : 'velvet'};
+          result = { color: rgbToHex(avg('r'),avg('g'),avg('b')) };
         }
       } catch (_) { /* 跨域或失效图片回退到已有主色，不能阻断保存。 */ }
       finish(result);
@@ -1075,7 +1206,7 @@
   }
 
   global.MoKa = global.MoKa || {};
-  global.MoKa.ui = { esc, faceHTML, backHTML, paperHTML, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
+  global.MoKa.ui = { esc, faceHTML, backHTML, paperHTML, updateEdge, setCardDepth, flipCard, turnCard, dragLight, tiltLight, resetLight, edgeColor, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
     symSVG: symSVG, symId: symId, symInner: symInner, symForCard: symForCard, cardArt: cardArt, bandText: bandText,
     textOn: textOn,
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）

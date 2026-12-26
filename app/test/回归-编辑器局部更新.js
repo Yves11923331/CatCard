@@ -62,8 +62,8 @@ async function fixture(records = {}) {
 async function edit({ w, E, UI, q, click, flush, stored, type, ls, check }) {
   await E.open('a', 'same');
   const face = q('#ed-card .tcard-face'), img = face.querySelector('.fc-img img');
-  const rim = face.querySelector('.paper-rim.rim-torn');
-  assert.ok(img && rim, '真实渲染器应生成图片和所选纸边');
+  const rim = face.querySelector('.paper-rim.rim-classic');
+  assert.ok(img && rim, '旧纸边应使用哑光风格');
   let paints = 0;
   const render = UI.faceHTML;
   UI.faceHTML = (...args) => { paints++; return render(...args); };
@@ -71,7 +71,7 @@ async function edit({ w, E, UI, q, click, flush, stored, type, ls, check }) {
     assert.equal(paints, 0, '图源未变时不再调用整牌渲染器');
     assert.equal(q('#ed-card .tcard-face'), face);
     assert.equal(face.querySelector('.fc-img img'), img);
-    assert.equal(face.lastElementChild, rim, '纸边原节点始终在最上层');
+    assert.equal(face.lastElementChild, rim, '立体效果原节点始终在最上层');
   }
   // 同时防止把大图塞回整份 JSON.stringify，和一份图每次重新编码。
   const stringify = w.JSON.stringify, set = w.Storage.prototype.setItem;

@@ -61,6 +61,7 @@
   function gotoScene(name) {
     if (!scenes.includes(name)) return;
     if (currentScene === 'library' && name !== 'library') global.MoKa.library?.clearShopOrigin?.();
+    if (name !== currentScene) global.MoKa.sounds?.clear();
     currentScene = name;
     document.querySelectorAll('.scene').forEach(function (s) {
       s.classList.toggle('is-active', s.dataset.scene === name);
@@ -121,8 +122,8 @@
         global.MoKa.table && global.MoKa.table.closePullTut) {
       global.MoKa.table.closePullTut(true, true);   // 切场景：强制收（不受 5 秒锁影响）
     }
-    // 神签 / 对话 / 周易 / 商店 自己不带底部栏（周易桌照用户要求"没有底部栏"）
-    if (name !== 'lots' && name !== 'chat' && name !== 'zhouyi' && name !== 'shop') {
+    // 神签 / 星骰 / 对话 / 周易 / 商店 自己不带底部栏（都从抽屉进、顶栏已有返回，底栏留着重叠）
+    if (name !== 'lots' && name !== 'dice' && name !== 'chat' && name !== 'zhouyi' && name !== 'shop') {
       const tb = document.getElementById('tabbar');
       if (tb) tb.style.display = '';
     } else {

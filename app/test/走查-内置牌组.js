@@ -644,7 +644,7 @@ function project(d) {
     const want = { nameBgStyle: LAE.cardStyle && LAE.cardStyle.nameBgStyle,
                    kwBgStyle: LAE.cardStyle && LAE.cardStyle.kwBgStyle,
                    nameFont: LAE.cardStyle && LAE.cardStyle.nameFont };
-    ok(!!LAE.cardStyle, '★ 注册表里 Love & Self 带出厂牌面样式 cardStyle');
+    ok(!!LAE.cardStyle, '★ 注册表里 Story & Shadow 带出厂牌面样式 cardStyle');
     Object.keys(want).forEach(k =>
       ok(LAE.cardStyle && LAE.cardStyle[k] === want[k],
         '★ cardStyle.' + k + ' = ' + want[k] + '（实际 ' + (LAE.cardStyle && LAE.cardStyle[k]) + '）'));
@@ -714,7 +714,7 @@ function project(d) {
     ok(dirty.length === 0, '★★ 30 款自带配色：ui.js 不写行内 background/color' + (dirty.length ? '（脏了：' + dirty.join(',') + '）' : ''));
     // 出厂样式：Aegis 现在是素字
     ok(!!LAE.cardStyle && !!LAE.cardStyle.nameBgStyle && !!LAE.cardStyle.kwBgStyle,
-      '★ Love & Self 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
+      '★ Story & Shadow 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
     /* ★★ 条高必须统一（用户提醒的"位置会抖动"）：
        字多的牌名会被自动缩字号（实测 A字牌组：2 字 0.144 ／ 7 字 0.078，差近一倍），
        块高跟着变 —— 药丸看不出来，**条**一眼就露（每张牌的条粗细都不一样）。
@@ -734,7 +734,7 @@ function project(d) {
      'scroll','bamboo','rice','carve','ledger','label','neon','halo','spot','glass','hex','notch',
      'stripe','dotgrid','gridpaper','sidebar','double','stitch','ribbon2','sqring','twinline',
      'emboss','deboss','gold','copper','velvet','papercut','holo','leather','mist'].forEach(k => { KNOWN[k] = 1; });
-    [['Love & Self', LAE], ['64卦', gua]].forEach(function (it) {
+    [['Story & Shadow', LAE], ['64卦', gua]].forEach(function (it) {
       const nm = it[0], e = it[1];
       ok(!!e && !!e.cardStyle && KNOWN[e.cardStyle.nameBgStyle] && KNOWN[e.cardStyle.kwBgStyle],
         '★ ' + nm + ' 出厂样式写了、而且是合法样式 id（'
@@ -760,7 +760,7 @@ function project(d) {
     //     ★ 2026-09-21：带上一个"对不上"的指纹 —— 那正是"用户改过"的判据（见 3c5b 组）
     //   牺牲 = 留用、没改过（无指纹）→ 文案会被刷新成新牌单那一版（3c5b 钉这条）
     //   压抑 / 否认 = 已从新牌单删除（retiredNames）→ 下线
-    //   ★ 牌组名本身也要就地改名：Love & Armour → Love & Self（oldNames 那条路）
+    //   ★ 牌组名本身也要就地改名：Love & Armour → Story & Shadow（oldNames 那条路）
     const old = { id: 'deck-old-aegis', name: 'Love & Armour', createdAt: 1, backImage: null, backTemplate: 'lovearmour',
       backColor: '#2e5447', useRev: false, cards: [
         { id: 'c1', name: '师生', keyword: '', meaning: '用户自己改过的一句话', color: 0, nameFs: 123,
@@ -778,13 +778,13 @@ function project(d) {
     const fix = list.find(d => d.name === LAE.name) || { id: '(没找到)', cards: [] };
     const userDeck = list.find(d => d.name === '我自己的牌组') || { cards: [] };
     ok(!!fix && fix.id === 'deck-old-aegis',
-      '★ 老装机上那副（旧名 Love & Armour）被认出、原地改名 Love & Self 并同步，id 不变');
+      '★ 老装机上那副（旧名 Love & Armour）被认出、原地改名 Story & Shadow 并同步，id 不变');
     ok(fix.cards.length === LAE.cards.length,
       '★ 同步后张数 = 注册表全量（旧 4 张里下线 2 张、留用 2 张，补进 ' + (LAE.cards.length - 2) + ' 张）→ ' + fix.cards.length + ' 张');
     ok(fix.cards.every(c => LAE.cards.some(x => x.name === c.name)),
       '★ 同步后不留注册表里没有的旧卡名');
     ok(!fix.cards.some(c => c.name === '压抑' || c.name === '否认'),
-      '★ 已退役的 19 张（抽检 压抑／否认）按 retiredNames 下线');
+      '★ 已退役的 21 张（抽检 压抑／否认）按 retiredNames 下线');
     ok(LAE.cards.every(c => fix.cards.some(x => x.name === c.name)), '★ 注册表里的卡一张不缺（' + LAE.cards.length + ' 张全在）');
     const kept = fix.cards.find(c => c.name === '师生');
     ok(!!kept && kept.meaning === '用户自己改过的一句话' && kept.nameFs === 123,
@@ -892,16 +892,34 @@ function project(d) {
        外框说层级（8 种）／骨架说族（15 副）／变量说具体是哪一种。
      这里钉住四件事：都有、都不一样、画得出来、不许引外部文件。
      ============================================================ */
-  group('3c6. Love & Self 的牌面：42 张全是外置 jpg、名字走文字层');
+  group('3c6. Story & Shadow 的牌面：42 张全是外置 jpg、名字走文字层');
   {
     const A = B.find(e => e.key === 'lovearmour');
-    ok(!!A && A.cards.length === 42, '★ Love & Self 42 张（爱情 26 + 自我与人格 16）');
-    const retired19 = ['压抑','隔离','退行','抵消','投射','内摄','转向自身','反向形成','反转','升华',
-      '置换','认同攻击者','利他性屈从','否认','自我约束','禁欲','躁狂防御','分裂','投射性认同'];
-    ok(!!A && A.retiredNames.length === 19 &&
-       retired19.every(n => A.retiredNames.indexOf(n) >= 0) &&
+    ok(!!A && A.cards.length === 42, '★ Story & Shadow 42 张（爱情 26 + 自我与人格 16）');
+    const retired21 = ['压抑','隔离','退行','抵消','投射','内摄','转向自身','反向形成','反转','升华',
+      '置换','认同攻击者','利他性屈从','否认','自我约束','禁欲','躁狂防御','分裂','投射性认同',
+      '自欺增强','印象管理'];
+    ok(!!A && A.retiredNames.length === 21 &&
+       retired21.every(n => A.retiredNames.indexOf(n) >= 0) &&
        A.retiredNames.every(n => !A.cards.some(c => c.name === n)),
-      '★ 删掉的 19 张全部进了 retiredNames、没混进现役名字');
+      '★ 删掉的 21 张全部进了 retiredNames、没混进现役名字');
+    const obsessional = A.cards.find(c => c.name === '强迫症主体');
+    const hysteric = A.cards.find(c => c.name === '癔症主体');
+    ok(!!obsessional && !!hysteric && A.cards[26] === obsessional && A.cards[27] === hysteric,
+      '★ 新两张「强迫症主体」「癔症主体」落在下卷开头（26+16 的结构不变）');
+    ok(!!obsessional && !!hysteric &&
+       obsessional.meaning.indexOf('Ⅰ　强迫症主体掌握的享乐 · The Pleasure of Mastery') === 0 &&
+       hysteric.meaning.indexOf('Ⅱ　癔症主体例外的享乐 · The Pleasure of Being the Exception') === 0 &&
+       obsessional.meaning.indexOf('见证自身的力量如何改变世界。') > 0 &&
+       hysteric.meaning.indexOf('见证自身的存在如何使强者动摇。') > 0 &&
+       obsessional.meaning.split('\n\n').length > 1 && hysteric.meaning.split('\n\n').length > 1,
+      '★ 两张牌义已换成用户定稿，并分段排版');
+    const desireSec = A.manual && A.manual.sections &&
+      A.manual.sections.find(s => s.title === '欲望结构 · 2 张');
+    ok(!!desireSec &&
+       desireSec.body.indexOf('# 强迫症主体的享乐\n我不断改变自己，直到世界不得不回应我。') >= 0 &&
+       desireSec.body.indexOf('# 癔症主体的享乐\n我使世界违背它自身的规律，唯独为我。') >= 0,
+      '★ 使用说明的欲望结构一节加入两张的享乐');
     ok(A.cards.every(c => typeof c.image === 'string' && c.image.indexOf('assets/deckimg/lovearmour/') === 0),
       '★ 42 张都带 image（外置 jpg 路径；2026-10-24 起不再内嵌 data:image/svg+xml）');
     ok(A.cards.every(c => c.styleKey === 'lovearmour' && (c.art == null) && !c.band),
@@ -1085,10 +1103,10 @@ function project(d) {
     ok(D._applyBuiltinDeckFlags(D.listDecks(true), E.gua64) === 0,
       '★ 幂等：新装机上再跑一遍迁移 = 0 处改动');
 
-    // Love & Self：默认关，旧存档的开/开不能在重启时被当成出厂值覆盖。
+    // Story & Shadow：默认关，旧存档的开/开不能在重启时被当成出厂值覆盖。
     {
       const love = D.listDecks(true).find(d => d.builtinKey === 'lovearmour');
-      ok(love && love.backEdge === false && love.faceEdge === false, 'Love & Self 新建仍默认关/关');
+      ok(love && love.backEdge === false && love.faceEdge === false, 'Story & Shadow 新建仍默认关/关');
       const start = deck => boot({ 'moka.decks.v1': JSON.stringify([deck]) });
       const legacy = { ...love, backEdge: true, faceEdge: false };
       delete legacy.edgeStamp;
@@ -1098,10 +1116,10 @@ function project(d) {
       await old.flushPersist();
       const saved = JSON.parse(oldWindow.localStorage.getItem('moka.decks.v1')).find(d => d.id === legacy.id);
       const after = start(saved).MoKa.data.findDeck(legacy.id);
-      ok(after.backEdge && after.faceEdge, 'Love & Self 旧存档从开/关改成开/开，重启仍为开/开');
+      ok(after.backEdge && after.faceEdge, 'Story & Shadow 旧存档从开/关改成开/开，重启仍为开/开');
       const stamped = { ...saved, edgeStamp: JSON.stringify({ backEdge: true, faceEdge: true }) };
       const upgraded = start(stamped).MoKa.data.findDeck(legacy.id);
-      ok(upgraded.backEdge && upgraded.faceEdge, 'Love & Self 旧指纹也不覆盖已保存的开启状态');
+      ok(upgraded.backEdge && upgraded.faceEdge, 'Story & Shadow 旧指纹也不覆盖已保存的开启状态');
     }
 
     /* ② 老装机（这两个字段从来没有过 = 默认开）：迁移成 false/false */

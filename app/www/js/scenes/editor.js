@@ -1015,7 +1015,7 @@
                 '<input type="range" id="ed-texa" min="0" max="100" step="1" aria-label="质感强度">' +
                 '<span class="ed-vv" id="ed-texa-v"></span>' +
               '</div>' +
-              '<div class="et-tip">底色 / 质感每张卡独立；整副统一去「底子」。纸边在牌背设定页管。</div>' +
+              '<div class="et-tip">底色 / 质感每张卡独立；整副统一去「底子」。立体效果在牌背设定页调整。</div>' +
             '</section>' +
             '</div>' +
 

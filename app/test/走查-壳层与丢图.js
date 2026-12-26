@@ -142,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '396'/.test(setjs), '设置页显示构建号 BUILD = 396');
+    ok(/const BUILD = '397'/.test(setjs), '设置页显示构建号 BUILD = 397');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -156,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '3\.4\.1'/.test(setjs), '版本名 3.4.1（构建号只增不减）');
+    ok(/const VERSION = '3\.4\.2'/.test(setjs), '版本名 3.4.2（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
@@ -409,6 +409,41 @@ function group(name) { console.log('\n== ' + name); }
     const on = U.faceHTML(card, { deck: { faceEdge: true } });
     ok(off.indexOf('tcard-face is-edge') < 0, '★★ 不传 edge 且牌组关纸边：牌面不画纸边');
     ok(on.indexOf('tcard-face is-edge') >= 0, '★★ 不传 edge 且牌组开纸边：牌面画纸边');
+  })();
+
+  group('16. 子界面底栏：星骰跟神签/对话/周易/商店一样不显示');
+  (function () {
+    const appjs = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+    // 底栏显隐只在 gotoScene 里一处决定；这里钉住排除名单，漏一个就会盖到子页面底部。
+    const line = appjs.split('\n').find(function (l) {
+      return l.indexOf('if (name !==') >= 0 && l.indexOf("name !== 'shop'") >= 0;
+    });
+    ok(!!line, '★★ 找到 gotoScene 的底栏显示条件');
+    ['lots', 'dice', 'chat', 'zhouyi', 'shop'].forEach(function (n) {
+      ok(!!line && line.indexOf("name !== '" + n + "'") >= 0,
+         '★★ 子界面「' + n + '」排除在底栏之外（不显示通用底栏）');
+    });
+  })();
+
+  group('17. 星骰底部操作条与截图模块');
+  (function () {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const dicejs = fs.readFileSync(path.join(ROOT, 'js/scenes/dice.js'), 'utf8');
+    const shotjs = fs.readFileSync(path.join(ROOT, 'js/dice-shot.js'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css/crystal.css'), 'utf8');
+    ok(/js\/dice-shot\.js/.test(html), '★ index.html 引了 js/dice-shot.js');
+    ok(/MoKa\.diceShot\s*=/.test(shotjs), '★ 截图模块导出 MoKa.diceShot');
+    ok(/class="cr-bar"[\s\S]{0,500}class="cr-shot"[\s\S]{0,500}class="cr-roll"[\s\S]{0,500}class="cr-lookup"/.test(dicejs),
+       '★ 底部操作条有截图 / 投掷 / 词典三键');
+    ok(/#crystal-dice\.cr-editing \.cr-bar/.test(css) && /#crystal-dice\.is-book \.cr-bar/.test(css),
+       '★ 调色和词典页不显示底部操作条');
+    ok(/\.cr-bar button\s*\{[^}]*border\s*:\s*0/.test(css),
+       '★ 底部三键自带按钮重置（离开 .cr-body 后不回默认边框）');
+    ok(/\.cr-result\s*\{[^}]*min-height\s*:\s*\d+px/.test(css),
+       '★ 结果区锁了最小高度（投掷前后星骰舞台不跳动）');
+    ok(/STAGE_W/.test(shotjs) && /词义池/.test(shotjs), '★ 截图模块分星盘幕布与词义池两部分');
+    ok(/shot:\s*shot/.test(shotjs) && /\.cr-shot'\)\.onclick\s*=\s*shot/.test(dicejs),
+       '★ 截图键已经接到 dice-shot 的 shot 入口');
   })();
 
   console.log('\n----------------------------------------');

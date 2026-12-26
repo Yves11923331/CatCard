@@ -99,7 +99,7 @@ const shots = process.env.SHOT_DIR;
     await p.click('[data-target="planet"]');await snap('colors');
     await p.locator('[data-color="planet"]').evaluate(el=>{el.value='#34a789';el.dispatchEvent(new Event('input'));});
     await p.click('.cr-end');await p.fill('.cr-hex','#be78dc');await p.locator('.cr-alpha').press('ArrowRight');
-    await p.click('.cr-roll');assert.deepEqual(await values(),rolled);
+    await p.click('.cr-colors');assert.deepEqual(await values(),rolled);
     assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
     await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(3000);
     assert.equal(await p.inputValue('[data-color="planet"]'),'#34a789');assert.equal(await p.evaluate(()=>localStorage.getItem('moka.dice')),'old');

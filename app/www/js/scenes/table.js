@@ -231,21 +231,9 @@
     tc.paper = deck.paper;
     tc.faceEdge = deck.faceEdge;
     tc.backEdge = deck.backEdge;
-    const cut = deck.paper && deck.paper.cut;
-    const rimHTML = UI.paperHTML(deck.paper);
-    const sides = [
-      { el: tc.el.querySelector('.tcard-face'), edge: deck.faceEdge !== false },
-      { el: tc.el.querySelector('.tcard-back'), edge: deck.backEdge !== false }
-    ];
-    sides.forEach(function (side) {
-      if (!side.el) return;
-      side.el.classList.toggle('is-edge', side.edge);
-      side.el.classList.toggle('cut-torn', side.edge && cut === 'torn');
-      side.el.classList.toggle('cut-cloth', side.edge && cut === 'cloth');
-      const rim = side.el.querySelector('.paper-rim');
-      if (rim) rim.remove();
-      if (side.edge) side.el.insertAdjacentHTML('beforeend', rimHTML);
-    });
+    UI.updateEdge(tc.el.querySelector('.tcard-face'), deck.faceEdge !== false, deck.paper);
+    UI.updateEdge(tc.el.querySelector('.tcard-back'), deck.backEdge !== false, deck.paper);
+    UI.setCardDepth(tc.el, deck);
   }
 
   function activePile() {
@@ -393,7 +381,13 @@
         title: '重新开始？',
         sub: '桌面上的 ' + session.tableCards.length + ' 张牌会被收回，各牌堆回到满副状态。',
         okText: '收回重来'
-      }).then(function (ok) { if (ok) doReset(); });
+      }).then(function (ok) {
+        if (!ok) return;
+        const count = session.tableCards.length;
+        global.MoKa.sounds?.clear();
+        doReset();
+        global.MoKa.sounds?.play('shuffle', count);
+      });
     } else doReset();
   }
 
@@ -909,8 +903,9 @@
     };
     const el = document.createElement('div');
     el.className = 'tcard is-spawn' + (isRev ? ' rev' : '');
-    const faceOpt = { edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
+    const faceOpt = { turnable: true, edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
+    UI.setCardDepth(el, srcDeck || {});
     tcard.el = el;
     el.dataset.uid = tcard.uid;
     session.tableCards.push(tcard);
@@ -968,6 +963,8 @@
     if (!tc.deckId) pile = activePile(); // 来源牌组已删除时，不能误退回当前堆里的同名 ID
     if (pile && pile.drawn && cardId) pile.drawn.delete(cardId);
     session.tableCards.splice(idx, 1);
+    global.MoKa.sounds?.cancelFlip(tc.el);
+    global.MoKa.sounds?.play('undo');
     if (tc.el && tc.el.parentNode) tc.el.parentNode.removeChild(tc.el);
     if (_pendingBackUid === tc.uid) _pendingBackUid = null;
     renderPileStrip();
@@ -1005,6 +1002,7 @@
   function drawCard(pile, card, tile) {
     pile.drawn.add(card.id);
     dealToDesk(card, true, pile.deckId);
+    global.MoKa.sounds?.play('deal', tile ? 'pick' : 'pile');
     const deck = D.findDeck(pile.deckId);
     const left = remainingCount(pile, deck);
     const item = els.pileStrip.querySelector('.pile-item.is-active');
@@ -1047,10 +1045,12 @@
   // 看图方向只属于桌上这一张牌，不改抽牌结果、牌义或牌库数据。
   function toggleViewTurn(tc) {
     tc.viewTurned = !tc.viewTurned;
-    if (tc.el) tc.el.classList.toggle('is-turned', tc.viewTurned);
+    global.MoKa.sounds?.play('turn');
+    if (tc.el) UI.turnCard(tc.el, tc.viewTurned);
     if (!tc.el || tc.uid === _pendingBackUid) {
       els.meaningLayer.querySelectorAll('.mh-face .cv-card, .mv-face').forEach(function (face) {
         face.classList.toggle('is-rev', !!tc.rev !== tc.viewTurned);
+        UI.turnCard(face, tc.viewTurned);
       });
     }
   }
@@ -1103,11 +1103,12 @@
        直接覆盖，等第一根抬起时 dx 就成了"两根手指之间的距离"（实测 85px）→
        牌被甩到别处；随后第二根手指抬起时位移只有几像素 → 被当成"点按"→ 牌又被翻开。
        现在只接受第一个 pointerId，move/up 也只认它。 */
-    let activePid = null;
+    let activePid = null, motion = null;
     const wasHeld = bindViewTurn(el, tc, () => tc.flipped && activePid === null && !cardsLocked);
     el.addEventListener('pointerdown', function (e) {
       if (activePid !== null) return;          // 已经有手指在操作这张牌了，忽略后来者
       activePid = e.pointerId;
+      motion = global.MoKa.sounds?.trackDrag(e);
       e.preventDefault();
       e.stopPropagation();
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
@@ -1133,18 +1134,26 @@
       if (e.pointerId !== activePid) return;      // 别理第二根手指
       if (!el.hasPointerCapture) return;
       try { if (!el.hasPointerCapture(e.pointerId)) return; } catch (err) { return; }
+      motion?.move(e);
       const dx = (e.clientX - sx) / cam.scale;
       const dy = (e.clientY - sy) / cam.scale;
-      if (!moved && Math.hypot(dx, dy) * cam.scale > TAP_SLOP) { moved = true; dragging = true; }
+      if (!moved && Math.hypot(dx, dy) * cam.scale > TAP_SLOP) {
+        moved = true; dragging = true;
+        global.MoKa.sounds?.cancelFlip(el);
+      }
       if (dragging) {
         const p = clampToCanvas(ox + dx, oy + dy, tc.w, tc.h);
+        UI.dragLight(tc, dx, dy, TAP_SLOP / cam.scale);
         el.style.transform = 'translate3d(' + (p.x - ox) + 'px,' + (p.y - oy) + 'px,0) scale(1.06)';
       }
     });
     el.addEventListener('pointerup', function (e) {
       if (e.pointerId !== activePid) return;      // 第二根手指抬起 → 什么都不做（更不许当点按翻牌）
       activePid = null;
+      const released = motion;
+      motion = null;
       el.classList.remove('is-drag');
+      UI.resetLight(el);
       /* ★ 2026-10-15：判定口径统一到 TAP_SLOP（原来这里是 14、move 里是 6）。
          轻微手抖（< TAP_SLOP）仍算点按 —— 否则一点牌就"翻面 + 弹不出说明"；
          而只要真的移动过（moved），就**一律提交拖动**，不再拿屏幕位移二次判定。 */
@@ -1160,6 +1169,7 @@
         el.style.top = tc.y + 'px';
         el.style.transform = '';
         el.classList.add('is-settle', 'no-trans');
+        global.MoKa.sounds?.play('drop', released?.release(e));
         settleTimer = setTimeout(function () {
           el.classList.remove('is-settle', 'no-trans');
           settleTimer = null;
@@ -1169,13 +1179,17 @@
       el.style.transform = '';
       if (!wasHeld()) onCardTap(tc, e.clientX, e.clientY);
     });
-    el.addEventListener('pointercancel', function (e) {
+    el.addEventListener('pointercancel', cancelDrag);
+    el.addEventListener('lostpointercapture', cancelDrag);
+    function cancelDrag(e) {
       if (e.pointerId !== activePid) return;
       activePid = null;
+      motion = null;
       el.classList.remove('is-drag');
+      UI.resetLight(el);
       el.style.transform = '';
       dragging = false; moved = false;
-    });
+    }
   }
 
   /* ---------- 点按翻面/牌义 ---------- */
@@ -1197,7 +1211,8 @@
     }
     if (!tc.flipped) {
       tc.flipped = true;
-      tc.el.classList.add('flipped');
+      UI.flipCard(tc.el);
+      global.MoKa.sounds?.flip(tc.el, DOUBLE_TAP_MS);
       // 先用预览立即翻牌；只有真正翻开的牌才查缓存、解码商店原图。
       if (global.MoKa.shopMedia) global.MoKa.shopMedia.upgrade(tc.el, tc.card, false);
     } else {
@@ -1214,6 +1229,10 @@
     }
   }
   let _meaningOpenedAt = 0;
+  // 首次插入就用正确的方向，重开查看器不会重播转牌。
+  function viewClasses(tc) {
+    return (!!tc.rev !== !!tc.viewTurned ? ' is-rev' : '') + (tc.viewTurned ? ' is-turned' : '');
+  }
   function openMeaning(tc) {
     const { card, rev, deckId } = tc;
     const layer = els.meaningLayer;
@@ -1227,9 +1246,8 @@
         '<div class="meaning-head">' +
           // 牌面缩略图：点它（或右边那个放大镜）进全屏查看器。
           // 缩略图本身就是"这里能放大"的暗示，比只放一个图标更直白。
-          // 逆位时加 is-rev —— 只倒置内层 .mv-inner，不动盒子本身。
           '<div class="mh-face" id="mh-face" role="button" tabindex="0" aria-label="点按放大，长按旋转牌面">' +
-            '<div class="cv-card' + (!!rev !== !!tc.viewTurned ? ' is-rev' : '') + '"><div class="mv-inner">' + UI.faceHTML(card, { deck: dk }) + '</div></div>' +
+            '<div class="cv-card' + viewClasses(tc) + '">' + UI.faceHTML(card, { deck: dk, turnable: true }) + '</div>' +
           '</div>' +
           '<div style="flex:1;min-width:0">' +
             '<div class="mh-name">' + UI.esc(card.name || card.keyword || '猫卡') + '</div>' +
@@ -1267,7 +1285,7 @@
    * 牌面放大查看器（牌义弹层之上再盖一层，全屏）
    *   · 双指缩放 / 单指拖动 / 双击复位 / 点任意处关闭
    *   · 独立一层，以后牌库、选牌台想复用直接调 openViewer(card, rev)
-   *   · 逆位：只给 .mv-inner 加 rotate(180deg)，不碰外面的 .tcard（项目硬规则）
+   *   · 逆位：只给 .fc-content 加 rotate(180deg)，不碰外面的 .tcard（项目硬规则）
    * ============================================================ */
   let _viewerOpenedAt = 0;
   function openViewer(card, rev, deckId, tc) {
@@ -1293,8 +1311,8 @@
       '</div>' +
       '<div class="mv-stage" id="mv-stage">' +
         '<div class="mv-zoom" id="mv-zoom">' +
-          '<div class="cv-card mv-face' + (!!rev !== !!tc.viewTurned ? ' is-rev' : '') + '">' +
-            '<div class="mv-inner">' + UI.faceHTML(vcard, { deck: dk }) + '</div>' +
+          '<div class="cv-card mv-face' + viewClasses(tc) + '">' +
+            UI.faceHTML(vcard, { deck: dk, turnable: true }) +
           '</div>' +
         '</div>' +
       '</div>' +

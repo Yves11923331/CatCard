@@ -46,20 +46,20 @@
     return out;
   }
 
-  // 整副牌共用纸边材质。只保存标量和自动取样结果，不带原图、缩略图或临时预览。
+  // 保留 paper 存档入口。旧纸边统一用哑光效果，保留取色结果和两面各自的开关。
   function normalizePaper(value) {
     const p = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     function color(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null; }
-    function texture(t) { return ['paper', 'linen', 'velvet', 'satin'].includes(t) ? t : 'paper'; }
-    function grain(g) { return Number.isFinite(g) ? Math.max(0, Math.min(100, g)) : 55; }
+    function percent(v, fallback) { return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : fallback; }
     const out = {
-      cut: ['straight', 'cloth', 'torn'].includes(p.cut) ? p.cut : 'straight',
+      finish: ['classic', 'game', 'crystal'].includes(p.finish) ? p.finish : 'classic',
       mode: ['natural', 'auto', 'custom'].includes(p.mode) ? p.mode : 'natural',
-      color: color(p.color) || '#ebdfca', texture: texture(p.texture), grain: grain(p.grain)
+      color: color(p.color) || '#ebdfca',
+      depth: percent(p.depth, 32), gloss: percent(p.gloss, 60)
     };
     const s = p.sample;
     if (out.mode === 'auto' && s && typeof s === 'object' && !Array.isArray(s) && color(s.color)) {
-      out.sample = { color: color(s.color), grain: grain(s.grain), texture: texture(s.texture) };
+      out.sample = { color: color(s.color) };
     }
     return out;
   }
@@ -864,7 +864,7 @@
   }
   function applyBuiltinDeckFlags(decks, entry) {
     if (!entryHasEdges(entry) || !Array.isArray(decks)) return 0;
-    // Love & Self 的关/关只用于新建。旧版没有可靠的手动修改标记，
+    // Story & Shadow 的关/关只用于新建。旧版没有可靠的手动修改标记，
     // 不能把用户保存的开/开当作旧默认值，在下次启动时再关掉。
     if (entry.key === 'lovearmour') return 0;
     var wantBack = entry.backEdge !== false, wantFace = entry.faceEdge !== false;
@@ -1723,7 +1723,7 @@
 
 
   // 导入: 把一组外部卡追加进某牌组(卡全部换新 id)
-  function appendCardsToDeck(deckId, cards) {
+  function appendCardsToDeck(deckId, cards, backSettings) {
     const d = findDeck(deckId); if (!d) return false;
     (cards || []).forEach(function (c) {
       if (!c || typeof c !== 'object') return;
@@ -1735,6 +1735,8 @@
        symbol 认回来）。**这条路径上一版漏了** —— 用户的"导入 → 追加到当前牌组"就是走这里，
        于是牌面上还是那个索维鲁符文（2026-09-18 用户第二次报上来）。 */
     cleanFakeSymbols([d]);
+    // 牌背和材质随本批卡片一并落盘，避免中间状态被牌桌订阅者读到。
+    if (backSettings) applyDeckBack(d, backSettings);
     persist(); emit(); return true;
   }
 
@@ -1779,19 +1781,26 @@
     return (title || sections.length) ? { title: title, sections: sections } : null;
   }
 
+  // 整副牌的可移植设置只列一次，供克隆、导出和新建导入共用。
+  // 追加另行判定缺失字段，不能用新建时的默认值覆盖目标牌组。
+  function deckSettings(d) {
+    return {
+      backTemplate: normalizeBackTemplate(d.backTemplate),
+      backColor: d.backColor || '#8a7a3a',
+      paper: normalizePaper(d.paper),
+      backEdge: d.backEdge !== false,
+      faceEdge: d.faceEdge !== false,
+      useRev: !!d.useRev,
+      hiRes: !!d.hiRes
+    };
+  }
+
   // 普通导入和商店共用字段白名单、样式补全与符号清理，不继承来源标记。
   function importedContent(deckObj, name) {
     const copy = {
       name: name,
       backImage: deckObj.backImage || null,
-      backTemplate: normalizeBackTemplate(deckObj.backTemplate),
-      paper: normalizePaper(deckObj.paper),
-      backColor: deckObj.backColor || '#8a7a3a',
-      // ★ 2026-09-21：纸边两个开关随导入一起走（缺字段的老包 → 按默认"开"）
-      backEdge: deckObj.backEdge !== false,
-      faceEdge: deckObj.faceEdge !== false,
-      useRev: !!deckObj.useRev,
-      hiRes: !!deckObj.hiRes,          // 牌组级：是否存高清大图（随导出/导入一起走）
+      ...deckSettings(deckObj),
       manual: cleanManual(deckObj.manual),   // 牌组自己的说明（随牌组走）
       cards: deckObj.cards.map(function (c) {
         var nc = withCardStyle(Object.assign({}, c));
@@ -1896,17 +1905,7 @@
       name: base + ' ·' + (same + 1),
       createdAt: Date.now(),
       backImage: d.backImage || null,
-      backTemplate: normalizeBackTemplate(d.backTemplate),
-      paper: normalizePaper(d.paper),
-      backColor: d.backColor || '#8a7a3a',
-      // ★ 2026-09-21：**纸边两个开关也要克隆**。原来漏了 → 用户把纸边关掉再克隆，
-      //   副本又变回"开"（UI 按 `!== false` 判，undefined 就是开）—— 正是这个项目
-      //   反复踩的"白名单漏字段：草稿还在、落盘就丢"。以后加牌组级字段记得三处一起加：
-      //   这里、importDeck、io.js 的 buildSingleJson / buildZipManifest / hydrate*。
-      backEdge: d.backEdge !== false,
-      faceEdge: d.faceEdge !== false,
-      useRev: !!d.useRev,
-      hiRes: !!d.hiRes,
+      ...deckSettings(d),
       manual: cleanManual(d.manual),
       cards: d.cards.map(function (c) {
         return Object.assign({}, c, { id: uid('card') });
@@ -2039,9 +2038,7 @@
   }
 
   // 一次保存牌背、纸边和正逆位，省略的字段保持不变。
-  function setDeckBack(deckId, cfg) {
-    const d = findDeck(deckId);
-    if (!d) return false;
+  function applyDeckBack(d, cfg) {
     if (cfg.image !== undefined) d.backImage = cfg.image || null;
     if (cfg.template !== undefined) d.backTemplate = normalizeBackTemplate(cfg.template);
     if (cfg.paper !== undefined) d.paper = normalizePaper(cfg.paper);
@@ -2051,6 +2048,11 @@
     //   backEdge = 牌背纸边 · faceEdge = 牌面纸边
     if (cfg.edge !== undefined) d.backEdge = !!cfg.edge;
     if (cfg.faceEdge !== undefined) d.faceEdge = !!cfg.faceEdge;
+  }
+
+  function setDeckBack(deckId, cfg) {
+    const d = findDeck(deckId); if (!d) return false;
+    applyDeckBack(d, cfg);
     persist(); emit();
     return true;
   }
@@ -2081,7 +2083,7 @@
 
   global.MoKa = global.MoKa || {};
   global.MoKa.data = {
-    uid, clone, cleanManual, normalizePaper, normalizeBackTemplate,
+    uid, clone, cleanManual, normalizePaper, normalizeBackTemplate, deckSettings,
     initImages, ready, flushPersist,
     imageStoreMode: function () { return useIdb ? 'idb' : 'inline'; },   // 'idb'=IndexedDB 无容量限制；'inline'=内嵌 localStorage(约 5MB 上限)
     listDecks, listDeckSummaries, listDeckOverviews, findDeck, findBuiltinDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,

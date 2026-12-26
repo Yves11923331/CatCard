@@ -11,7 +11,6 @@
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="stylesheet" href="css/main.css">
-  <link rel="stylesheet" href="css/paper-masks.css">
   <!-- 唯一的皮肤层（极简留白）。main.css 只留基础布局，旧皮肤层已合并到这里 -->
   <link rel="stylesheet" href="css/v3.css">
   <link rel="stylesheet" href="css/builtin-decks.css">
@@ -510,7 +509,17 @@
 
   <div id="toast" class="toast is-hidden"></div>
 
-  <!-- 周易骰子音效：A 水晶短版，与 610ms 动画同一套落点；由 dice.js 在掷骰时起音 -->
+  <!-- 星骰 C「星芒余韵」、牌桌拟音、周易 A 短版。预加载本地声源，无需跨文件 fetch。 -->
+  <audio id="star-dice-audio" preload="auto" src="assets/audio/star-dice.mp3"></audio>
+  <audio id="deal-audio" preload="auto" src="assets/audio/deal.mp3"></audio>
+  <audio id="deal-2-audio" preload="auto" src="assets/audio/deal-2.mp3"></audio>
+  <audio id="deal-3-audio" preload="auto" src="assets/audio/deal-3.mp3"></audio>
+  <audio id="drop-audio" preload="auto" src="assets/audio/drop.mp3"></audio>
+  <audio id="drop-2-audio" preload="auto" src="assets/audio/drop-2.mp3"></audio>
+  <audio id="flip-audio" preload="auto" src="assets/audio/flip.mp3"></audio>
+  <audio id="turn-audio" preload="auto" src="assets/audio/turn.mp3"></audio>
+  <audio id="undo-audio" preload="auto" src="assets/audio/undo.mp3"></audio>
+  <audio id="shuffle-audio" preload="auto" src="assets/audio/shuffle.mp3"></audio>
   <audio id="zhouyi-audio" preload="auto" src="assets/audio/zhouyi-dice.mp3"></audio>
 
   <link rel="stylesheet" href="css/cropper.min.css">
@@ -533,6 +542,7 @@
   <script src="js/lot-shot.js"></script>
   <script src="js/cropper.min.js"></script>
   <script src="js/imagecrop.js"></script>
+  <script src="js/sounds.js"></script>
   <script src="js/scenes/table.js"></script>
   <script src="js/scenes/zhouyi-table.js"></script>
   <script src="js/scenes/library.js"></script>
@@ -540,6 +550,7 @@
   <script src="js/scenes/settings.js"></script>
   <script src="js/scenes/lots.js"></script>
   <script src="js/dice-lexicon.js"></script>
+  <script src="js/dice-shot.js"></script>
   <script src="js/scenes/dice.js"></script>
   <script src="js/scenes/chat.js"></script>
   <script src="js/scenes/zhouyi.js"></script>

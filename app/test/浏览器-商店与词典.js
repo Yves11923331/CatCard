@@ -75,7 +75,16 @@ const shotDir = process.env.SHOT_DIR;
       assert.deepEqual(bad,[],label);
     };
     const widths=[[320,568],[360,740],[390,844],[568,320],[768,1024],[1280,720]];
-    await boot();await go('dice');await click('.cr-lookup');
+    await boot();await go('dice');
+    assert.equal(await page.evaluate(()=>document.getElementById('tabbar').style.display),'none','星骰场景不显示通用底栏');
+    assert(await page.evaluate(()=>{
+      const bar=document.querySelector('.cr-bar');
+      return !!bar && bar.querySelectorAll('button').length===3 &&
+        bar.querySelector('.cr-shot').disabled===true &&
+        bar.querySelector('.cr-roll').textContent.trim()==='投掷';
+    }),'星骰底部有截图 / 投掷 / 词典；未投掷时截图不可用');
+    await click('.cr-lookup');
+    assert.equal(await page.isVisible('.cr-bar'),false,'词典页不显示底部操作条');
     const terms=await page.evaluate(()=>{
       const found=[];
       for(let k=0;k<3;k++) {
@@ -91,8 +100,12 @@ const shotDir = process.env.SHOT_DIR;
     assert.equal(new Set(terms.map(t=>t[0])).size,36);
     assert(terms.every(t=>t[1]===6 && t[2]===4));
     await click('.cr-back');
+    const skyBeforeRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
     await page.evaluate(()=>{window.draws=[10,8,11];MoKa.random.int=()=>window.draws.shift();});
     await click('.cr-roll');await snap('星骰');
+    const skyAfterRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
+    assert(Math.abs(skyAfterRoll-skyBeforeRoll)<=0.5,'投掷前后星骰舞台不跳动');
+    assert.equal(await page.evaluate(()=>document.querySelector('.cr-shot').disabled),false,'投掷后截图可用');
     for(const [i,n] of ['北交点','射手座','第十二宫'].entries()) {
       await click('[data-lookup="'+i+'"]');
       assert.equal(await page.textContent('.cr-term h2'),n);
@@ -109,7 +122,34 @@ const shotDir = process.env.SHOT_DIR;
     await theme('dark');await page.setViewportSize({width:390,height:844});await snap('星骰词典深色');
     await page.keyboard.press('Escape');assert(await page.isVisible('.cr-sky'));
     assert.deepEqual(await page.locator('.cr-trio strong').allTextContents(),['北交点','射手座','第十二宫']);
-    console.log('全部 36 个词条、216 个词义位置、掷后直达与返回、六种视口通过');
+    const [shotDownload]=await Promise.all([page.waitForEvent('download'),click('.cr-shot')]);
+    assert.match(shotDownload.suggestedFilename(),/^猫卡-星骰-\d{8}-\d{4}\.png$/);
+    const shotBuffer=fs.readFileSync(await shotDownload.path());
+    const shotW=await page.evaluate(()=>MoKa.diceShot._stageGeom_.W);
+    assert.equal(shotBuffer.readUInt32BE(16),shotW,'星骰截图宽与模块一致');
+    assert(shotBuffer.readUInt32BE(16)>shotBuffer.readUInt32BE(20),'词义池在星骰侧边（横向构图）');
+    if(shotDir) await shotDownload.saveAs(path.join(shotDir,'星骰截图.png'));
+    await page.waitForFunction(()=>document.getElementById('toast').textContent==='已保存');
+    const sharePath=await page.evaluate(async()=>{
+      const calls=[];
+      window.LotFile={
+        saveBinary:(name,mime,b64)=>{calls.push(['save',name,mime,b64.length]);return 'OK:'+name;},
+        shareFile:(fn,mime)=>{calls.push(['share',fn,mime]);}
+      };
+      let toast='';
+      try { await MoKa.dice.shot(); toast=document.getElementById('toast').textContent; }
+      finally { delete window.LotFile; }
+      return {calls,toast};
+    });
+    assert.equal(sharePath.toast,'已保存','截图成功只提示「已保存」');
+    assert.deepEqual(sharePath.calls.map(c=>c[0]),['save','share'],'截图存盘后接神签同一条原生分享通道');
+    assert.match(sharePath.calls[0][1],/^猫卡-星骰-\d{8}-\d{4}\.png$/);
+    assert.equal(sharePath.calls[0][2],'image/png');
+    assert.equal(sharePath.calls[1][1],sharePath.calls[0][1]);
+    assert.equal(sharePath.calls[1][2],'image/png');
+    await go('table');
+    assert.equal(await page.evaluate(()=>document.getElementById('tabbar').style.display),'','离开星骰后通用底栏恢复');
+    console.log('全部 36 个词条、216 个词义位置、掷后直达与返回、六种视口、底栏三键、侧边词义池截图与分享通过');
     await theme('light');await mode(true);await go('shop');
     await page.waitForFunction(()=>[...document.querySelectorAll('.shop-deck-cover img')].filter(i=>i.naturalWidth>0).length===MoKa.shopSnapshot.decks.length);
     assert.deepEqual(await page.evaluate(()=>MoKa.shopSnapshot.decks.map(d=>d.id)),catalog.decks.map(d=>d.id));

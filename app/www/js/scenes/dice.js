@@ -29,24 +29,6 @@
   }
   const lexicon = M.diceLexicon;
 
-  // 周易骰子音效：用 A 的水晶短版。只在 610ms 动画真正开始时起音；
-  // 减少动态效果时随动画一起跳过。音频元素在 index.html 中预加载。
-  function playZhouyiSound() {
-    const el = win.document.getElementById('zhouyi-audio');
-    if (!el) return;
-    try {
-      el.pause();
-      el.currentTime = 0;
-      const p = el.play();
-      if (p && p.catch) p.catch(() => {});
-    } catch (_) {}
-  }
-  function stopZhouyiSound() {
-    const el = win.document.getElementById('zhouyi-audio');
-    if (!el) return;
-    try { el.pause(); el.currentTime = 0; } catch (_) {}
-  }
-
   // 24 × 24 的线刻图案：不使用可能被系统替换为 emoji 或空框的占星字符。
   const paths = [[
     'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M11 12h2',
@@ -530,6 +512,7 @@
       source=btn; offset=panel.scrollTop;
       if(hasRoll()) selected.splice(0,3,...values);
       panel.hidden=true; book.hidden=false;
+      root.classList.add('is-book');
       get('.cr-colors').hidden=true;
       get('.lib-title').textContent='星骰词典';
       show(k,selected[k]);
@@ -543,6 +526,7 @@
     return ()=>{
       if(book.hidden) return false;
       book.hidden=true; panel.hidden=false;
+      root.classList.remove('is-book');
       get('.cr-colors').hidden=false; get('.cr-home').hidden=true;
       get('.lib-title').textContent='星骰'; panel.scrollTop=offset;
       if(source && source.isConnected && root.closest('.is-active')) source.focus({preventScroll:true});
@@ -554,7 +538,7 @@
   function scene(yao) {
     const kinds = yao ? [3] : [0,1,2];
     const values = yao ? [0] : [0,3,6];
-    let root, dice, picker, closeBook, frame = null, rolled = false;
+    let root, dice, picker, closeBook, frame = null, rolled = false, shooting = false;
     const gem = k => `<canvas width="320" height="320" role="img" data-die="${ids[k]}"></canvas>`;
     const el = sel => root.querySelector(sel);
     function init() {
@@ -576,19 +560,27 @@
             <canvas class="cr-preview" width="320" height="320" hidden aria-label="周易墨色预览，五点"></canvas>
             <div class="cr-result" role="status" aria-atomic="true"></div>
             <div id="cr-palette" hidden></div>
-            <button type="button" class="cr-roll">三骰同掷</button>
-            <button type="button" class="cr-lookup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>符号词典</button>
           </div></div>
           <div class="cr-book" hidden><div class="cr-book-inner">
             <div class="cr-index"><div class="cr-groups" role="group" aria-label="符号分类">
               ${roles.map((r,i)=>`<button type="button" data-group="${i}">${labels[i]}<small>${r}</small></button>`).join('')}
             </div><div class="cr-symbols" role="group" aria-label="选择符号"></div></div>
             <article class="cr-definition" aria-live="polite"></article>
+          </div></div>
+          <div class="cr-bar"><div class="cr-bar-inner">
+            <button type="button" class="cr-shot" title="截图" aria-label="截图 · 存成一张图">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 18.4a1.9 1.9 0 0 1-1.9 1.9H3.9A1.9 1.9 0 0 1 2 18.4V8.7a1.9 1.9 0 0 1 1.9-1.9h3.4l1.7-2.6h6l1.7 2.6h3.4A1.9 1.9 0 0 1 22 8.7z"/><circle cx="12" cy="13.2" r="3.6"/></svg>
+            </button>
+            <button type="button" class="cr-roll">投掷</button>
+            <button type="button" class="cr-lookup" title="符号词典" aria-label="符号词典">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+            </button>
           </div></div>`;
         closeBook=dictionary(root,values,()=>rolled);
         el('.cr-back').onclick = () => { if (!back()) M.app.gotoScene('table'); };
         el('.cr-colors').onclick = () => palette(el('#cr-palette').hidden,true);
         el('.cr-sky').onclick = el('.cr-roll').onclick = roll;
+        el('.cr-shot').onclick = shot;
         picker=colorPanel(root,only=>dice.forEach((canvas,i)=>{
           if(only===undefined || only===i) draw(canvas,i,values[i],values[i],1);
         }));
@@ -601,10 +593,9 @@
       root.classList.toggle('cr-editing',open);
       el('.cr-scroll').scrollTop=0;
       el('.cr-back').textContent=open ? '取消' : '‹ 返回';
-      el('.cr-result').hidden = el('.cr-lookup').hidden = open;
+      el('.cr-result').hidden = open;
       el('.cr-colors').setAttribute('aria-expanded',String(open));
       el('.cr-colors').textContent = open ? '完成' : '调色';
-      el('.cr-roll').textContent = open ? '完成调色' : '三骰同掷';
       el('.cr-sky').disabled = open;
       picker(open,commit);
     }
@@ -629,19 +620,53 @@
       });
       if (yao) return;
       el('.cr-roll').disabled = el('.cr-colors').disabled = false;
-      el('.cr-roll').textContent = el('#cr-palette').hidden ? '三骰同掷' : '完成调色';
+      el('.cr-roll').textContent = '投掷';
       el('.cr-lookup').disabled = false;
+      el('.cr-shot').disabled = !rolled;
       el('.cr-result').innerHTML = '<div class="cr-trio">'+values.map((v,i) => {
         const it=lexicon[i][v];
         return `<button type="button" data-lookup="${i}" aria-label="查阅${labels[i]}${rolled?it.name:''}词义">
           <small>${labels[i]}</small><strong>${rolled?it.name:roles[i]}</strong>${rolled?`<span>${it.cue}</span>`:''}</button>`;
       }).join('')+'</div>'+(rolled?'':'<p>想好一个问题，轻触水晶或下方按钮。</p>');
     }
+    function renderDie(k, value, px) {
+      const cv = win.document.createElement('canvas');
+      cv.width = cv.height = px;
+      const ctx = cv.getContext('2d');
+      if (!ctx) return cv;
+      ctx.scale(px / 320, px / 320);
+      draw(cv, k, value, value, 1);
+      return cv;
+    }
+    function shot() {
+      if (yao || shooting) return;
+      if (!rolled || frame !== null) {
+        if (!rolled) M.ui?.toast('先投掷一次');
+        return;
+      }
+      const S = M.diceShot;
+      if (!S) { M.ui?.toast('截图模块没加载，这个版本不完整'); return; }
+      shooting = true;
+      M.ui?.toast('生成中…');
+      return S.shot({
+        entries: kinds.map((k, i) => lexicon[k][values[i]]),
+        colors: colors.slice(0, 3),
+        sky: skyChart(),
+        date: new Date(),
+        renderDie: (i, px) => renderDie(kinds[i], values[i], px)
+      }).then(r => {
+        shooting = false;
+        M.ui?.toast(r && r.name ? '已保存' : ((r && r.err) || '截图失败'));
+      }, e => {
+        shooting = false;
+        M.ui?.toast('截图失败：' + ((e && e.message) || e));
+      });
+    }
     function roll() {
       init();
       if (!root || frame!==null) return;
       if (!yao && !el('.cr-book').hidden) return;
-      if (!yao && !el('#cr-palette').hidden) { palette(false,true); return; }
+      if (!yao && !el('#cr-palette').hidden) return;
       const next = kinds.map(() => RND.int(yao ? 6 : 12));
       function finish() {
         frame = null;
@@ -655,9 +680,9 @@
         return;
       }
       root.setAttribute('aria-busy','true');
-      if (yao) playZhouyiSound();
+      M.sounds?.play(yao ? 'zhouyi' : 'star-dice');
       if (!yao) {
-        el('.cr-roll').disabled = el('.cr-colors').disabled = el('.cr-lookup').disabled = true;
+        el('.cr-roll').disabled = el('.cr-colors').disabled = el('.cr-lookup').disabled = el('.cr-shot').disabled = true;
         root.querySelectorAll('[data-lookup]').forEach(btn=>btn.disabled=true);
         el('.cr-roll').textContent = '投掷中…';
       }
@@ -687,10 +712,10 @@
         frame = null;
         settle();
       }
-      if (yao) stopZhouyiSound();
+      M.sounds?.stop(yao ? 'zhouyi' : 'star-dice');
       if (!yao && !keepDraft) back();
     }
-    return yao ? {init,render,roll,stop} : {init,render,roll,stop,back};
+    return yao ? {init,render,roll,stop} : {init,render,roll,stop,back,shot};
   }
   function save() {
     const data = {ends,transparency};

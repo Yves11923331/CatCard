@@ -365,12 +365,16 @@ async function testPaper() {
   assert.equal(data.findBuiltinDeck('zy64'), data.findDeck('hidden'));
   assert.equal(data.findBuiltinDeck('zy64').backTemplate, 'guax');
   const plain = x => JSON.parse(JSON.stringify(x));
-  assert.deepEqual(plain(data.normalizePaper({ cut: PNG, mode: 'bad', color: GIF, texture: {}, grain: NaN, sample: { color: '#112233' } })),
-    { cut: 'straight', mode: 'natural', color: '#ebdfca', texture: 'paper', grain: 55 });
-  const paper = { cut: 'torn', mode: 'auto', color: '#123ABC', texture: 'linen', grain: 120, src: GIF,
+  assert.deepEqual(plain(data.normalizePaper({ finish: PNG, mode: 'bad', color: GIF, depth: {}, gloss: NaN, sample: { color: '#112233' } })),
+    { finish: 'classic', mode: 'natural', color: '#ebdfca', depth: 32, gloss: 60 });
+  for (const cut of ['straight','cloth','torn']) {
+    const old = data.normalizePaper({cut, mode:'auto', texture:'satin', grain:62, sample:{color:'#FFDDCC'}});
+    assert.equal(old.finish, 'classic');
+    assert.equal(old.sample.color, '#ffddcc');
+  }
+  const paper = { finish: 'game', mode: 'auto', color: '#123ABC', depth: 120, gloss: -1, src: GIF,
     sample: { color: '#ffeedd', texture: 'satin', grain: -1, image: PNG } };
-  const expected = { cut: 'torn', mode: 'auto', color: '#123abc', texture: 'linen', grain: 100,
-    sample: { color: '#ffeedd', texture: 'satin', grain: 0 } };
+  const expected = { finish: 'game', mode: 'auto', color: '#123abc', depth: 100, gloss: 0, sample: { color: '#ffeedd' } };
   let changes = 0;
   data.subscribe(() => changes++);
   data.setDeckBack('frame', { template: 'lovearmour', useRev: true, edge: false, paper });
@@ -405,7 +409,7 @@ async function testImport(route, outcome) {
   const idb = makeIdb();
   const incoming = [deck('导入一'), deck('导入二', GIF)];
   incoming[0].paper = { cut: 'cloth', mode: 'custom', color: '#123456', unknown: PNG };
-  if (route === 'append') incoming[0].backImage = GIF; // 追加卡牌和套用牌背是两次保存
+  if (route === 'append') incoming[0].backImage = GIF;
   const payload = route === 'multi'
     ? { app: 'moka', kind: 'moka-decks-v1', decks: incoming }
     : { app: 'moka', kind: 'moka-deck-v1', deck: incoming[0] };
@@ -451,7 +455,8 @@ async function testImport(route, outcome) {
   assert.deepEqual(atSuccess.images, idb.disk, '提示成功时图库也必须已提交');
   const rows = readMeta(storage);
   assert.equal(rows.length, route === 'multi' ? 2 : 1);
-  assert.equal(rows[0].paper.cut, 'cloth');
+  assert.equal(rows[0].paper.finish, 'classic');
+  assert.equal(rows[0].paper.color, '#123456');
   assert.equal(rows[0].paper.unknown, undefined);
   assertStoredImage(storage, idb, rows[0].id, PNG, 'idb', route === 'append' ? 1 : 0);
   if (route === 'append') {
@@ -464,7 +469,133 @@ async function testImport(route, outcome) {
   }
 }
 
+// 用随包 JSZip 生成真实文件，再走文件桥导入和重启，覆盖清单层测不到的追加路径。
+async function testMaterialImport(format) {
+  const storage = makeStorage(), idb = makeIdb();
+  const { data, io, toasts, confirms, w } = await boot(storage, idb);
+  w.JSZip = require('../www/js/jszip.min.js');
+  w.Uint8Array = Uint8Array;
+  const target = data.createDeck('本地');
+  const own = { finish: 'game', mode: 'auto', color: '#aabbcc', sample: { color: '#112233' }, depth: 0, gloss: 99 };
+  data.setDeckBack(target.id, { template: 'lovearmour', edge: false, faceEdge: false, paper: own, useRev: true });
+  await data.flushPersist();
+  const source = { ...deck('玻璃'), backEdge: true, faceEdge: false, useRev: false,
+    paper: { finish: 'crystal', mode: 'auto', color: '#abcdef', depth: 78, gloss: 0, sample: { color: '#445566' } } };
+  const importFile = async (item, id, raw = false) => {
+    let bytes;
+    if (format === 'ZIP') {
+      if (raw) {
+        const zip = new w.JSZip();
+        zip.file('manifest.json', JSON.stringify(item));
+        bytes = await zip.generateAsync({type:'nodebuffer'});
+      } else bytes = Buffer.from(await (await io.exportZip_(item)).arrayBuffer());
+    } else bytes = Buffer.from(raw ? JSON.stringify(item) : io.buildSingleJson_(item));
+    w.LotFile.getImportBinaryBase64 = () => bytes.toString('base64');
+    toasts.length = 0;
+    io.importTo(id);
+    await waitFor(() => toasts.length, '导入未完成');
+    assert.match(toasts[0], successToast);
+  };
+  await importFile({app:'moka', kind:'moka-deck-v1', deck: {name:'旧包', cards:[{ name: '旧卡' }]}}, target.id, true);
+  const local = () => readMeta(storage).find(d => d.id === target.id);
+  assert.deepEqual(local().paper, own);
+  assert.equal(local().backEdge, false, '追加旧包不能打开原先关闭的立体牌背');
+  assert.equal(local().faceEdge, false);
+  let changes = 0;
+  data.subscribe(() => changes++);
+  await importFile(source, target.id);
+  assert.deepEqual(local().paper, { ...source.paper, sample: own.sample }, '保留本地牌背时随牌背也取本地颜色');
+  assert.equal(local().backEdge, true);
+  assert.equal(local().faceEdge, false);
+  assert.equal(local().useRev, true);
+  assert.equal(changes, 1, '追加卡牌和套用材质一起提交');
+  assert.match(confirms.at(-1).sub, /玻璃/);
+  source.backImage = GIF;
+  await importFile(source, target.id);
+  assert.deepEqual(local().paper, source.paper, '替换牌背时保留文件的取色值');
+  await importFile({ ...source, useRev: true });
+  await importFile({app:'moka',kind:'moka-decks-v1', decks:[{name:'整库',cards:[],paper:own}]}, target.id, true);
+  const reopened = (await boot(storage, idb)).data.listDecks();
+  assert.equal(reopened.length, 3, '仅含一副牌的整库备份也要单独恢复');
+  assert.deepEqual(JSON.parse(JSON.stringify(reopened[1].paper)), source.paper);
+  assert.equal(reopened[1].backEdge, true);
+  assert.equal(reopened[1].faceEdge, false);
+  assert.equal(reopened[1].useRev, true);
+  assert.equal(reopened[1].backImage, GIF);
+  assert.equal(reopened[1].cards[0].image, PNG);
+  assert.equal(reopened[2].backEdge, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(reopened[2].paper)), own);
+}
+
+// 同一份已保存牌组分别走两条文件通路，换一份空存储后再冷启动。
+// 排除本机身份和导出时间，其余字段与原牌逐项比较，不能只比较两种格式彼此相等。
+async function testPortableDeck() {
+  const original = await boot(makeStorage(), makeIdb());
+  const { data, io, w } = original;
+  w.JSZip = require('../www/js/jszip.min.js');
+  const manual = {title:'读牌', sections:[{title:'第一节',body:'说明'}]};
+  const cases = [
+    { finish:'classic', mode:'natural', depth:0, gloss:0, color:'#334455' },
+    { finish:'game', mode:'custom', depth:100, gloss:100, color:'#40645d' },
+    { finish:'crystal', mode:'auto', depth:32, gloss:60, color:'#ccddaa', sample:{color:'#778899'} }
+  ];
+  const snapshot = d => JSON.parse(JSON.stringify({
+    name:d.name, paper:d.paper, backImage:d.backImage, backTemplate:d.backTemplate, backColor:d.backColor,
+    hiRes:d.hiRes, backEdge:d.backEdge, faceEdge:d.faceEdge, useRev:d.useRev, manual:d.manual,
+    cards:d.cards.map(({id,...card}) => ({ ...card, image:card.image || null, imageHi:card.imageHi || null }))
+  }));
+  for (const [i,paper] of cases.entries()) {
+    const src = data.importDeck({
+      name:'往返 '+i, paper, manual, backImage:i === 0 ? null : GIF, backTemplate:i === 0 ? 'lovearmour' : null,
+      backColor:'#19352f', hiRes:true, useRev:i !== 1, backEdge:i !== 0, faceEdge:i !== 2,
+      cards:[
+        {name:'第一张', image:PNG, imageHi:GIF, nameFont:'kai', nameVy:82, kwVy:17, keyword:'逆位', meaning:'第一行\n第二行'},
+        {name:'第二张', image:'assets/deckimg/lovearmour/01.jpg', faceTex:'paper', faceTexA:0, kwOn:false},
+        {name:'第三张', faceText:'无图', symbol:'✧', nameOn:false, color:'#221100'}
+      ]
+    });
+    await data.flushPersist();
+    const files = {
+      JSON: Buffer.from(io.buildSingleJson_(src)),
+      ZIP: Buffer.from(await (await io.exportZip_(src)).arrayBuffer())
+    };
+    for (const [format,file] of Object.entries(files)) {
+      const store=makeStorage(), idb=makeIdb(), target=await boot(store,idb);
+      target.w.JSZip=w.JSZip;
+      target.w.Uint8Array=Uint8Array;
+      target.w.LotFile.getImportBinaryBase64=()=>file.toString('base64');
+      target.io.importTo();
+      await waitFor(()=>target.toasts.length, format+' 导入超时');
+      assert.match(target.toasts[0],successToast);
+      const got=(await boot(store,idb)).data.listDecks()[0];
+      assert.deepEqual(snapshot(got),snapshot(src),format+' '+paper.finish+' 重新打开后字段与原牌一致');
+      assert.notEqual(got.id,src.id);
+      assert.notEqual(got.cards[0].id,src.cards[0].id);
+    }
+  }
+  assert.ok(io.exportBlockReason_({cards:[{imageHi:'ls:missing'}]}),'兜底库图片未读出时也必须提示');
+}
+
+async function testIncompleteZip() {
+  const {data,io,w,toasts}=await boot(makeStorage(),makeIdb());
+  w.JSZip=require('../www/js/jszip.min.js');
+  w.Uint8Array=Uint8Array;
+  const broken=new w.JSZip();
+  broken.file('manifest.json',JSON.stringify({app:'moka',kind:'moka-deck-v1',deck:{
+    name:'缺图',backImagePath:'images/back.png',cards:[{name:'甲'}]
+  }}));
+  const bytes=await broken.generateAsync({type:'nodebuffer'});
+  w.LotFile.getImportBinaryBase64=()=>bytes.toString('base64');
+  io.importTo();
+  await waitFor(()=>toasts.length,'缺图导入超时');
+  assert.equal(data.listDecks().length,0,'ZIP 清单引用了缺失的图片时不写入残缺牌组');
+  assert.match(toasts[0],/图片/);
+}
+
 const cases = [
+  ['三种材质跨存储 JSON 和 ZIP 逐字段往返', testPortableDeck],
+  ['缺图 ZIP 不写入', testIncompleteZip],
+  ...['JSON','ZIP'].map(format => [format + ' 材质导入、旧包追加与整库恢复', () => testMaterialImport(format)]),
   ['IDB 请求成功不等于事务提交（写入及删除）', testTransactions],
   ['写图期间隔离主记录与备份快照，缺图逐字段恢复', testSnapshot],
   ['纸边清理、旧装饰迁移、浅概览及复制/JSON/ZIP 往返', testPaper],

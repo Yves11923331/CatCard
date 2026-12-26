@@ -163,6 +163,7 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
 
   // 牌面阴影：小卡必须是"只留环境层"的平滑阴影，否则亚像素闪烁会回来
   const v3 = fs.readFileSync(path.join(WWW, 'css/v3.css'), 'utf8');
+  const htmlAll = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
   const sm = v3.match(/--card-shadow-sm:\s*([^;]+);/);
   ok(!!sm, '定义了 --card-shadow-sm');
   const px = sm ? (sm[1].match(/(\d+)px/g) || []).map(function (x) { return parseInt(x, 10); }) : [];
@@ -192,7 +193,8 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   ok(!shadowOf('\\.tray-card\\.is-edge'), '选牌台没有额外投影');
   ok(/\.paper-rim\s*\{[^}]*pointer-events:none/.test(v3), '纸边不抢手势');
   ok(/\.paper-rim\s*\{[^}]*z-index:4/.test(v3), '纸边在图层之上');
-  ok(/mask-composite:exclude/.test(v3), '镂空切面不盖住原画');
+  ok(/-webkit-mask:\s*linear-gradient\(to top,[^;]*var\(--depth\)/.test(v3), '侧壁遮罩只显示底端与倾斜侧面');
+  ok(v3.includes('prefers-reduced-motion:no-preference') && v3.includes('cardReflection'), '反光动画尊重减少动态效果设置');
 
   // 牌堆栏：外投影 + is-edge 时叠纸边（2026-10-20 重构：这两样从 .pile-stack
   // 搬到了牌面层 .ps-face 上，舞台本身不再画东西）
@@ -208,11 +210,8 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   ok(lib.includes('D.setDeckBack(currentDeckId, draft)') && lib.includes('D.normalizePaper(deck.paper)'), '保存牌背和工艺草稿');
   ok(!lib.includes('BACK_TPL') && !v3.includes('.is-tpl-'),'通用装饰选择与 CSS 已移除');
   ok(v3.includes('.cb-tpl {'),'保留内置模板');
-  const masks=fs.readFileSync(path.join(WWW,'css/paper-masks.css'),'utf8');
-  for (const name of ['silhouette','fibers']) ok(masks.includes('--cut-'+name+':url(data:image/png;base64,'), '本地撕口遮罩内嵌 '+name);
-  for (const tile of ['paper','velvet','linen','satin']) {
-    ok(v3.includes('paper/'+tile+'.png') && fs.existsSync(path.join(WWW,'assets/paper',tile+'.png')), '纸边静态资产 '+tile);
-  }
+  ok(!htmlAll.includes('paper-masks.css') && !v3.includes('assets/paper/'), '立体风格不再加载撕口或纸纹');
+  ok(v3.includes('.tcard-inner.has-depth::before') && v3.includes('.tcard-inner.has-depth::after'), '翻牌时两侧都有厚度');
 
   // ★ 全项目扫描：grid-template-columns 里的 fr 必须写在 minmax(...) 里。
   //   1fr 其实是 minmax(auto, 1fr) —— 列宽压不到内容 min-content 以下，
@@ -258,7 +257,6 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
      '没有「flex:1 + nowrap 却没写 min-width:0」的元素（长文字会把整行顶开）', badFlex.join(' ｜ '));
 
   // 工具浮层已经撤掉（工具搬到右栏），别只留半套
-  const htmlAll = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
   const tableJs = fs.readFileSync(path.join(WWW, 'js/scenes/table.js'), 'utf8');
   ok(htmlAll.indexOf('id="tray-tools"') === -1, 'index.html 里没有 #tray-tools 了');
   ok(htmlAll.indexOf('id="btn-back-top"') === -1 && htmlAll.indexOf('id="btn-set-origin"') === -1,
@@ -270,7 +268,7 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   //   整条功能退役、防复活探针已清，这里只留正向的那条 ensureOrigin()。
   ok(/function ensureOrigin\(\)/.test(tableJs), '改成自动锚定：ensureOrigin()');
 
-  ok(v3.includes('.paper-rim.rim-cloth') && v3.includes('.paper-rim.rim-torn'), '布包和手撕都有独立切面');
+  ok(['classic','game','crystal'].every(id => v3.includes('.rim-'+id)), '三种立体风格均有样式');
 })();
 
 // ★ 渲染性能守卫（§24 的结论 + 2026-09-18 复查）：
@@ -1168,7 +1166,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(backPage.querySelector('.lib-head #btn-back-save') && backPage.querySelectorAll('.bk-card').length===2 && !backPage.querySelector('#tpl-row'), '顶栏保存、双预览、装饰边框退役');
   ok(!!backPage.querySelector('#tb-seg'), '★ 缩略牌背开关在牌背页（设置页不再有第二处"牌背"）');
   ok(!doc.querySelector('#set-page #tb-seg'), '\u2605 \u8bbe\u7f6e\u9875\u91cc\u6ca1\u6709\u7f29\u7565\u724c\u80cc\u5f00\u5173\uff08\u4e0d\u518d\u6709\u4e24\u5904\u724c\u80cc\uff09');
-  ok(backPage.querySelector('#bk-back .cb-tpl') && backPage.querySelectorAll('[data-cut]').length===3,'内置背图保留，只有三种纸边工艺');
+  ok(backPage.querySelector('#bk-back .cb-tpl') && backPage.querySelectorAll('[data-finish]').length===3,'内置背图保留，只有三种立体风格');
   const plainId = MoKa.data.createDeck('走查-普通牌组').id;
   MoKa.library.goDeck(plainId);
   doc.getElementById('btn-deck-settings').click();      // 必须重进一次设定页才会按新牌组重画
@@ -1178,13 +1176,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   MoKa.data.deleteDeck(plainId);
   const switchEdge=backPage.querySelector('[data-switch=edge]');
   const switchFace=backPage.querySelector('[data-switch=faceEdge]');
-  eq(switchEdge.getAttribute('aria-checked'),'false','Love & Self 默认关闭牌背纸边');
-  eq(switchFace.getAttribute('aria-checked'),'false','Love & Self 默认关闭牌面纸边');
+  eq(switchEdge.getAttribute('aria-checked'),'false','Story & Shadow 默认关闭牌背纸边');
+  eq(switchFace.getAttribute('aria-checked'),'false','Story & Shadow 默认关闭牌面纸边');
   ok(!backPage.querySelector('.bk-stage .paper-rim'), '两面都关时无残留');
   switchEdge.click();
-  ok(backPage.querySelector('#bk-back .rim-straight') && !backPage.querySelector('#bk-face .paper-rim'), '只开牌背');
+  ok(backPage.querySelector('#bk-back .rim-classic') && !backPage.querySelector('#bk-face .paper-rim'), '只开牌背');
   switchFace.click();
-  eq(backPage.querySelectorAll('.bk-stage .rim-straight').length,2,'同一原切纸边展示正反面');
+  eq(backPage.querySelectorAll('.bk-stage .rim-classic').length,2,'同一写实风格展示正反面');
   switchEdge.click();
   ok(!backPage.querySelector('#bk-back .paper-rim') && backPage.querySelector('#bk-face .paper-rim'), '只开牌面');
   switchFace.click();
@@ -1336,8 +1334,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   //   现在两处共用 UI.backThumbInner()。
   (function () {
     const D3 = window.MoKa.data, LIB3 = window.MoKa.library;
-    // ★ 前面【14】组把第一副上桌牌（现为 Love & Self）的牌背点成了「无边框」，这里恢复成它的内置牌背
-    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
+    // ★ 前面【14】组把第一副上桌牌（现为 Story & Shadow）的牌背点成了「无边框」，这里恢复成它的内置牌背
+    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Story & Shadow'; })[0];
     if (_la0) { D3.setDeckBack(_la0.id, { image: null, template: 'lovearmour', color: '#2e5447' }); }
     LIB3.renderHome();
     const boxOf = function (nm) {
@@ -1346,9 +1344,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       })[0];
       return b ? b.querySelector('.deck-box-back') : null;
     };
-    const ag = boxOf('Love & Self');
+    const ag = boxOf('Story & Shadow');
     ok(!!ag && ag.className.indexOf('has-tpl') >= 0 && ag.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-       '★ 牌库：Love & Self 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
+       '★ 牌库：Story & Shadow 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
     const mine = D3.createDeck('走查-我的牌');
     LIB3.renderHome();
     const mb = boxOf('走查-我的牌');
@@ -1356,17 +1354,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 用户自己的牌组仍然是一颗 ✦（内置模板只属于那两副）');
     D3.deleteDeck(mine.id);
     // 选牌台：点 Aegis 那堆 → 小背也得是盾印
-    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
+    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Story & Shadow'; })[0];
     const pileEl = [].slice.call(doc.querySelectorAll('#pile-strip .pile-item')).filter(function (x) {
       return x.dataset.id === agDeck.id;
     })[0];
-    ok(!!pileEl, '（占卜桌上有 Love & Self 那一堆，才验得到小背）');
+    ok(!!pileEl, '（占卜桌上有 Story & Shadow 那一堆，才验得到小背）');
     if (pileEl) {
       pileEl.click();
       T.trayOpen_();
       const car = doc.querySelector('#tray-grid .tray-card');
       ok(!!car && car.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-         '★ 选牌台：Love & Self 那一堆的小牌背画的是玫瑰心结盘');
+         '★ 选牌台：Story & Shadow 那一堆的小牌背画的是玫瑰心结盘');
       T.trayClose();
     }
     // ★ 用户自己放的牌背图：选牌台也要显示（2026-09-20 用户报：「我自己用图片做的牌背
@@ -1412,7 +1410,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
     ok(D4.getThumbBack && D4.setThumbBack, '★ 有 getThumbBack/setThumbBack 这个设置项');
     eq(D4.getThumbBack(), 'own', '★ 默认值是「个性图片」（own）—— 用户报的就是图不显示');
-    const agD = D4.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
+    const agD = D4.listDecks().filter(function (d) { return d.name === 'Story & Shadow'; })[0];
     const cl = D4.cloneDeck(agD.id);
     D4.setDeckBack(cl.id, { image: IMG, template: 'lovearmour', color: '#2e5447' });
     const mine2 = D4.createDeck('走查-素背');   // 既没图也没模板 → 应该一直是 ✦
@@ -1494,11 +1492,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!/\.deck-card \.dc-(bar|band|emblem|img|name|kw|sym)\b/.test(v3s),
        '★★ v3.css 里那套自拼的 .dc-* 规则已删干净（不留第二个真源）');
 
-    // ② Love & Self：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
-    const ag = D5.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
+    // ② Story & Shadow：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
+    const ag = D5.listDecks().filter(function (d) { return d.name === 'Story & Shadow'; })[0];
     LIB5.goDeck(ag.id);
     const agTiles = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
-    ok(agTiles.length === 42, '（Love & Self 42 格：爱情 26 + 自我与人格 16）');
+    ok(agTiles.length === 42, '（Story & Shadow 42 格：爱情 26 + 自我与人格 16）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.tcard-side.tcard-face'); }),
        '★ 每格都是牌面（.tcard-face）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.fc-img'); }),
@@ -1523,7 +1521,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 整栏设了 --card-w/--card-h（量不到时兜底 104；真机上按实际格子宽度）');
 
     // ④ 整面牌面图：插画在、没有层级条
-    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Love & Self'; })[0];
+    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Story & Shadow'; })[0];
     LIB5.goDeck(agDeck5.id);
     const agTiles5 = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
     ok(agTiles5.length > 0 && agTiles5[0].querySelector('.fc-img') && !agTiles5[0].querySelector('.fc-band'),
@@ -1541,7 +1539,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     D5.deleteDeck(mine.id);
   })();
 
-  console.log('\n【15e】三种纸边工艺、自动取色、自定义和旧模板迁移');
+  console.log('\n【15e】三种立体风格、自动取色、自定义和旧模板迁移');
   (function () {
     const api = window.MoKa, d = api.data;
     const temp = d.createDeck('纸边回归');
@@ -1549,8 +1547,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     d.addCard(id, { name:'纸边' });
     api.library.goBack(id,'home');
     const pick = sel => doc.querySelector('#lib-back '+sel).click();
-    for (const cut of ['straight','torn','cloth']) {
-      pick('[data-cut='+cut+']');
+    for (const cut of ['classic','game','crystal']) {
+      pick('[data-finish='+cut+']');
       for (const which of ['back','face']) {
         ok(!!doc.querySelector('#bk-'+which+' .rim-'+cut), '两面均使用真实工艺 '+which+' '+cut);
       }
@@ -1559,20 +1557,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!doc.querySelector('#bk-sample').hidden && doc.querySelector('#bk-sample').textContent.includes('#8A7A3A'), '无图时自动取已有底色');
     pick('[data-mode=custom]');
     ok(!doc.querySelector('#bk-custom').hidden,'自定义展开');
-    const color=doc.querySelector('#bk-color'),grain=doc.querySelector('#bk-grain');
-    color.value='#8c4831'; grain.value='82'; grain.dispatchEvent(new window.Event('input'));
-    for (const stock of ['paper','velvet','satin','linen']) {
-      pick('[data-texture='+stock+']');
-      const rim=doc.querySelector('#bk-face .finish-'+stock);
-      ok(rim && rim.style.getPropertyValue('--stock')==='#8c4831' && rim.style.getPropertyValue('--grain')==='0.82','颜色与强度进入纸边 '+stock);
+    pick('[data-color="#40645d"]');
+    ok(doc.querySelector('#bk-color').value==='#40645d' && doc.querySelector('#bk-face .paper-rim').style.getPropertyValue('--stock')==='#40645d','预设色同步牌面和自定义色板');
+    const color=doc.querySelector('#bk-color'), depth=doc.querySelector('#bk-depth'), gloss=doc.querySelector('#bk-gloss');
+    color.value='#8c4831'; depth.value='82'; gloss.value='38'; gloss.dispatchEvent(new window.Event('input'));
+    for (const which of ['back','face']) {
+      const rim=doc.querySelector('#bk-'+which+' .rim-crystal');
+      ok(rim && rim.style.getPropertyValue('--stock')==='#8c4831' && rim.style.getPropertyValue('--thickness')==='0.82' &&
+        rim.style.getPropertyValue('--gloss')==='0.38','颜色、厚度与光泽进入预览 '+which);
     }
     pick('[data-switch=useRev]'); pick('#btn-back-save');
     const saved=d.findDeck(id);
-    ok(saved.useRev && saved.paper.mode==='custom' && saved.paper.cut==='cloth' && saved.paper.texture==='linen','一次保存工艺、纹理、正逆位');
+    ok(saved.useRev && saved.paper.mode==='custom' && saved.paper.finish==='crystal' && saved.paper.depth===82 && saved.paper.gloss===38,'一次保存风格、参数、正逆位');
     api.library.goBack(id,'home');
-    ok(doc.querySelector('#bk-grain').value==='82' && doc.querySelector('#bk-color').value==='#8c4831','重新打开回显');
+    ok(doc.querySelector('#bk-depth').value==='82' && doc.querySelector('#bk-gloss').value==='38' && doc.querySelector('#bk-color').value==='#8c4831','重新打开回显');
     pick('#btn-back-default'); pick('#btn-back-save');
-    ok(saved.useRev && saved.paper.cut==='straight' && saved.paper.mode==='natural','重置保留正逆位，恢复 A 原切');
+    ok(saved.useRev && saved.paper.finish==='classic' && saved.paper.mode==='natural' && saved.paper.depth===32 && saved.paper.gloss===60,'重置保留正逆位，恢复哑光');
     for (const key of ['frame','double','lozenge','corner','dotted','stripe','diag']) {
       d.setDeckBack(id,{template:key});
       eq(saved.backTemplate,null,'旧装饰已移除 '+key);
@@ -1604,7 +1604,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       // 先正常起一次，拿一份真注册表 + 真实内置牌组数据
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();                 // 装机时建内置牌组（会异步落盘，这里只要内存那份）
-      const builtinName = 'Love & Self';
+      const builtinName = 'Story & Shadow';
       const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === builtinName; });
       ok(!!inner, '（拿内置「' + builtinName + '」当对照，' + (inner ? inner.cards.length : 0) + ' 张）');
       // 造一副"用户自己写的、恰好同名"的牌组：没有身份标记、只有自己两张卡
@@ -1634,7 +1634,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     (function () {
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();
-      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Love & Self'; });
+      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Story & Shadow'; });
       const old = JSON.parse(JSON.stringify(inner));
       delete old.builtinKey;                    // 老装机：那时候还没有这个字段
       const storage = {};

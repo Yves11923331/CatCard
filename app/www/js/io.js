@@ -105,23 +105,16 @@
   }
 
   /* ============ 导出 ============ */
+  function portableDeck(deck) {
+    const fields = { name: deck.name, ...D.deckSettings(deck) };
+    if (deck.manual) fields.manual = deck.manual;
+    return fields;
+  }
   function buildSingleJson(deck) {
     const out = {
       app: 'moka', kind: 'moka-deck-v1', ver: 1, exportedAt: new Date().toISOString(),
-      deck: {
-        name: deck.name,
-        backImage: deck.backImage || null,
-        backTemplate: D.normalizeBackTemplate(deck.backTemplate),
-        paper: D.normalizePaper(deck.paper),
-        backColor: deck.backColor || '#8a7a3a',
-        useRev: !!deck.useRev,
-        hiRes: !!deck.hiRes,
-        backEdge: deck.backEdge !== false,
-        faceEdge: deck.faceEdge !== false,
-        cards: deck.cards
-      }
+      deck: { ...portableDeck(deck), backImage: deck.backImage || null, cards: deck.cards }
     };
-    if (deck.manual) out.deck.manual = deck.manual;
     return JSON.stringify(out);
   }
   // UTF-8 文本 → base64（走二进制通道要用）
@@ -202,20 +195,8 @@
     const manifest = {
       app: 'moka', kind: 'moka-deck-v1', ver: 2, exportedAt: new Date().toISOString(),
       images: {},
-      deck: {
-        name: deck.name,
-        backImagePath: null,
-        backTemplate: D.normalizeBackTemplate(deck.backTemplate),
-        paper: D.normalizePaper(deck.paper),
-        backColor: deck.backColor || '#8a7a3a',
-        useRev: !!deck.useRev,
-        hiRes: !!deck.hiRes,
-        backEdge: deck.backEdge !== false,      // ★ 同 buildSingleJson：纸边开关别再漏
-        faceEdge: deck.faceEdge !== false,
-        cards: []
-      }
+      deck: { ...portableDeck(deck), backImagePath: null, cards: [] }
     };
-    if (deck.manual) manifest.deck.manual = deck.manual;
     put(deck.backImage, manifest.deck, 'backImagePath', manifest.images);
     deck.cards.forEach(function (c) {
       const card = D.clone(c);
@@ -271,14 +252,14 @@
      所以这里给一个明确的判据：**还有标记没补回来就说清楚，别导出一个没有图的空壳。**
      返回 null = 可以导出；返回字符串 = 原因（调用方拿去提示/确认）。 */
   function unhydratedImages(deck) {
-    var n = 0;
     if (!deck) return 0;
-    if (typeof deck.backImage === 'string' && deck.backImage.indexOf('idb:') === 0) n++;
-    (deck.cards || []).forEach(function (c) {
-      if (!c) return;
-      if (typeof c.image === 'string' && c.image.indexOf('idb:') === 0) n++;
-      if (typeof c.imageHi === 'string' && c.imageHi.indexOf('idb:') === 0) n++;
-    });
+    const missing = v => typeof v === 'string' && /^(idb|ls):/.test(v);
+    let n = missing(deck.backImage) ? 1 : 0;
+    for (const card of deck.cards || []) {
+      if (!card) continue;
+      if (missing(card.image)) n++;
+      if (missing(card.imageHi)) n++;
+    }
     return n;
   }
   function exportBlockReason(deck) {
@@ -309,7 +290,7 @@
     UI.confirmDialog({
       icon: '↑',
       title: '导出牌组',
-      sub: '将导出「' + deck.name + '」（' + deck.cards.length + ' 张猫卡' + (deck.backImage ? '，含牌背图' : '') + '）为 ' + fmt + '。\n文件名：' + buildFileName(deck.name, deck.cards.length, canZip ? 'zip' : 'json'),
+      sub: '将导出「' + deck.name + '」（' + deck.cards.length + ' 张猫卡' + (deck.backImage ? '，含牌背图' : '') + '）为 ' + fmt + '。保留材质、立体开关和正逆位设置。\n文件名：' + buildFileName(deck.name, deck.cards.length, canZip ? 'zip' : 'json'),
       okText: '保存并分享'
     }).then(function (ok) {
       if (!ok) return;
@@ -386,81 +367,49 @@
   }
 
   /* ============ 解析(.json 或 .zip) → 统一对象 {kind, decks?} ============ */
+  const MISSING_IMAGE = '牌组包图片缺失或无法读取';
   async function hydrateZip(manifest, zip) {
     // 图片文件补回 dataURL
     const resolvePath = async function (path) {
       if (!path) return null;
       /* ★ 外置资源型：它不在这份 zip 里 —— 它随包走，原样返回即可（对应 exportZip 的 put）。 */
       if (path.indexOf(DECK_ASSET_PREFIX) === 0) return path;
-      try {
-        const f = zip.file(path);
-        if (!f) return null;
-        const b = await f.async('base64');
-        const mime = manifest.images && manifest.images[path] ? manifest.images[path] : mimeOfPath(path);
-        return 'data:' + mime + ';base64,' + b;
-      } catch (e) { return null; }
+      // 清单指定了图却读不到时停止，避免导入空白牌或覆盖目标牌背。
+      const file = zip.file(path);
+      const b64 = file && await file.async('base64');
+      if (!b64) throw new Error(MISSING_IMAGE);
+      const mime = manifest.images && manifest.images[path] ? manifest.images[path] : mimeOfPath(path);
+      return 'data:' + mime + ';base64,' + b64;
     };
     return hydrateManifest(manifest, resolvePath);
   }
 
-  /* 纯逻辑：manifest → {kind,decks}；图片靠 resolvePath(path) 异步补回 dataURL。
-     ★ 抽出来同样是为了能测（JSZip 在 jsdom 里不可用）。 */
+  // 单副和整库共用图片还原逻辑，multi 标记让仅含一副的整库备份也能正确新建。
   async function hydrateManifest(manifest, resolvePath) {
+    // 老清单可能把原图直接放在字段里，优先读取明确给出的包内文件。
+    const image = (path, inline) => path ? resolvePath(path) : inline || null;
+    const multi = manifest.kind === 'moka-decks-v1' && Array.isArray(manifest.decks);
+    if (!multi && !(manifest.kind === 'moka-deck-v1' && manifest.deck)) return null;
     const decks = [];
-    if (manifest.kind === 'moka-deck-v1' && manifest.deck) {
-      const dk = manifest.deck;
-      const back = await resolvePath(dk.backImagePath);
+    for (const dk of multi ? manifest.decks : [manifest.deck]) {
+      const back = await image(dk.backImagePath, dk.backImage);
       const cards = [];
       for (const c of (dk.cards || [])) {
         const card = JSON.parse(JSON.stringify(c));
-        const img = await resolvePath(card.imagePath);
-        const imgHi = await resolvePath(card.imageHiPath);
+        const img = await image(card.imagePath, card.image);
+        const imgHi = await image(card.imageHiPath, card.imageHi);
         delete card.imagePath;
         delete card.imageHiPath;
         card.image = img || null;
         card.imageHi = imgHi || null;
         cards.push(card);
       }
-      decks.push({
-        name: dk.name, backImage: back, backTemplate: D.normalizeBackTemplate(dk.backTemplate),
-        paper: dk.paper == null ? undefined : D.normalizePaper(dk.paper),
-        backColor: dk.backColor || '#8a7a3a',
-        // ★ 这两个牌组级开关以前整段漏了 useRev —— 单个牌组 ZIP 导出再导入，
-        //   「正逆位」设定会静默丢掉。这次一起补齐。
-        useRev: !!dk.useRev,
-        hiRes: !!dk.hiRes,
-        backEdge: dk.backEdge !== false,        // ★ 缺字段的老包 → 按默认"开"
-        faceEdge: dk.faceEdge !== false,
-        manual: dk.manual || null,
-        cards: cards
-      });
-      return { kind: 'decks', decks: decks };
+      // 只还原图片。保留缺省字段，后续由 JSON / ZIP 共用的新建或追加入口处理。
+      const deck = { ...dk, backImage: back, cards };
+      delete deck.backImagePath;
+      decks.push(deck);
     }
-    if (manifest.kind === 'moka-decks-v1' && Array.isArray(manifest.decks)) {
-      for (const d0 of manifest.decks) {
-        const back = await resolvePath(d0.backImagePath);
-        const cards = [];
-        for (const c of (d0.cards || [])) {
-          const card = JSON.parse(JSON.stringify(c));
-          const img = await resolvePath(card.imagePath);
-          const imgHi = await resolvePath(card.imageHiPath);
-          delete card.imagePath;
-          delete card.imageHiPath;
-          card.image = img || null;
-          card.imageHi = imgHi || null;
-          cards.push(card);
-        }
-        decks.push({
-          name: d0.name, backImage: back, backTemplate: D.normalizeBackTemplate(d0.backTemplate),
-          paper: d0.paper == null ? undefined : D.normalizePaper(d0.paper),
-          backColor: d0.backColor || '#8a7a3a', useRev: !!d0.useRev, hiRes: !!d0.hiRes,
-          backEdge: d0.backEdge !== false, faceEdge: d0.faceEdge !== false,
-          manual: d0.manual || null, cards: cards
-        });
-      }
-      return { kind: 'decks', decks: decks };
-    }
-    return null;
+    return { kind: 'decks', decks, multi };
   }
   async function resolvePayload(payload) {
     const diag = { b64len: payload.b64 ? payload.b64.length : -1, txtlen: payload.txt != null ? payload.txt.length : -1, jszip: !!getJZ(), bin: payload.binAvail != null ? payload.binAvail : (binImportCapable() ? 1 : 0), binEmpty: payload.binEmpty || 0, err: '' };
@@ -505,11 +454,49 @@
     }
   }
 
+  // 追加只接收文件明确给出的外观设定。正逆位规则继续使用当前牌组的设置。
+  function appendSettings(cur, deck) {
+    const cfg = {};
+    if (typeof deck.backEdge === 'boolean') cfg.edge = deck.backEdge;
+    if (typeof deck.faceEdge === 'boolean') cfg.faceEdge = deck.faceEdge;
+    if (deck.backImage) {
+      cfg.image = deck.backImage;
+      cfg.template = deck.backTemplate || null;
+      cfg.color = deck.backColor || '#8a7a3a';
+    }
+    if (deck.paper && typeof deck.paper === 'object' && !Array.isArray(deck.paper)) {
+      cfg.paper = D.normalizePaper(deck.paper);
+      if (!cfg.image && cfg.paper.mode === 'auto') {
+        // 文件没带图片时沿用本地牌背，不能把来源牌背的取色也带过来。
+        cfg.paper.sample = D.normalizePaper(cur.paper).sample;
+      }
+    } else if (cfg.image && cur.paper && cur.paper.mode === 'auto') {
+      cfg.paper = D.normalizePaper(cur.paper);
+      delete cfg.paper.sample;
+    }
+    return cfg;
+  }
+
+  function materialSummary(cfg) {
+    const parts = [];
+    if (cfg.paper) {
+      const finish = { classic:'哑光', game:'镭射', crystal:'玻璃' }[cfg.paper.finish];
+      parts.push(finish + ' · 厚度 ' + cfg.paper.depth + '% · 光泽 ' + cfg.paper.gloss + '%');
+    }
+    if (cfg.edge !== undefined) parts.push('立体牌背' + (cfg.edge ? '开' : '关'));
+    if (cfg.faceEdge !== undefined) parts.push('立体牌面' + (cfg.faceEdge ? '开' : '关'));
+    return parts.length ? '整副牌将应用' + parts.join('，') + '。' : '';
+  }
+
   function importTo(targetDeckId) {
     pickPayload(function (payload) {
       resolvePayload(payload).then(function (res) {
         if (!res || !res.ok || !res.obj) {
           const d = (res && res.diag) || {};
+          if (d.err === 'unzip:' + MISSING_IMAGE) {
+            UI.toast('压缩包缺少图片，未导入。请重新导出完整牌组。', 4000);
+            return;
+          }
           UI.toast('解析失败 诊断:bin=' + d.bin + ' 空=' + d.binEmpty + ' b64=' + d.b64len + ' txt=' + d.txtlen + ' jszip=' + (d.jszip ? 1 : 0) + (d.err ? ' ' + d.err : ''));
           return;
         }
@@ -521,7 +508,7 @@
         if (!decks || !decks.length) { UI.toast('文件里没有牌组数据'); return; }
 
         // 旧版“整库备份/多组” → 逐个加入为新牌组(续写不覆盖)
-        if (decks.length > 1 || (decks.length === 1 && obj.kind === 'moka-decks-v1')) {
+        if (decks.length > 1 || obj.kind === 'moka-decks-v1' || obj.multi === true) {
           return UI.confirmDialog({
             icon: '↓', title: '导入牌组',
             sub: '文件含 ' + decks.length + ' 个牌组，将逐个加入为新牌组（不覆盖现有数据，撞名自动加序号）。',
@@ -541,33 +528,20 @@
         const cnt = (deck.cards || []).length;
         const cur = targetDeckId ? D.findDeck(targetDeckId) : null;
         if (cur) {
-          const hasBack = !!(deck.backImage);
+          const cfg = appendSettings(cur, deck);
           return UI.confirmDialog({
             icon: '↓', title: '导入到「' + cur.name + '」',
-            sub: '把文件中的 ' + cnt + ' 张猫卡追加到当前牌组末尾。' + (hasBack ? '文件自带的牌背也会一并应用到本牌组。' : '当前牌组的牌背保持不变。') +
-                 '牌边开关按文件里的设定套用（牌背' + (deck.backEdge !== false ? '开' : '关') + ' / 牌面' + (deck.faceEdge !== false ? '开' : '关') + '）。已存在的卡片不会被改写。',
+            sub: '追加 ' + cnt + ' 张猫卡，保留原卡和正逆位设置。' +
+              (cfg.image ? '换用文件里的牌背图片。' : '保留当前牌背图片。') + materialSummary(cfg),
             okText: '追加'
-          }).then(function (ok) {
+          }).then(async function (ok) {
             if (!ok) return;
-            if (!D.appendCardsToDeck(cur.id, deck.cards || [])) { UI.toast('导入失败：找不到目标牌组'); return; }
-            let extra = '';
-            /* ★ 2026-12-03：追加路径以前只搬卡、**不搬牌组级设定** —— 对方导出时关了纸边，
-               在这边「导入到当前牌组」之后就又变成开的（这正是一条静默回退）。
-               牌边按文件里的布尔值套；牌背只在文件确实带了图时才覆盖。 */
-            const cfg = { edge: deck.backEdge !== false, faceEdge: deck.faceEdge !== false };
-            // 老包没有材质字段，追加时不要覆盖本机已经设置的纸边。
-            if (deck.paper != null) cfg.paper = D.normalizePaper(deck.paper);
-            if (hasBack) {
-              cfg.image = deck.backImage || null;
-              cfg.template = deck.backTemplate || null;
-              cfg.color = deck.backColor || '#8a7a3a';
+            if (cfg.paper && cfg.paper.mode === 'auto' && !cfg.paper.sample) {
+              const back = cfg.image ? cfg : { image:cur.backImage, template:cur.backTemplate, color:cur.backColor };
+              cfg.paper.sample = await new Promise(resolve => UI.samplePaper(back, resolve));
             }
-            try {
-              if (D.setDeckBack(cur.id, cfg)) {
-                extra = hasBack ? '，已套用文件牌背与牌边设定' : '，已套用文件牌边设定';
-              }
-            } catch (e) {}
-            return reportImport('已追加 ' + cnt + ' 张猫卡到「' + cur.name + '」' + extra);
+            if (!D.appendCardsToDeck(cur.id, deck.cards || [], cfg)) { UI.toast('导入失败：找不到目标牌组'); return; }
+            return reportImport('已追加 ' + cnt + ' 张猫卡到「' + cur.name + '」');
           });
         } else {
           const made = D.importDeck(deck);

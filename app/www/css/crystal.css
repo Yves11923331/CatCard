@@ -75,6 +75,10 @@
 #zy-dice-cap { padding: 3px 0 8px; }
 #zy-dice-cap b { font-size: 14px; font-weight: 600; color: var(--ink); letter-spacing: .14em; }
 .cr-result, #cr-palette { width: 100%; }
+/* 投掷前的结果区带提示行，投掷后带 cue，两者高度不同；内容又是垂直居中的，
+   结果区一缩，整块星骰舞台就跟着上下跳（390 屏实测约 6.6px）。
+   钉住最小高度（320/390/768 投掷前实测 86 / 94 / 96px），舞台就不再跳。 */
+.cr-result { min-height: 96px; }
 .cr-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cr-trio small { font-size: 12px; letter-spacing: .1em; color: var(--ink-2); }
 .cr-trio strong { display: block; margin-top: 4px; font-size: clamp(16px, 4.8vw, 20px); }
@@ -87,17 +91,41 @@
   line-height: 1.65;
   text-wrap: balance;
 }
-.cr-body .cr-roll {
-  width: 100%;
-  min-height: 48px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: .12em;
-  border-radius: 16px;
-  color: var(--panel);
-  background: var(--ink);
-  touch-action: manipulation;
+/* 底部操作条：截图 / 投掷 / 词典。侧键沿用神签那颗相机键的语言：
+   46 高、12 圆角、墨线描边、纯图标。中键是实心墨色的主操作。 */
+.cr-bar {
+  flex: none;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, .88);
+  border-top: 1px solid var(--line);
 }
+html[data-ui-theme="dark"] .cr-bar { background: var(--panel); }
+.cr-bar-inner {
+  display: flex; align-items: stretch; gap: 10px;
+  width: 100%; max-width: 490px; margin: 0 auto;
+}
+/* 移出 .cr-body 后要自己把按钮默认样式清掉，否则中键会带回浏览器默认的 2px outset 边框。 */
+.cr-bar button {
+  font: inherit; cursor: pointer; touch-action: manipulation;
+  border: 0; padding: 0; appearance: none; -webkit-appearance: none;
+}
+.cr-bar .cr-shot,
+.cr-bar .cr-lookup {
+  flex: 0 0 54px; min-height: 46px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 12px; border: 1.5px solid var(--ink);
+  background: transparent; color: var(--ink);
+}
+.cr-bar .cr-shot:active, .cr-bar .cr-lookup:active { background: var(--fill); }
+.cr-bar .cr-shot:disabled { opacity: .32; cursor: default; }
+.cr-bar .cr-shot svg, .cr-bar .cr-lookup svg { width: 20px; height: 20px; }
+.cr-bar .cr-roll {
+  flex: 1 1 auto; min-width: 0; min-height: 46px;
+  font-size: 16px; font-weight: 600; letter-spacing: .12em;
+  border-radius: 12px; color: var(--panel); background: var(--ink);
+}
+#crystal-dice.cr-editing .cr-bar,
+#crystal-dice.is-book .cr-bar { display: none; }
 .cr-editing .cr-body { gap: 12px; padding-block: 8px 14px; }
 #crystal-dice.cr-editing .cr-sky { width: min(100%, 28vh); min-width: min(100%,186px); }
 .cr-preview { width: min(44%, 25vh); margin-block: 2vh; }
@@ -163,14 +191,13 @@
 }
 @media (max-height: 460px) and (min-width: 540px) {
   .cr-body { width: min(100%, 740px); display: grid; grid-template-columns: 45% minmax(0, 1fr); }
-  .cr-body .cr-sky { grid-row: 1 / 3; min-width: 0; width: 100%; }
+  .cr-body .cr-sky { min-width: 0; width: 100%; }
 }
 @media (min-width: 760px), (max-height: 460px) and (min-width: 540px) {
   .cr-editing .cr-body { width:min(100%,860px); display:grid; grid-template-columns:minmax(0,1fr) minmax(298px,1.18fr); }
   #crystal-dice.cr-editing .cr-sky, .cr-preview { grid-row:1 / 3; width:100%; min-width:0; justify-self:center; }
   .cr-editing .cr-body { align-content:center; grid-template-rows:auto auto; }
   .cr-preview { width:60%; }
-  .cr-editing .cr-roll { align-self:start; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #crystal-dice[aria-busy="true"] .cr-sky canvas { animation: cr-flight .99s var(--delay) ease-in-out; }
@@ -212,12 +239,7 @@
 .cr-trio button span { display:block; font-size:13px; color:var(--ink-2); margin-top:4px; }
 .cr-trio button strong { display:flex; align-items:center; justify-content:center; gap:5px; }
 .cr-trio button strong::after { content:''; width:6px; height:6px; border:solid var(--ink-2); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
-.cr-trio button:active, .cr-body .cr-lookup:active { background:var(--fill); }
-.cr-body .cr-lookup {
-  display:flex; align-items:center; justify-content:center; gap:7px; border-radius:12px;
-  background:none; color:var(--ink-2); min-height:44px; padding:0 16px; font-size:14px;
-  margin-top:-8px; align-self:center; justify-self:center;
-}
+.cr-trio button:active { background:var(--fill); }
 .cr-book svg, .cr-lookup svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 .cr-book { overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; }
 .cr-book-inner { width:min(100%,520px); margin:0 auto; padding:clamp(12px,4vw,22px); display:grid; gap:16px; }
@@ -256,12 +278,11 @@
   .cr-book-inner { padding:clamp(10px,2.5vw,24px); }
 }
 @media(max-height:460px) and (min-width:540px) {
-  #crystal-dice:not(.cr-editing) .cr-body { grid-template-rows:auto auto auto; align-content:center; }
-  #crystal-dice:not(.cr-editing) .cr-sky { grid-row:1/4; max-width:max(190px,67vh); justify-self:center; }
+  #crystal-dice:not(.cr-editing) .cr-body { align-content:center; }
+  #crystal-dice:not(.cr-editing) .cr-sky { max-width:max(190px,67vh); justify-self:center; }
   .cr-index { position:static; }
   .cr-definition { padding:13px; }
   .cr-term { gap:5px; }
   .cr-term h2 { font-size:17px; }
   .cr-term span:not(.cr-number), .cr-term small { font-size:12px; }
-  .cr-lookup { grid-column:2; }
 }

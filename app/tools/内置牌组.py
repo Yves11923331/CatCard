@@ -803,7 +803,7 @@ DECK_PATCHES = {
     ],
     'lovearmour': [
         ('★ 2026-10-24 新建：由 stories（爱情 25）＋ aegis（防御 35）合并成 60 张；'
-         '2026-12-15 删去弗洛伊德／安娜·克莱因 19 张、改名 Love & Self（42 张）；'
+         '2026-12-15 删去弗洛伊德／安娜／克莱因 19 张、改名 Love & Self（42 张）；2026-12-26 改名 Story & Shadow（oldNames 记 Love & Self，42 张）；'
          '牌面图外置 decks/lovearmour/faces → www/assets/deckimg/lovearmour（gen_lovearmour.py --check）；'
          '牌背沿用原 Amour 的深墨绿玫瑰心结盘（back.svg 跟目录走）；'
          '卡带 styleKey=lovearmour（v3.css 里那条素字光晕）；旧两副已进「不打包.txt」。'
