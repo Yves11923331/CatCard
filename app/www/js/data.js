@@ -864,7 +864,7 @@
   }
   function applyBuiltinDeckFlags(decks, entry) {
     if (!entryHasEdges(entry) || !Array.isArray(decks)) return 0;
-    // Story & Shadow 的关/关只用于新建。旧版没有可靠的手动修改标记，
+    // lovearmour 的关/关只用于新建。旧版没有可靠的手动修改标记，
     // 不能把用户保存的开/开当作旧默认值，在下次启动时再关掉。
     if (entry.key === 'lovearmour') return 0;
     var wantBack = entry.backEdge !== false, wantFace = entry.faceEdge !== false;
