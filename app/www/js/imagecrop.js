@@ -2,7 +2,7 @@
  * 猫卡 · 图片裁剪 (imagecrop.js) —— 基于 Cropper.js
  * ------------------------------------------------------------
  * 用法:
- *   MoKa.imagecrop.open({ onDone(dataURL|null) })   // 比例固定 1:1.5（CARD_RATIO），别再传
+ *   MoKa.imagecrop.open({ onDone(dataURL|null) })   // 默认牌面 2:3；头像传 avatar: true
  *     → 弹系统选图 → 全屏裁剪(可拖拽/双指缩放, 固定比例)
  * ------------------------------------------------------------
  * 依赖: js/cropper.min.js + css/cropper.min.css (本地)
@@ -71,9 +71,9 @@
 
   function open(opts) {
     opts = opts || {};
-    const ratio = opts.ratio || CARD_RATIO;    // 调用方没传就用卡片口径（正常都不传）
+    const avatar = opts.avatar === true;
+    const ratio = avatar ? 1 : (opts.ratio || CARD_RATIO);
     const onDone = opts.onDone || function () {};
-    const hi = false;                // ★ 2026-10-11：高清大图下架，恒为 false（参数保留仅为兼容旧调用）
 
     // 1. 选图
     const inp = document.createElement('input');
@@ -81,12 +81,13 @@
     inp.accept = 'image/*';
     inp.style.display = 'none';
     document.body.appendChild(inp);
+    inp.addEventListener('cancel', function () { inp.remove(); onDone(null); }, {once:true});
     inp.addEventListener('change', function () {
       const f = inp.files && inp.files[0];
       inp.remove();
       if (!f) { onDone(null); return; }
       const rd = new FileReader();
-      rd.onload = function () { startCrop(rd.result, ratio, onDone, hi); };
+      rd.onload = function () { startCrop(rd.result, ratio, onDone, avatar); };
       rd.onerror = function () { UI.toast('读取图片失败'); onDone(null); };
       rd.readAsDataURL(f);
     });
@@ -96,7 +97,7 @@
   /* 当前正在开着的裁剪器（同一时刻只有一个）。系统返回键通过它"取消"这次裁剪。 */
   var activeCancel = null;
 
-  function startCrop(src, ratio, onDone, hi) {
+  function startCrop(src, ratio, onDone, avatar) {
     const root = document.getElementById('overlay-root');
 
     // 遮罩 + 裁剪框(iframe 无需; 全屏)
@@ -114,6 +115,7 @@
         '</div>' +
       '</div>';
     root.appendChild(mask);
+    if (avatar) mask.querySelector('.crop-hint').textContent = '头像 · 拖动或双指缩放';
 
     const img = mask.querySelector('#crop-image');
     const holder = mask.querySelector('.crop-holder');
@@ -140,9 +142,12 @@
        返回 true = "我吃掉这次返回"（等价于点「取消」），别把下面的页面一层层退掉。 */
     function selfCancel() { if (doneCalled) return false; closeAnd(null); return true; }
     activeCancel = selfCancel;
+    mask.querySelector('.crop-cancel').addEventListener('click', selfCancel);
+    mask.addEventListener('click', function (e) { if (e.target === mask) selfCancel(); });
 
     // 把 mount 逻辑提成函数, 确保 onload/缓存图都走这里
     function mount() {
+      if (doneCalled) return;
       if (!window.Cropper) { UI.toast('裁剪组件未加载'); closeAnd(null); return; }
       if (cropper) return; // 已初始化(缓存图再次触发)
       try {
@@ -182,19 +187,16 @@
       window.addEventListener('resize', fit);
       detachFit = function () { window.removeEventListener('resize', fit); };
 
-      mask.querySelector('.crop-cancel').addEventListener('click', function () { closeAnd(null); });
-      mask.addEventListener('click', function (e) { if (e.target === mask) closeAnd(null); });
-
       mask.querySelector('.crop-done').addEventListener('click', function () {
         if (!cropper) { UI.toast('裁剪器尚未就绪，请稍候'); return; }
         let out = null, hiOut = null;
         try {
-          const ow = outWidth();
+          const ow = avatar ? 256 : outWidth();
           const oh = Math.round(ow / ratio);
           const canvas = getCroppedCanvas(cropper, ow, oh);
           if (!canvas) { UI.toast('生成失败：裁剪结果为空'); return; }
           out = canvas.toDataURL('image/jpeg', 0.90);
-          if (!out) { UI.toast('生成失败：输出为空'); return; }
+          if (!out || out === 'data:,') { UI.toast('生成失败：输出为空'); return; }
           /* 高清大图已取消（见上面 HI_W 的说明）：output 就是最终牌面，查看器够用。 */
         } catch (e) {
           console.error('[裁剪导出失败]', e);
@@ -207,12 +209,13 @@
 
     img.addEventListener('load', mount);
     img.addEventListener('error', function () {
+      if (doneCalled) return;
       UI.toast('图片无法显示');
       closeAnd(null);
     });
     img.src = src;
     // 若图片已缓存且已 complete, load 不会再触发 → 手动 mount
-    if (img.complete) mount();
+    if (img.complete && img.naturalWidth) mount();
   }
 
   global.MoKa = global.MoKa || {};

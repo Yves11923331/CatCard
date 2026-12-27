@@ -11,17 +11,8 @@
   function syncThemeBtn() {
     const b = document.getElementById('btn-theme');
     if (!b) return;
-    const dark = currentTheme() === 'dark';
-    /* ★ 2026-10-15：这颗按钮在 HTML 里是 role="switch" —— 那就**必须**有 aria-checked，
-       否则读屏软件只能念出"切换深浅主题"、念不出"现在是开还是关"（同项目里
-       牌库那个 .deck-check 一直是有 aria-checked 的，只有这里漏了）。
-       状态的唯一真源是 html[data-ui-theme]，所以在这里跟着它一起写。 */
-    b.setAttribute('aria-checked', dark ? 'true' : 'false');
-    // ★ 2026-09-18：主题按钮改成了两个内联 SVG（月亮 / 太阳），
-    //   由 CSS 按 html[data-ui-theme] 切换显示 —— 这里**绝对不能再写 textContent**，
-    //   写一次就把两个 svg 抹掉，而且不报错（这种"静默失效"最难查）。
-    if (b.querySelector('svg')) return;
-    b.textContent = dark ? '☀' : '☾';   // 兜底：万一结构被换回纯文字
+    // 图标和读屏共用同一个开关状态。
+    b.setAttribute('aria-checked', String(currentTheme() === 'dark'));
   }
   function applyTheme() {
     let t = 'light';
@@ -61,8 +52,17 @@
   function gotoScene(name) {
     if (!scenes.includes(name)) return;
     if (currentScene === 'library' && name !== 'library') global.MoKa.library?.clearShopOrigin?.();
-    if (name !== currentScene) global.MoKa.sounds?.clear();
+    if (name !== currentScene) {
+      if (currentScene === 'table') global.MoKa.table?.leaveTable?.();
+      global.MoKa.fan?.closeActive();
+      global.MoKa.sounds?.clear();
+    }
     currentScene = name;
+    // 先决定底栏占位，再让两张桌测量视口，否则切换后落牌会偏半个底栏。
+    const tb = document.getElementById('tabbar');
+    if (name !== 'lots' && name !== 'dice' && name !== 'chat' && name !== 'zhouyi' && name !== 'shop') {
+      if (tb) tb.style.display = '';
+    } else if (tb) tb.style.display = 'none';
     document.querySelectorAll('.scene').forEach(function (s) {
       s.classList.toggle('is-active', s.dataset.scene === name);
     });
@@ -114,21 +114,6 @@
     /* 周易页那颗骰子同理：离开周易就停掉它的 3D 渲染循环（不停会在隐藏画布上一直渲染→丢上下文） */
     if (name !== 'zhouyi' && global.MoKa.zhouyiDice && global.MoKa.zhouyiDice.stop) {
       global.MoKa.zhouyiDice.stop();
-    }
-    // 离开占卜桌时，把"往右拉这条线"的首次提示收掉并记为看过
-    // （不记的话，每次切回占卜桌都会再弹一次，就成骚扰了）
-    const etl = document.getElementById('et-layer');
-    if (etl && !etl.classList.contains('is-hidden') &&
-        global.MoKa.table && global.MoKa.table.closePullTut) {
-      global.MoKa.table.closePullTut(true, true);   // 切场景：强制收（不受 5 秒锁影响）
-    }
-    // 神签 / 星骰 / 对话 / 周易 / 商店 自己不带底部栏（都从抽屉进、顶栏已有返回，底栏留着重叠）
-    if (name !== 'lots' && name !== 'dice' && name !== 'chat' && name !== 'zhouyi' && name !== 'shop') {
-      const tb = document.getElementById('tabbar');
-      if (tb) tb.style.display = '';
-    } else {
-      const tb = document.getElementById('tabbar');
-      if (tb) tb.style.display = 'none';      // 这些场景不显示通用底栏
     }
     // 牌库页有自己的页面栈(首页/牌组/编辑), 保持原状即可
   }

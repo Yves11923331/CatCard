@@ -16,6 +16,9 @@
   <link rel="stylesheet" href="css/builtin-decks.css">
   <link rel="stylesheet" href="css/zhouyi.css">
   <link rel="stylesheet" href="css/crystal.css">
+  <link rel="stylesheet" href="css/finishes.css">
+  <link rel="stylesheet" href="css/chat.css">
+  <link rel="stylesheet" href="css/fan.css">
   <!-- 启动页（方案 A「浮牌」）。单独一层、单独一个文件，删掉这一行 + body 里的 #splash
        + js/splash.js 就把启动页整体去掉，主界面不受影响。 -->
   <link rel="stylesheet" href="css/splash.css">
@@ -137,27 +140,38 @@
           <span id="table-deck-name" class="table-deck-name" aria-live="polite"></span>
         </div>
         <div class="table-tools">
-          <!-- 主题：两个内联 SVG（月亮 / 太阳），由 CSS 按 html[data-ui-theme] 切换显示。
-               ★ 别再用 ☾ ☀ 那两个文字字形 —— 不同机型字形不一样，还可能被当 emoji 渲染成彩色。
-               ★ 也别往这个按钮里写 textContent（会把这俩 svg 抹掉，见 app.js 的 syncThemeBtn）。
-               顶栏不放「重来」和「回到起点」（2026-09 起）：右侧栏整条删掉了，重来搬进左边缘拉线抽屉。 -->
-          <!-- 模式：一颗按钮循环「开放 → 固牌 → 固界」。
-               三档都压成 2 个字（原来 开放/牌固定/界固定 是 2/3/3，不齐）；
-               图标跟着当前档位变，且和月亮同一套线（24 viewBox / stroke 1.9 / 圆角端点）。
-               ★ applyTableMode() 只写 #mode-label 和 #mode-ico，不要写整个按钮的 textContent。 -->
-          <button id="btn-nav-lock" class="mode-btn" type="button" title="点一下切换模式">
-            <span class="mb-ico" id="mode-ico" aria-hidden="true"></span><span id="mode-label">固界</span>
+          <button id="btn-nav-lock" class="table-icon-btn" type="button" aria-pressed="true" aria-label="锁定桌面视角">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="lock-closed" d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/>
+              <path class="lock-open" d="M7.5 10V7a4.5 4.5 0 0 1 8.9-1"/>
+              <rect x="4.5" y="10" width="15" height="11" rx="3"/>
+              <path d="M12 14.5v2"/>
+            </svg>
           </button>
-          <button id="btn-theme" class="theme-sw" type="button" role="switch" aria-checked="false" title="切换深浅主题" aria-label="切换深浅主题">
-            <span class="ts-knob"></span>
-            <span class="ts-ico ts-moon" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 14.2A8.2 8.2 0 0 1 9.8 3.6 8.6 8.6 0 1 0 20.4 14.2z"/></svg></span>
-            <span class="ts-ico ts-sun" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.1"/><path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg></span>
+          <button id="btn-theme" class="table-icon-btn" type="button" role="switch" aria-checked="false" aria-label="深色主题">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g class="theme-sun">
+                <circle cx="12" cy="12" r="4.7"/>
+                <path d="M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+                <g fill="currentColor" stroke="none">
+                  <circle cx="12" cy="12" r="1.5"/>
+                  <path d="M12 .6 13.3 4 12 5.4 10.7 4ZM12 23.4 10.7 20 12 18.6 13.3 20ZM.6 12 4 10.7 5.4 12 4 13.3ZM23.4 12 20 13.3 18.6 12 20 10.7Z"/>
+                </g>
+              </g>
+              <g class="theme-moon">
+                <path d="M10 2.8a9.35 9.35 0 1 0 11.2 11.4A8.5 8.5 0 0 1 10 2.8Z"/>
+                <g fill="currentColor" stroke="none">
+                  <path d="M16.4 3c.5 3.1 1.2 3.9 4.1 4.4-2.9.5-3.6 1.3-4.1 4.4-.5-3.1-1.2-3.9-4.1-4.4 2.9-.5 3.6-1.3 4.1-4.4Z"/>
+                  <circle cx="21" cy="3" r="1"/>
+                </g>
+              </g>
+            </svg>
           </button>
         </div>
       </header>
 
       <div id="playfield" class="playfield">
-        <p id="field-tip" class="field-empty-tip">点牌堆切换 · 再点抽一张</p>
+        <p id="field-tip" class="field-empty-tip">轻点抽牌 · 长按展开牌扇</p>
         <div id="desk-canvas" class="desk-canvas">
         </div>
 
@@ -179,10 +193,11 @@
         <div id="et-layer" class="et-layer is-hidden" aria-hidden="true">
           <div class="et-scrim" id="et-scrim"></div>
           <div class="et-ring" aria-hidden="true"></div>
-          <div class="et-card" id="et-card">
-            <div class="et-title">往右拉这条线</div>
-            <div class="et-desc">桌面上的操作（收牌 · 重来）藏在这个抽屉里，拉出来才看得到。</div>
-            <button id="et-ok" class="et-ok" type="button">知道了</button>
+          <div class="et-card et-sheet" id="et-card" role="dialog" aria-labelledby="et-title">
+            <div class="et-step">第一步 · 1/2</div>
+            <h2 class="et-title" id="et-title">往右拉这条线</h2>
+            <div class="et-desc">从牌桌左边缘往右拉，打开「桌面」抽屉。想收牌、重新洗牌时，点里面的「重来」。</div>
+            <button id="et-ok" class="et-ok" type="button">下一步：牌桌手势</button>
           </div>
         </div>
       </div>
@@ -192,12 +207,6 @@
       <div class="pile-strip-wrap">
         <div id="pile-strip" class="pile-strip" role="group" aria-label="牌堆"></div>
       </div>
-
-      <!-- 选牌台按钮：点一下 = 进选牌台（就这一件事，没有隐藏手势） -->
-      <button id="btn-tray" class="tray-btn" type="button" title="选牌台" aria-label="选牌台">
-        <span class="tray-btn-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="12" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/></svg></span>
-        <span id="tray-btn-count" class="tray-btn-count">0</span>
-      </button>
 
       <!-- 「桌面」抽屉：由左边缘那条拉线拉出来（2026-09-18）
            ★ 沿革：右侧栏原本是 起点 / 定位 / 重来 —— 定位搬到顶栏、起点改成全自动，
@@ -215,20 +224,8 @@
         </div>
       </div>
 
-      <!-- 全屏半透明选牌台 -->
       <div id="tray-layer" class="tray-layer is-hidden">
-        <div class="tray-top">
-          <div class="tray-title">
-            <span id="tray-title-text">选牌台</span>
-          </div>
-          <div class="tray-head-btns">
-            <!-- 「洗牌」按钮已去掉：进 App / 重来之后第一次点开选牌台会自动洗一次（见 table.js 的 autoShuffleIfNeeded） -->
-            <button id="btn-tray-close" class="tray-btn-mini" type="button">✕ 收起</button>
-          </div>
-        </div>
-        <div id="tray-scroll" class="tray-scroll">
-          <div id="tray-grid" class="tray-grid"></div>
-        </div>
+        <div id="tray-grid" class="tray-grid" role="group" aria-label="左右滑动，点牌或拖出，长按中间收起"></div>
       </div>
 
       <!-- 引导覆盖层 -->
@@ -268,16 +265,6 @@
           <div class="zy-title">周易<span id="zy-table-deck-name" class="zy-title-sub" aria-live="polite"></span></div>
         </div>
         <div class="table-tools">
-          <!-- 主题：两个内联 SVG（月亮 / 太阳），由 CSS 按 html[data-ui-theme] 切换显示。
-               ★ 别再用 ☾ ☀ 那两个文字字形 —— 不同机型字形不一样，还可能被当 emoji 渲染成彩色。
-               ★ 也别往这个按钮里写 textContent（会把这俩 svg 抹掉，见 app.js 的 syncThemeBtn）。
-               顶栏不放「重来」和「回到起点」（2026-09 起）：右侧栏整条删掉了，重来搬进左边缘拉线抽屉。 -->
-          <!-- 模式：一颗按钮循环「开放 → 固牌 → 固界」。
-               三档都压成 2 个字（原来 开放/牌固定/界固定 是 2/3/3，不齐）；
-               图标跟着当前档位变，且和月亮同一套线（24 viewBox / stroke 1.9 / 圆角端点）。
-               ★ applyTableMode() 只写 #mode-label 和 #mode-ico，不要写整个按钮的 textContent。 -->
-          <!-- 周易页：这两颗是这一页自己的（原来那两颗「固界/固牌」「深浅主题」已按用户要求删除：
-               前者在副本里根本没接线 = 死按钮，后者这一页不需要） -->
           <!-- ★ 2026-11-17：按用户拍板的「方案 A · 极简线性对」符号化（预览-周易-20261117/README.md §3）。
                纯线稿、viewBox 24、stroke 1.7；不铺底、不画框，和左上那颗「‹ 返回」同一套语言。
                ⚠ #zy-dice-hint 必须留在 DOM 里：zhouyi.js 的 setYao()/clearYao()（214/234 行）一直往里写
@@ -294,7 +281,7 @@
       </header>
 
       <div id="zy-playfield" class="playfield">
-        <p id="zy-field-tip" class="field-empty-tip">点牌堆切换 · 再点抽一张</p>
+        <p id="zy-field-tip" class="field-empty-tip">轻点抽牌 · 长按展开牌扇</p>
         <div id="zy-desk-canvas" class="desk-canvas">
         </div>
 
@@ -330,12 +317,6 @@
         <div id="zy-pile-strip" class="pile-strip" role="group" aria-label="牌堆"></div>
       </div>
 
-      <!-- 选牌台按钮：点一下 = 进选牌台（就这一件事，没有隐藏手势） -->
-      <button id="zy-btn-tray" class="tray-btn" type="button" title="选牌台" aria-label="选牌台">
-        <span class="tray-btn-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="12" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/></svg></span>
-        <span id="zy-tray-btn-count" class="tray-btn-count">0</span>
-      </button>
-
       <!-- 「桌面」抽屉：由左边缘那条拉线拉出来（2026-09-18）
            ★ 沿革：右侧栏原本是 起点 / 定位 / 重来 —— 定位搬到顶栏、起点改成全自动，
              最后一颗「重来」也不再独占一栏，搬进这里（右栏整个删掉）。
@@ -352,20 +333,8 @@
         </div>
       </div>
 
-      <!-- 全屏半透明选牌台 -->
       <div id="zy-tray-layer" class="tray-layer is-hidden">
-        <div class="tray-top">
-          <div class="tray-title">
-            <span id="zy-tray-title-text">选牌台</span>
-          </div>
-          <div class="tray-head-btns">
-            <!-- 「洗牌」按钮已去掉：进 App / 重来之后第一次点开选牌台会自动洗一次（见 table.js 的 autoShuffleIfNeeded） -->
-            <button id="zy-btn-tray-close" class="tray-btn-mini" type="button">✕ 收起</button>
-          </div>
-        </div>
-        <div id="zy-tray-scroll" class="tray-scroll">
-          <div id="zy-tray-grid" class="tray-grid"></div>
-        </div>
+        <div id="zy-tray-grid" class="tray-grid" role="group" aria-label="左右滑动，点牌或拖出，长按中间收起"></div>
       </div>
 
       <!-- 引导覆盖层 -->
@@ -507,7 +476,7 @@
   <!-- 通用遮罩 + 对话框容器 -->
   <div id="overlay-root" class="overlay-root"></div>
 
-  <div id="toast" class="toast is-hidden"></div>
+  <div id="toast" class="toast is-hidden" role="status" aria-atomic="true"></div>
 
   <!-- 星骰 C「星芒余韵」、牌桌拟音、周易 A 短版。预加载本地声源，无需跨文件 fetch。 -->
   <audio id="star-dice-audio" preload="auto" src="assets/audio/star-dice.mp3"></audio>
@@ -518,7 +487,7 @@
   <audio id="drop-2-audio" preload="auto" src="assets/audio/drop-2.mp3"></audio>
   <audio id="flip-audio" preload="auto" src="assets/audio/flip.mp3"></audio>
   <audio id="turn-audio" preload="auto" src="assets/audio/turn.mp3"></audio>
-  <audio id="undo-audio" preload="auto" src="assets/audio/undo.mp3"></audio>
+  <audio id="undo-audio" preload="none" src="assets/audio/undo.mp3"></audio>
   <audio id="shuffle-audio" preload="auto" src="assets/audio/shuffle.mp3"></audio>
   <audio id="zhouyi-audio" preload="auto" src="assets/audio/zhouyi-dice.mp3"></audio>
 
@@ -543,6 +512,9 @@
   <script src="js/cropper.min.js"></script>
   <script src="js/imagecrop.js"></script>
   <script src="js/sounds.js"></script>
+  <script src="js/fan.js"></script>
+  <script src="js/viewer.js"></script>
+  <script src="js/gesture-guide.js"></script>
   <script src="js/scenes/table.js"></script>
   <script src="js/scenes/zhouyi-table.js"></script>
   <script src="js/scenes/library.js"></script>
@@ -550,7 +522,9 @@
   <script src="js/scenes/settings.js"></script>
   <script src="js/scenes/lots.js"></script>
   <script src="js/dice-lexicon.js"></script>
+  <script src="js/astro-guide.js"></script>
   <script src="js/dice-shot.js"></script>
+  <script src="js/dice-motion.js"></script>
   <script src="js/scenes/dice.js"></script>
   <script src="js/scenes/chat.js"></script>
   <script src="js/scenes/zhouyi.js"></script>
@@ -592,6 +566,8 @@
     // 返回 true = "我关掉了一个浮层"，原生就不退出应用
     (function () {
       function closeTopmost() {
+        // 原生 dialog 位于浏览器顶层；还没弹出时只撤销排期，不吃掉这次返回。
+        if (window.MoKa && window.MoKa.gestureGuide && window.MoKa.gestureGuide.back()) return true;
         /* ★ 2026-09-21：裁剪器（imagecrop）挂的是 .crop-mask，不是 .modal-mask ——
            系统返回键原来完全看不见它：裁剪页全屏时按返回，返回键被吃掉（返回 true）却没关掉裁剪，
            而是把**下面的牌库页**一层层退掉（实测：lib-card → lib-deck），刚敲的名字/牌义全丢。
@@ -605,7 +581,7 @@
         if (dw && !dw.classList.contains('is-hidden')) {
           if (window.MoKa && window.MoKa.app && window.MoKa.app.closeDrawer) { window.MoKa.app.closeDrawer(); return true; }
         }
-        // 首次进桌的「往右拉这条线」提示（比抽屉更浅，先收它）
+        // 第一步锁满后直接翻到手势图；这次返回到此为止。
         var et = document.getElementById('et-layer');
         if (et && !et.classList.contains('is-hidden')) {
           try { window.MoKa.table.closePullTut(); return true; } catch (e) {}
@@ -629,11 +605,7 @@
             return true;
           } catch (e) {}
         }
-        var tray = document.getElementById('tray-layer');
-        if (tray && !tray.classList.contains('is-hidden')) {
-          var tc = document.getElementById('btn-tray-close');
-          if (tc) { try { tc.click(); return true; } catch (e) {} }
-        }
+        if (window.MoKa.fan && window.MoKa.fan.closeActive()) return true;
         var cover = document.getElementById('table-cover');
         if (cover && !cover.classList.contains('is-hidden')) {
           try { window.MoKa.table.hideCover(); return true; } catch (e) {}
@@ -644,7 +616,10 @@
         return false;
       }
       window.catcardBack = function () { try { return closeTopmost(); } catch (e) { return false; } };
-      window.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeTopmost(); });
+      // 浏览器默认的 Escape 会再取消刚打开的 dialog；长按也只退一层。
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && (e.repeat || closeTopmost())) e.preventDefault();
+      });
     })();
   </script>
 </body>

@@ -106,25 +106,50 @@
     });
     ready.add(part.sha256);
   }
+  function loadOriginal(img, url) {
+    if (img.decode) { img.src = url; return img.decode(); }
+    return new Promise((resolve, reject) => {
+      const finish = e => {
+        img.removeEventListener('load',finish);
+        img.removeEventListener('error',finish);
+        if (e.type === 'load') resolve(); else reject();
+      };
+      img.addEventListener('load',finish);
+      img.addEventListener('error',finish);
+      img.src = url;
+    });
+  }
   // 按原有预览图匹配，不按牌名、当前次序或动态 id 匹配。换图后不再命中。
   async function upgrade(root, card, full) {
     if (!card || typeof card.image !== 'string' || !card.image.startsWith('data:image/webp;')) return;
     const img = root.querySelector('.fc-img img');
     if (!img) return;
+    const preview = img.getAttribute('src');
+    if (preview !== card.image) return;
     try {
       await loaded;
       if (!ready.size || !img.isConnected) return;
       const key = M.data.imgHash(card.image);
       if (!known.has(key)) return;
       const r = (await db()).transaction('images').objectStore('images').get(key);
-      r.onsuccess = () => {
+      r.onsuccess = async () => {
         if (!r.result || !img.isConnected) return;
-        const url = URL.createObjectURL(r.result);
-        const release = () => URL.revokeObjectURL(url);
-        img.onload = () => { release(); img.onload = img.onerror = null; };
-        img.onerror = () => { release(); img.onload = img.onerror = null; img.src = card.image; };
-        if (full) img.style.objectFit = 'contain';
-        img.src = url;
+        // 不把翻动中的可见图当作解码缓冲。成功后才原位换图，失败或已经离开就保留预览。
+        let url;
+        try {
+          url = URL.createObjectURL(r.result);
+          const next = new Image();
+          await loadOriginal(next,url);
+          if (!next.naturalWidth || !img.isConnected || !root.contains(img) || img.getAttribute('src') !== preview) return;
+          const fit = img.style.objectFit;
+          if (full) img.style.objectFit = 'contain';
+          try {
+            await loadOriginal(img,url);
+          } catch (_) {
+            if (img.getAttribute('src') === url) { img.style.objectFit = fit; img.src = preview; }
+          }
+        } catch (_) { /* 保持原预览 */ }
+        finally { if (url) URL.revokeObjectURL(url); }
       };
     } catch (_) { /* 缓存不可读仍可使用基本牌面 */ }
   }

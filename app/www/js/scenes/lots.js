@@ -139,7 +139,7 @@
        · 新装机：直接把内置包当当前包，打开就有签可抽；
        · 老装机：**缺了才补**（追加成新包，不动你现有的包、也不抢你当前选的那个）；
        · 用户删过 → 再不塞回来（localStorage 的 moka.lots.seed 标记，删了就是不要了）；
-       · 同名包已存在（哪怕内容不一样）→ 一个字都不动。
+       · 同名包已存在 → 不覆盖；仅对能逐字确认的旧版整包做一次迁移。
      想再要回来：设置 → 神签 →「恢复内置签文包」。 */
   const K_SEED = 'moka.lots.seed';
   /* ★ 内置包改过名：本机那条旧名就地改成新名、并换成新版内容（一次性，跑过就打标记）。
@@ -167,6 +167,32 @@
   function builtinPacks() {
     const B = (global.MoKaBuiltinLots || []);
     return Array.isArray(B) ? B.filter(function (x) { return x && x.name && Array.isArray(x.lots) && x.lots.length; }) : [];
+  }
+  // 只迁移 398 原厂的整包：七处旧文 + 其余 505 条都须逐字且同序相等。
+  // 不凭包名猜身份；删过、增补、重排、编辑、重名的都不动，写入失败可重试。
+  function refreshPhrases398() {
+    const flag = 'moka.lots.phrases398';
+    try { if (localStorage.getItem(flag)) return; } catch (_) { return; }
+    const source = builtinPacks().find(b => b.name === '一条字句');
+    if (!source || source.lots.length !== 512) return;
+    const all = packs();
+    if (isBroken()) return;
+    const found = all.filter(p => p.name === source.name);
+    const old = {
+      "89": "年久失修的铠甲多处破损，曾经坚锐的巨戟锋蚀刃锈。但爱国者永不动摇，绝不退缩，从不怜悯。他与命运较量许久，他要割开命运的咽喉。战士应当视死如归。—— 罗德岛，我将进军！",
+      "122": "“如果你们的目标是培养一名会计，那么请让他考满分，因为那一分之差代表着算错账的损失。”\n\n“但如果你们想培养的是数学家·····”\n\n“满分，是最不重要的东西。甚至，它是天才的毒药。”",
+      "159": "深藏于脑海的碎片化印象，有着强烈的影响力。我对母亲的印象，她是一个面色冷漠，让我感受危机与不安，不知其喜怒的女人。而这样的形象，在我少年时期，与我的老师重合，在我的青年时期，与我的恋人重合。",
+      "162": "它让你先拥有了「超越性」，现在才有余力去拥抱「现实性」。",
+      "184": "汉初时期，大家都找不准自己的位置。包括但不限于刘邦不知道皇帝怎么当，一会封诸侯一会搞统一，平诸侯，迁都关中，迁民长安，和亲匈奴，定礼仪，裁军减赋，短短的时间内做了太多事。\n吕雉不知道皇后怎么当，大家也不知道怎么对待皇后，皇后权力该多大，只当是家天下，大哥刘邦死后大嫂说了算，因此有了吕后专制。现实导向。」",
+      "211": "傲娇已经过啦。\n「占得，傲娇尚未过时。」",
+      "225": "真是有趣啊，挚友变成仇敌。真是高明啊，令■■一时也落了下风。你确实拥有某种天赋，隐藏敌意，令■卸下了防备。"
+    };
+    if (found.length === 1 && found[0].lots.length === source.lots.length &&
+        found[0].lots.every((s,i) => s === (old[i] || source.lots[i]))) {
+      const next = all.map(p => p === found[0] ? {...p, lots: source.lots.slice()} : p);
+      if (!putPacks(next)) return;
+    }
+    try { localStorage.setItem(flag, '1'); } catch (_) {}
   }
   function seedBuiltin() {
     const B = builtinPacks();
@@ -560,6 +586,7 @@
   function init() {
     migrateRenamed();                   // ★ 内置包改过名的：本机那条就地改名（一次性）
     seedBuiltin();                      // ★ 内置签文包：新装机铺上、老装机缺了才补（见上面注释）
+    refreshPhrases398();
     page = document.getElementById('lots-page');
     // #lots-page 是常驻元素（只换 innerHTML），监听器只能在这里挂一次，
     // 否则每次渲染都会再挂一个（切几次页面就叠几个）

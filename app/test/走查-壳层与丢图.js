@@ -22,7 +22,7 @@ function group(name) { console.log('\n== ' + name); }
 (async function () {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
   const FILES = ['js/idb.js', 'js/builtin-decks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/jszip.min.js', 'js/io.js', 'js/lot-shot.js',
-    'js/cropper.min.js', 'js/imagecrop.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js',
+    'js/cropper.min.js', 'js/imagecrop.js', 'js/fan.js', 'js/viewer.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js',
     'js/scenes/settings.js', 'js/scenes/lots.js'];
 
   group('1. 回归：用户自己的牌组不该被盖上符号（用真实导出文件）');
@@ -142,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '398'/.test(setjs), '设置页显示构建号 BUILD = 398');
+    ok(/const BUILD = '411'/.test(setjs), '设置页显示构建号 BUILD = 411');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -156,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '3\.4\.3'/.test(setjs), '版本名 3.4.3（构建号只增不减）');
+    ok(/const VERSION = '3\.5\.12'/.test(setjs), '版本名 3.5.12（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
@@ -170,6 +170,25 @@ function group(name) { console.log('\n== ' + name); }
     const appJs = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
     ok(/getElementById\('drawer-ver'\)/.test(appJs) && /settings\.VERSION/.test(appJs) && /settings\.BUILD/.test(appJs),
       '★★ #drawer-ver 由 app.js 从 MoKa.settings.VERSION / BUILD 灌（不在 HTML 里写死）');
+
+    // 壳层静态护栏，不能代替真机在日/夜两套主题下逐帧观察切回。
+    const themeCss = fs.readFileSync(path.join(ROOT, 'css/v3.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const bg = Array.from(themeCss.matchAll(/--bg\s*:\s*#([0-9a-f]{6})\b/ig), m => m[1].toUpperCase());
+    ok(bg.length >= 2 && java.includes('PAGE_COLOR_LIGHT = 0xFF' + bg[0]) && java.includes('PAGE_COLOR_DARK = 0xFF' + bg[1]) &&
+       /web\.setBackgroundColor\(dark \? PAGE_COLOR_DARK : PAGE_COLOR_LIGHT\)/.test(java) &&
+       /CatCard\.setUiTheme\(currentTheme\(\)\)/.test(appJs), '切主题时 WebView 原生底色也要跟随页面 --bg，夜间不能固定浅色');
+    const resume = java.slice(java.indexOf('protected void onRestart()'), java.indexOf('protected void onActivityResult('));
+    ok(/addOnPreDrawListener/.test(resume) && /web\.postVisualStateCallback\(/.test(resume) && /onComplete\(long requestId\) \{ run\(\);/.test(resume),
+       '真正从后台返回时，原页面可画就立即放行');
+    const timeout = /postDelayed\(returnFrame, (\d+)\)/.exec(resume);
+    ok(timeout && Number(timeout[1]) > 0 && Number(timeout[1]) <= 64 && /skipped > 3/.test(resume) && /returnFrame != this/.test(resume),
+       'WebView 不回调也有短超时与跳帧上限，迟到回调不能误放行下一轮');
+    ok(/removeOnPreDrawListener/.test(resume) && /removeCallbacks\(returnFrame\)/.test(resume) &&
+       ['onStop', 'onDestroy'].every(name => new RegExp(name + '\\(\\) \\{\\s*clearReturnFrame\\(\\)').test(java)),
+       '退后台、销毁均注销绘制监听和超时任务');
+    ok((java.match(/web\.loadUrl\(/g) || []).length === 1 && !/web\.reload\(|FLAG_SECURE|LAYER_TYPE_SOFTWARE/.test(java) &&
+       !/PixelCopy|Bitmap|\.await\(|\.sleep\(|evaluateJavascript|setLayerType/.test(resume),
+       '切回不重载、不截图、不阻塞主线程、不改变硬件渲染');
   })();
 
   group('3. 丢图那颗雷：图片库读不到时，一个引用都不许动（用户报"经常丢图"）');

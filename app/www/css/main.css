@@ -52,6 +52,7 @@ body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  overflow: clip; /* 焦点滚入视野时，只允许页面自己的滚动区移动，不偏移整个场景。 */
 }
 
 .scene {
@@ -152,6 +153,7 @@ body {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  overflow: clip; /* 牌桌由镜头变换定位，不能再叠加一层浏览器滚动。 */
   touch-action: none;
 }
 
@@ -807,112 +809,14 @@ body {
 
 
 /* ============================================================
-   选牌台 (全屏半透明弹层)  +  桌面缩放按钮
+   选牌台牌背与桌面缩放提示
    ============================================================ */
-.tray-btn {
-  position: absolute;
-  right: 8px;
-  top: 46%;
-  transform: translateY(-50%);
-  z-index: 80;
-  width: 42px;
-  border: 1px solid #c4d6ff;
-  background: rgba(255,255,255,.96);
-  border-radius: 6px;
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 0 8px;
-  cursor: pointer;
-  color: var(--primary);
-}
-.tray-btn:active { background: var(--primary-soft); }
-.tray-btn-icon { font-size: 17px; line-height: 1; }
-.tray-btn-count {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--primary);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.tray-btn.is-hidden { display: none; }
-
-/* 定位模式: 桌面牌对触摸"透明", 手势全部交给镜头 */
-.tcard.is-locked { pointer-events: none !important; }
-
-/* 全屏半透明弹层 */
-.tray-layer {
-  position: fixed;
-  left: 0; right: 0; top: 0; bottom: 0;
-  z-index: 200;
-  background: rgba(238, 244, 255, .92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  animation: trayFade .2s ease;
-}
-@keyframes trayFade { from { opacity: 0; } to { opacity: 1; } }
 .tray-layer.is-hidden { display: none; }
-
-.tray-top {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
-}
-.tray-title { flex: 1; min-width: 0; text-align: center; }
-.tray-title .tray-title-main { font-size: 15px; font-weight: 700; color: var(--ink); display: block; }
-.tray-title .dim { font-weight: 400; color: var(--ink-3); font-size: 11px; margin-top: 2px; display: block; }
-
-.tray-btn-mini {
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--primary);
-  border-radius: 4px;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 7px 13px;
-  box-shadow: var(--shadow-sm);
-  white-space: nowrap;
-}
-.tray-btn-mini:active { background: var(--primary-soft); }
-.tray-btn-mini.is-on {
-  background: var(--primary);
-  color: #fff;
-  border-color: var(--primary-deep);
-}
-.tray-head-btns { display: flex; gap: 6px; }
-
-.tray-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 12px calc(24px + env(safe-area-inset-bottom, 0px));
-  -webkit-overflow-scrolling: touch;
-}
-.tray-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
-  gap: 12px;
-  align-content: start;
-}
 
 /* 台面里的一张背面小牌 (纯背面, 盲选不显示内容) */
 .tray-card {
-  aspect-ratio: 10 / 14.6;
+  aspect-ratio: 2 / 3;
+  padding: 0;
   border-radius: 5px;
   background: linear-gradient(155deg, #6b98ff, #2f6fed 55%, #1f52d8);
   border: 1px solid #4a7df0;
@@ -922,28 +826,9 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(47,111,237,.25);
-  transition: transform .12s ease, opacity .2s ease;
+  box-shadow: none;
 }
 .tray-card .tc-logo { font-size: 24px; line-height: 1; }
-.tray-card:active { transform: scale(.93); }
-.tray-card.is-used { opacity: .25; pointer-events: none; transform: scale(.9); }
-/* 留空槽位: 抽走后的空位占位(虚点), 提示这里曾有一张牌 */
-.tray-slot {
-  aspect-ratio: 10 / 14.6;
-  border: 1.5px dashed rgba(47,111,237,.3);
-  border-radius: 5px;
-  background: rgba(231,240,255,.35);
-}
-
-.tray-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  color: var(--ink-3);
-  font-size: 14px;
-  padding: 60px 0;
-  line-height: 2;
-}
 
 /* 桌面缩放档位徽标(临时显示) */
 .desk-scale-tip {
@@ -982,7 +867,8 @@ body {
   border-radius: 4px;
   z-index: 200;
   box-shadow: 0 6px 18px rgba(0,0,0,.2);
-  max-width: 82vw;
+  width: max-content;
+  max-width: 86vw;
   text-align: center;
   transition: opacity .25s ease, transform .25s ease;
   /* ★ 2026-11-06（P1）：toast 是**纯文字**、整条没有可点的东西，但默认的

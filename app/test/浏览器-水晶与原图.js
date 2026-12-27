@@ -24,7 +24,7 @@ const shots = process.env.SHOT_DIR;
       await r.fulfill({path:f,headers:{'access-control-allow-origin':'*'}});
     });
     await p.addInitScript(()=>{
-      ['moka.tut.pull.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset'].forEach(k=>localStorage.setItem(k,'1'));
+      ['moka.tut.pull.v1','moka.tut.gestures.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset'].forEach(k=>localStorage.setItem(k,'1'));
       localStorage.setItem('moka.dice','old');
     });
     const wait=ms=>p.waitForTimeout(ms);
@@ -64,6 +64,7 @@ const shots = process.env.SHOT_DIR;
       const rng=MoKa.random, take=rng.int;
       window.diceCalls=[]; rng.int=n=>{window.diceCalls.push(n);return take(n);};
     });
+    await p.click('.cr-roll');assert.deepEqual(await p.evaluate(()=>window.diceCalls),[]);
     await p.click('.cr-roll');await snap('flight');await p.waitForSelector('#crystal-dice[aria-busy="false"]');
     assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
     assert.equal(await p.locator('.cr-sky canvas').count(),3);await snap('astro');

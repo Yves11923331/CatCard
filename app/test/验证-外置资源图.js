@@ -44,7 +44,7 @@ function ok(c, m) { if (c) { pass++; } else { fail++; fails.push(m); } }
 function sha256(p) { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); }
 
 const FILES = ['js/idb.js', 'js/builtin-decks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/jszip.min.js', 'js/io.js',
-  'js/cropper.min.js', 'js/imagecrop.js', 'js/scenes/table.js', 'js/scenes/library.js',
+  'js/cropper.min.js', 'js/imagecrop.js', 'js/fan.js', 'js/viewer.js', 'js/scenes/table.js', 'js/scenes/library.js',
   'js/scenes/settings.js', 'js/scenes/lots.js'];
 function boot(storage) {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');

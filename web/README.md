@@ -30,9 +30,9 @@ python3 -m http.server 8900 --directory _site
 
 ## 电脑版是怎么省的
 
-`_site/desktop/index.html` 是和手机版同一份 HTML，只多两样：`<base href="../">` 和一行 `desktop.css`。
-图片、JS、CSS 全都复用上一层的，**不会为电脑版再拷一份 73MB**。一个仓只有一个 Pages，所以电脑版
-走 `/desktop/` 子路径而不是单独建仓。
+`_site/desktop.html` 和手机版共用同一份图片和脚本，只额外加载 `desktop.css` 并提供返回手机版的链接。`/desktop/` 是兼容旧链接的跳转页。
+
+宽屏时按住右侧面板里的牌堆即可开扇，左右拖动浏览，向上拖出落牌。手机版的两套点牌偏好也适用于鼠标。
 
 ## 功能差异
 

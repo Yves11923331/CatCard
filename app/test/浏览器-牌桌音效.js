@@ -12,11 +12,13 @@ const assert = require('node:assert/strict');
     p.on('pageerror',e=>errors.push(e.message));
     p.setDefaultTimeout(5000);
     await p.addInitScript(()=>{
-      for(const k of ['moka.tut.pull.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset']) localStorage.setItem(k,'1');
+      // 本用例走旧 WebView 的媒体通道；星骰 Web Audio 的真实接触在星骰交互用例中检查。
+      window.AudioContext = window.webkitAudioContext = undefined;
+      for(const k of ['moka.tut.pull.v1','moka.tut.gestures.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset']) localStorage.setItem(k,'1');
       window.calls=[];window.started=[];window.rejected=[];
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function() {
-        calls.push({id:this.id,clip:this.getAttribute('src').split('/').pop().slice(0,-4),volume:this.volume});
+        calls.push({id:this.id,clip:this.getAttribute('src').split('/').pop().slice(0,-4),volume:this.volume,rate:this.playbackRate});
         const result=play.call(this);
         result.catch(e=>{ if(e.name!=='AbortError') rejected.push(e.message); });
         return result;
@@ -28,7 +30,7 @@ const assert = require('node:assert/strict');
     const wait = ms=>p.waitForTimeout(ms);
     const tap = sel=>p.locator(sel).first().tap();
     const go = s=>p.evaluate(s=>MoKa.app.gotoScene(s),s);
-    let deal=0,drop=0;
+    let deal=0,drop=0,lift=0;
     async function check(...names){
       if (names.length) await p.waitForFunction(n=>started.length >= n || rejected.length, names.length, {timeout:1800});
       else await wait(105);
@@ -36,6 +38,7 @@ const assert = require('node:assert/strict');
       const ids=names.map(x=>{
         if(x==='deal') x=['deal','deal-2','deal-3'][deal++%3];
         if(x==='drop') x=['drop','drop-2'][drop++%2];
+        if(x==='fanLift') x=['fanLift','fanLift-2'][lift++%2];
         return x+'-audio';
       });
       assert.deepEqual(got.calls.map(c=>c.id),ids);
@@ -44,15 +47,45 @@ const assert = require('node:assert/strict');
       return got.calls[0];
     }
     await check();
+    for(const name of ['fanOpen','fanClose','fanLift','fanLift-2']) {
+      assert.equal(await p.locator('#'+name+'-audio').getAttribute('preload'),'auto',name+' 在首次操作前预载');
+    }
     const card='#desk-canvas .tcard';
     const draw=()=>tap('#pile-strip .is-active');
     const pair=async sel=>{
       const box=await p.locator(sel).last().boundingBox();
       const x=box.x+box.width/2,y=box.y+box.height/2;
       await p.touchscreen.tap(x,y);await wait(86);await p.touchscreen.tap(x,y);
+      await p.waitForSelector('#meaning-layer .meaning-panel:visible');
       await wait(350);
+      await check(); // 两击之间尚未落定，不补响翻面声。
+      assert(await p.locator(sel).last().evaluate(el=>el.classList.contains('flipped')));
+      await tap('#meaning-layer .btn-close');
     };
+    const flip=async(sel,faceUp)=>{
+      await tap(sel);
+      const {clip,rate,volume}=await check('flip');
+      assert.match(clip,/^flip(-[23])?$/);
+      assert.equal(rate,faceUp?1:.9);
+      assert.equal(volume,.5,'保留翻牌音量');
+      assert.equal(await p.locator(sel).evaluate(el=>el.classList.contains('flipped')),faceUp);
+      await wait(250);
+    };
+    await p.locator('#flip-audio').evaluate(el=>{el.volume=.5;});
     const cdp=await p.context().newCDPSession(p);
+    async function openFan(prefix=''){
+      const pile=p.locator('#'+prefix+'pile-strip .pile-item.is-active');
+      await pile.tap({trial:true}); // 确认抽屉、弹窗已退出，长按不会被遮罩截走。
+      const {x,y,width,height}=await pile.boundingBox();
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+      await p.waitForSelector('#'+prefix+'tray-grid .tray-card:visible');
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      assert.equal((await check('fanOpen')).clip,'fan-open');
+    }
+    async function closeFan(table='table'){
+      await p.evaluate(t=>MoKa[t].trayClose(),table);
+      assert.equal((await check('fanClose')).clip,'fan-close');
+    }
     async function drag(sel,cancel=false){
       const box=await p.locator(sel).last().boundingBox();
       const x=box.x+box.width/2, y=box.y+box.height/2;
@@ -83,16 +116,19 @@ const assert = require('node:assert/strict');
     await draw();await check('deal');await wait(350);
     await drag(card,true);await drag(card);
     await speedDrag(card,false);await speedDrag(card,true);
-    await pair(card);await check('undo');assert.equal(await p.locator(card).count(),0);
-    await tap('#btn-tray');await check();
-    await tap('#tray-grid .tray-card');assert.match((await check('deal')).clip,/^deal-pick(-[2-4])?$/);
-    await tap('#btn-tray-close');await wait(335);await tap(card);
-    await wait(330);await check('flip');
+    await pair(card); // 牌背双击看牌义，关掉后正面留桌。
+    await flip(card,false);await flip(card,true);
+    await pair(card); // 牌面双击也不响第二次翻面声。
+    await p.evaluate(()=>MoKa.table.resetSession(false));await check();
+    await openFan();
+    const fanCards=p.locator('#tray-grid > button.tray-card:not([hidden])');
+    // 命中扇心牌露出的左半张，几何中心可能被右邻牌的边缘盖住。
+    await fanCards.nth(Math.floor(await fanCards.count()/2)).tap({position:{x:16,y:43}});assert.match((await check('deal')).clip,/^deal-pick(-[2-4])?$/);
+    await closeFan();await wait(335);await flip(card,true);
     const box=await p.locator(card).boundingBox();
     await p.mouse.move(box.x+box.width/2,box.y+box.height/2);
     await p.mouse.down();await wait(525);await p.mouse.up();await check('turn');
-    await wait(425);await pair(card);await check('undo');
-    await draw();await wait(390);await check('deal');
+    await wait(425);await pair(card);
     for (const ok of [false,true]){
       await p.evaluate(()=>MoKa.table.openPullDrawer());await tap('#pd-reset');
       await tap(ok?'.btn-ok':'.btn-cancel');await check(...(ok?['shuffle']:[]));
@@ -100,9 +136,9 @@ const assert = require('node:assert/strict');
     }
     const src=()=>p.locator('#shuffle-audio').evaluate(el=>el.getAttribute('src'));
     assert.match(await src(),/^assets\/audio\/shuffle(-[bc])?\.mp3$/);
-    await tap('#btn-tray');await check();await tap('#btn-tray-close');
-    for(let i=0;i<4;i++){await draw();await check('deal');}
-    await wait(400);await pair(card);await check('undo');
+    await openFan();await closeFan();
+    for(let i=0;i<3;i++){await draw();await check('deal');}
+    await wait(400);await pair(card);
     await p.evaluate(()=>MoKa.table.resetSession(true));await tap('.btn-ok');await check('shuffle');
     assert.match(await src(),/^assets\/audio\/shuffle-3(-[bc])?\.mp3$/);
     await draw();await check('deal');
@@ -111,14 +147,15 @@ const assert = require('node:assert/strict');
     await p.evaluate(()=>MoKa.table.resetSession(false));await check();
     await draw();await wait(400);await tap(card);await go('dice');await wait(360);
     await check('deal');
-    await tap('.cr-roll');await check('star-dice');await go('zhouyi');
+    await tap('.cr-roll');await check();await tap('.cr-roll');await check('star-dice');await go('zhouyi');
     assert(await p.evaluate(()=>document.getElementById('star-dice-audio').paused));
-    await wait(330);await tap('#zy-pile-strip .is-active');await check('deal');await wait(300);
+    await wait(330);await openFan('zy-');await closeFan('zhouyiTable');
+    await tap('#zy-pile-strip .is-active');await check('deal');await wait(300);
     const zyCard='#zy-desk-canvas .tcard';
     await drag(zyCard,true);await drag(zyCard);
     await speedDrag(zyCard,false);await speedDrag(zyCard,true);
-    await pair('#zy-desk-canvas .tcard');await check('undo');
-    for(let i=0;i<2;i++){await tap('#zy-pile-strip .is-active');await check('deal');}
+    await pair(zyCard);await flip(zyCard,false);await flip(zyCard,true);await pair(zyCard);
+    await tap('#zy-pile-strip .is-active');await check('deal');
     await p.evaluate(()=>MoKa.zhouyiTable.resetSession(true));await tap('.btn-ok');await check('shuffle');
     assert.match(await src(),/^assets\/audio\/shuffle-2(-[bc])?\.mp3$/);
     // 使用真实媒体解码每一种变体。固定发牌操作间隔，避免机器负载干扰快慢档。
@@ -142,10 +179,18 @@ const assert = require('node:assert/strict');
       }
       assert.equal(new Set(clips).size,size);
     }
+    for (const clip of ['fan-lift','fan-lift-2','fan-lift']) {
+      assert.equal((await sound('fanLift')).clip,clip,'提牌交替播放两段音效');
+    }
     await variants('deal','pile','deal',8);
     await variants('deal','pile','deal-fast',5,120);
     await variants('deal','pick','deal-pick',4);
-    for(const name of ['flip','turn','undo']) await variants(name,null,name,3);
+    for(const name of ['flip','turn']) await variants(name,null,name,3);
+    await p.locator('#flip-audio').evaluate(el=>{
+      el.muted=true;MoKa.sounds.play('flip',false);el.muted=false;
+      el.volume=0;MoKa.sounds.play('flip',true);
+    });
+    await check();assert.equal(await p.locator('#flip-audio').evaluate(el=>el.volume),0);
     const speeds=await p.evaluate(()=>{
       const point=(timeStamp,clientX)=>({timeStamp,clientX,clientY:50});
       const sample=(points)=>{
@@ -184,8 +229,8 @@ const assert = require('node:assert/strict');
     await check();assert(await p.evaluate(()=>[...document.querySelectorAll('audio')].every(a=>a.paused)));
     await p.evaluate(()=>MoKa.zhouyiDice.roll());await check('zhouyi');
     await go('dice');await p.emulateMedia({reducedMotion:'reduce'});
-    await tap('.cr-roll');await check();
+    await tap('.cr-roll');await tap('.cr-roll');await check();
     assert.deepEqual(errors,[]);
-    console.log('77 段解码、变体避重、手选与连发、两桌拖放与取消、松手速度与急停、翻转、正背面双击撤回、13档重洗与取消、跨场景取消、星骰与周易播放通过');
+    console.log('真实媒体解码、两桌开合扇、提牌交替、变体避重、手选与连发、两桌拖放与取消、松手速度与急停、双向翻牌与静音、正背面双击看牌义、13档重洗与取消、跨场景取消、星骰与周易播放通过');
   } finally { await b.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -70,17 +70,12 @@
   /* ---- 牌面阴影（2026-09-18 重做）---------------------------------
      两层结构：① 接触层 —— 1~2px 小偏移，负责"贴在桌面上"的实感；
                ② 环境层 —— 大模糊、低透明度，负责纵深。
-     ★ 为什么小尺寸的牌要单独给 --card-shadow-sm：
-       --shadow 是 0 1px 2px / 5%，又细又淡。放在选牌台（5 列 1fr = 58.4px 的小数格宽）
-       这种地方，每行的亚像素落点差一点，栅格化结果就变 —— 扫视/滚动时那层阴影会"动"。
-       所以小卡一律只留环境层，模糊 >= 6px：小到看不出偏移，也就不会闪。 */
+     小卡只留环境层，模糊 >= 6px，避免亚像素闪烁。 */
   /* ★ 2026-10-12：**整体减重**。用户原话「现在的阴影太难看，太重了」——
      他自己在「阴影调节器」里把静止档拖成了 0.06px/0.35px、模糊 7.7px、浓度 3~4%。
      这里照抄他的值；另外三档（抬起 hi / 拖动 drag）按**同一比例**缩
      （偏移 ×0.058、模糊 ×0.481、浓度 ×1/3），保持"越靠前越深"的相对关系。
-     ★ `--card-shadow-sm` 例外：它是**选牌台小卡**（58.4px 小数格宽）专用的，
-       模糊必须 >= 6px —— 缩到 3.4px 会把"滚动时阴影会动"那颗老雷重新引爆
-       （走查「小卡阴影的模糊半径 >= 6px」钉着这条）。所以它只降浓度、保住 6px。 */
+     `--card-shadow-sm` 只降浓度、保住 6px。 */
   --card-shadow:      0 0.06px 0.96px rgba(20, 24, 30, .03), 0 0.35px 7.7px rgba(20, 24, 30, .04);
   --card-shadow-hi:   0 0.12px 1.9px rgba(20, 24, 30, .04), 0 0.58px 11.6px rgba(20, 24, 30, .05);
   --card-shadow-drag: 0 0.35px 5.8px rgba(20, 24, 30, .05), 0 1.05px 18.3px rgba(20, 24, 30, .07);
@@ -151,19 +146,32 @@ body { color: var(--ink); }
   font-weight: 600 !important;
 }
 .bar-btn:active { background: var(--fill) !important; transform: none !important; }
-.table-tools { display: flex; align-items: center; gap: 1px; }
-/* ★★ 2026-10-15：顶栏这三颗按钮的**点击目标只有 28~38px 高**（真 Chromium 实测：
-   #btn-drawer 38×38、#btn-nav-lock 68.6×30、#btn-theme 52×28），Material/Android 的建议是 ≥48dp。
-   ⚠ 间距这一项**本来是好的**：这里虽然写着 gap:1px，但 §40 那边
-     `.table-bar .table-tools { gap: 8px }` 在后、覆盖掉了它 —— 静态读 CSS 容易看漏层叠，
-     这一条就不动了（真机实测的间距是 8px）。 */
-.mode-btn, #btn-drawer { position: relative; }
-/* 只向**上下**扩热区，横向一点不扩 —— 横向扩会让相邻按钮互相吃掉对方的点击，
-   那正是"想切深浅主题、结果把模式切成固牌（牌全变点不动）"这个误触的来源。
-   28→46 / 30→48 / 38→56，都够到 44px 那条线。 */
-.mode-btn::after, #btn-theme.theme-sw::after, #btn-drawer::after {
+.table-bar .table-tools { gap: 8px; }
+#btn-drawer { position: relative; }
+#btn-drawer::after {
   content: ''; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px;
 }
+
+/* 主桌：图标表示当前状态，控件本身留足触控面积，不向相邻按钮扩展。 */
+.table-icon-btn {
+  flex: none; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; margin: 0;
+  border: 0; background: transparent; color: var(--ink);
+  touch-action: manipulation; cursor: pointer;
+}
+.table-icon-btn:active { opacity: .6; }
+.table-icon-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.table-icon-btn svg {
+  width: 23px; height: 23px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none;
+}
+/* 星盘日芒与月牙共用墨色，24 格对齐整像素，保持按钮热区不变。 */
+#btn-theme svg { width: 24px; height: 24px; stroke-width: 1.6; }
+#btn-nav-lock[aria-pressed="true"] .lock-open,
+#btn-nav-lock[aria-pressed="false"] .lock-closed,
+#btn-theme[aria-checked="true"] .theme-sun,
+#btn-theme[aria-checked="false"] .theme-moon { display: none; }
 
 /* 底栏：去掉尖角三角和胶囊高亮，选中=变黑加粗 */
 .tabbar {
@@ -204,34 +212,6 @@ body { color: var(--ink); }
 /* 右侧工具栏 .table-side-extra / .side-tool 已于 2026-09-18 全部删除（见 §40）：
    定位搬顶栏、起点改全自动、最后那颗「重来」也搬进左边缘拉出来的抽屉 —— 右栏没有存在意义了。
    main.css 里还有同名旧规则，但那是搬过来的旧底皮，按项目惯例不盲删。 */
-
-/* 选牌台按钮：竖条 → 右下圆角方块 */
-.tray-btn {
-  right: 14px !important;
-  top: auto !important;
-  bottom: 104px !important;
-  transform: none !important;
-  width: 52px !important;
-  height: 52px !important;
-  padding: 0 !important;
-  gap: 0 !important;
-  border: 0 !important;
-  border-radius: 16px !important;
-  background: var(--ink) !important;
-  color: #fff !important;
-  box-shadow: 0 1px 2px rgba(20, 24, 30, .12), 0 3px 8px rgba(20, 24, 30, .06) !important;  /* ★ 2026-11-17 选牌台 B：原 0 10px 24px .26 太垂 */
-  justify-content: center;
-}
-.tray-btn:active { background: #000 !important; transform: scale(.96) !important; }
-.tray-btn-icon { font-size: 19px !important; line-height: 1 !important; }
-.tray-btn-count {
-  min-width: 0 !important; height: auto !important;
-  padding: 0 !important; margin-top: 1px;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: rgba(255, 255, 255, .9) !important;
-  font-size: 10px !important;
-}
 
 /* 起点标记 .origin-mark 已于 2026-09-18 删除（元素和「起点」按钮一起下架，见 §38）。
    留个教训：这个标记当年的 bug 是**没写 position: absolute** —— v2 皮肤删掉后没人给它定位，
@@ -372,8 +352,7 @@ body { color: var(--ink); }
 .pile-stack .ps-mark { color: var(--back-ink) !important; font-size: 11px !important; }
 .pile-stack .ps-left {
   /* ★ 2026-11-06（C14）：字号 9 → 10.5、min-width 17 → 20（"36"两位数更稳）；
-     top -6 → -4：原来 -6 正好被项 padding-top 6 吃掉，角标视觉上贴在栏顶
-     （栏顶到选牌台按钮只隔 10px），现在上半压出牌摞、下半压在牌摞角上，离栏顶远 2px。 */
+     top -6 → -4：角标上半压出牌摞、下半压在牌摞角上，离栏顶远 2px。 */
   min-width: 20px !important; height: 15px !important;
   border-radius: 5px !important;
   border: 0 !important;
@@ -428,15 +407,8 @@ body { color: var(--ink); }
 .pile-empty { color: var(--ink-3) !important; }
 
 /* ============================================================
-   7. 选牌台
+   7. 设置提示、分区卡片与选牌台牌背
    ============================================================ */
-.tray-layer {
-  background: rgba(250, 251, 252, .97) !important;
-  backdrop-filter: blur(16px) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
-}
-.tray-top { border-bottom: 0 !important; padding: 12px 14px 6px !important; }
-.tray-title .dim { color: var(--ink-3) !important; }
 .set-hint-collapse { font-size: 11.5px; color: var(--ink-3); line-height: 1.7; margin-top: 8px; }
 .set-hint-collapse summary { color: var(--accent); font-weight: 600; cursor: pointer; font-size: 12px; outline: none; }
 .set-hint-collapse .hint { margin-top: 5px; }
@@ -463,73 +435,17 @@ body { color: var(--ink); }
 .sec-card-actions .btn { flex: 1 !important; }
 .sec-card-actions .btn-primary { flex: 2 !important; }
 .sec-card .field:last-child { margin-bottom: 0 !important; }
-.tray-btn-mini {
-  border: 0 !important;
-  background: transparent !important;
-  color: var(--ink-2) !important;
-  box-shadow: none !important;
-  border-radius: var(--radius-sm) !important;
-  padding: 8px 12px !important;
-  font-size: 13px !important;
-  /* ★ 2026-11-06（C08）：选牌台右上「✕ 收起」原来 32.5px 高，抬到 44 */
-  min-height: 44px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-}
-.tray-btn-mini:active { background: var(--fill) !important; }
-.tray-btn-mini.is-on { background: var(--fill) !important; color: var(--ink) !important; }
-.tray-scroll {
-  padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-/* 2026-11-19：不重叠。保留 5 列网格，把牌缩小、间距拉开，让圆角之间留出空隙，
-   避免相邻圆角贴在一起在滚动时出现亚像素闪烁。 */
-.tray-grid {
-  display: grid !important;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  gap: 12px 10px !important;
-  justify-items: center !important;
-  align-content: start !important;
-}
-.tray-grid > * {
-  width: 56px !important;
-  aspect-ratio: 2 / 3 !important;
-  margin: 0 !important;
-  box-sizing: border-box !important;
-}
-.tray-empty {
-  grid-column: 1 / -1 !important;
-  justify-self: stretch !important;
-  width: auto !important;   /* 别被 .tray-grid > * 的 56px 牌宽套住，否则抽完提示挤成一条 */
-}
-/* ★ 2026-11-06（C15）：选牌台的小牌是"牌"，比例必须跟真牌 1:1.5 一致（2026-11-19 全工程从 1.52 统一到 2:3）
-   （实测 64.4×94 = 1:1.46，比真牌矮 4%，摆一排时一眼看得出"扁"）。
-   注意：牌库牌组页那格 `.deck-card` 是**色块格**不是牌面，保持 1:1.45 不动
-   —— `走查-占卜桌选牌台.js` 的 12f0 正钉着那条。 */
+
+/* 选牌台牌背沿用真牌比例与纸边，不加外投影。 */
 .tray-card {
   aspect-ratio: 2 / 3 !important;
   border-radius: 8px !important;
   border: 1px solid var(--back-line) !important;
   background: linear-gradient(160deg, var(--back-1), var(--back-2)) !important;
   color: var(--back-ink) !important;
-  /* ★ 2026-09-18：选牌台**不要外投影**。
-     这里原来是 var(--shadow)（0 1px 2px / 5%）—— 又细又淡，而格子宽是 58.4px 的小数，
-     亚像素落点逐行变化，扫视/滚动时那层阴影会"动"。加粗模糊能缓解，但最干净的是不要它：
-     深色牌面 + 1px 描边在近白底上本来就够分得开，多一层灰反而是脏的。
-     ↓ 但「纸边」是**内阴影**（画在牌自己身上、不外扩），不会有那个闪烁问题，所以保留。 */
   box-shadow: none !important;
 }
-.tray-card:active { transform: scale(.96) !important; }
 .tray-card .tc-logo { color: var(--back-ink) !important; font-size: 17px !important; }
-.tray-slot {
-  border: 1px dashed var(--line-hard) !important;
-  border-radius: 8px !important;
-  background: rgba(20, 24, 30, .02) !important;
-}
-.tray-empty { color: var(--ink-3) !important; }
 
 /* ============================================================
    8. 牌义：居中弹窗
@@ -613,11 +529,12 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
 }
 .mh-lens:active { background: var(--fill); }
 
-/* 全屏查看器 */
+/* 预览期间不合成后面的缩图（含遮罩纸边），保留牌义滚动位置和转向。 */
+.mv-covered { visibility: hidden; }
 .mv {
   position: absolute; inset: 0; z-index: 3;
   display: flex; flex-direction: column;
-  background: rgba(12, 15, 19, .94); color: #fff;
+  background: #16181d; color: #fff;
   animation: mq-fade-in .18s ease;
 }
 .mv-top {
@@ -635,6 +552,7 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mv-title em {
+  display: inline-block; vertical-align: middle; line-height: 1.4;
   font-style: normal; margin-left: 7px; font-size: 10.5px; font-weight: 700;
   border: 1px solid rgba(255, 255, 255, .5); border-radius: 999px; padding: 1px 7px;
 }
@@ -644,15 +562,45 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
 .mv-stage {
   flex: 1; min-height: 0; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
+  container-type: size;
   touch-action: none;
 }
-.mv-zoom { will-change: transform; }
-.mv-face {
-  --card-w: min(72vw, 258px);
+/* 平移缩放、微倾、长按转向互不覆盖。静止时不锁定合成位图，缩放后按新倍率栅格化。 */
+.mv-zoom { flex: none; position:relative; }
+.mv-tilt { --card-w:min(72vw,258px); transform-style:preserve-3d; position:relative; }
+/* 翻面由当前角度互斥选取，避免合成器对图文、遮罩和高光分别裁背。
+   隐藏整面但保留布局与原图节点；侧壁独立留在 3D 空间。 */
+.mv-tilt:not(.mv-show-back) > .mv-back-plane,
+.mv-tilt.mv-show-back > .mv-front-plane { visibility:hidden; }
+.mv-front-plane {transform:translateZ(calc(var(--wall,0px) * .5))}
+.mv-back-plane {position:absolute;inset:0;transform:rotateY(180deg) translateZ(calc(var(--wall,0px) * .5))}
+/* 用与两面 Z 间距完全相同的长度量取纸芯；不再单画两根悬空的圆头边。 */
+.mv-tilt::before {content:'';position:absolute;visibility:hidden;width:var(--wall,0px);height:0}
+.mv-core {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.mv-tilt.is-edge-on > .mv-front-plane,.mv-tilt.is-edge-on > .mv-back-plane {visibility:hidden}
+/* 薄边随整牌轮廓受光，不在图与纸芯之间重复投黑影。 */
+.mv-tilt.is-tilting[data-finish] .cv-card {box-shadow:none!important;transition-property:transform}
+.mv-tilt.is-tilting[data-finish] .paper-rim::before {display:none}
+.mv-back.is-rev:not(.is-turned) :is(.cb-img,.cb-tpl,.cb-logo,.cb-name),
+.mv-back.is-turned:not(.is-rev) :is(.cb-img,.cb-tpl,.cb-logo,.cb-name) {transform:rotate(180deg)}
+@media (prefers-reduced-motion:no-preference) {
+  .mv-zoom.is-resetting { transition: transform .18s ease; }
+  .mv-back { transition:transform .5s cubic-bezier(.3,.7,.25,1) }
+  /* 回位的光泽已由旋转角逐帧控制，避免放手时再叠一段残光。 */
+  .mv-tilt.is-tilting .paper-rim::after {
+    transform: var(--glint,none);
+    opacity: calc(var(--reflection) * var(--gloss) * var(--light-power,0));
+    transition: none;
+  }
+}
+.mv-face, .mv-back {
   box-shadow: 0 12px 34px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .16) !important;
 }
+@supports (width: 1cqh) {
+  .mv-tilt { --card-w: min(72vw, 258px, 61cqh); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .tcard.flipped > .tcard-inner { transition: none; }
+  .tcard > .tcard-inner { transition: none; }
 }
 .mv-hint {
   flex: none; text-align: center; font-size: 11.5px; letter-spacing: .3px;
@@ -869,15 +817,45 @@ html[data-ui-theme="dark"] .dialog .btn-extra { background: rgba(91, 124, 250, .
 html[data-ui-theme="dark"] .dialog .btn-extra:active { background: rgba(91, 124, 250, .28) !important; }
 
 .toast {
-  background: rgba(27, 31, 36, .93) !important;
-  color: #fff !important;
-  border-radius: 999px !important;
+  /* ★ 2026-12-27：完全透明的一行提示 —— 只留字，靠轻阴影托住可读性 */
+  background: transparent !important;
+  color: var(--ink-2) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
   font-size: 12.5px !important;
-  font-weight: 600 !important;
-  letter-spacing: .3px !important;
-  padding: 11px 18px !important;
-  box-shadow: var(--sh-lift) !important;
-  backdrop-filter: blur(6px) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.4 !important;
+  padding: 4px 8px !important;
+  box-shadow: none !important;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, .8) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-ui-theme="dark"] .toast {
+  background: transparent !important;
+  color: var(--ink) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .7) !important;
+}
+/* 两桌沿用底部提示。牌扇排在牌堆之后，有布局时（含收扇过渡）优先用它的上沿。
+   换页后没有锚点就回到底栏上方；不用在滑动时测量牌。 */
+@supports (bottom: anchor(--toast-edge top)) {
+  .scene.is-active > .pile-strip-wrap,
+  .scene.is-active > .tray-layer { anchor-name: --toast-edge; }
+  .toast { bottom: calc(anchor(--toast-edge top, var(--tabbar-h)) + 16px); }
+}
+@supports not (bottom: anchor(--toast-edge top)) {
+  /* 旧 WebView 保守留出牌扇高度。支持 :has 时再区分牌堆和牌扇、跟随切页。 */
+  .toast.is-raised { bottom: calc(var(--tabbar-h) + min(236px, 50vh)); }
+  @supports selector(:has(*)) {
+    .toast.is-raised { bottom: calc(var(--tabbar-h) + 16px); }
+    #stage:has(> .scene.is-active > .pile-strip-wrap) ~ .toast {
+      bottom: calc(var(--tabbar-h) + 108px + env(safe-area-inset-bottom, 0px));
+    }
+    #stage:has(> .scene.is-active > .tray-layer:not(.is-hidden)) ~ .toast {
+      bottom: calc(var(--tabbar-h) + min(236px, 50vh));
+    }
+  }
 }
 
 /* ============================================================
@@ -1136,9 +1114,6 @@ html[data-ui-theme="dark"] .tcard-face { background: var(--fc-face, #1f242a) !im
 /* ★ 2026-11-17：牌面翻成深底时，牌面素字（.is-bg-plain）也得跟着翻成浅墨 ——
    否则深字压深底看不见（周易卦牌的诗句就是这条）。浅色没有这条覆盖，仍走 #1c2536 不变。 */
 html[data-ui-theme="dark"] .tcard-face { --fc-plain-ink: var(--ink); }
-html[data-ui-theme="dark"] .tray-layer { background: rgba(20, 23, 26, .97) !important; }
-html[data-ui-theme="dark"] .tray-btn { background: #f2f4f6 !important; color: #14171a !important; }
-html[data-ui-theme="dark"] .tray-btn-count { color: rgba(20, 23, 26, .7) !important; }
 html[data-ui-theme="dark"] .meaning-panel::before { background: #2b3138; }
 html[data-ui-theme="dark"] input[type="range"] { background: #2b3138; }
 html[data-ui-theme="dark"] input[type="range"]::-webkit-slider-thumb { background: #1b1f24; border-color: #f2f4f6; }
@@ -1149,9 +1124,7 @@ html[data-ui-theme="dark"] input[type="range"]::-webkit-slider-thumb { backgroun
 html[data-ui-theme="dark"] .ed-dock input[type="range"] { background: transparent; }
 html[data-ui-theme="dark"] .seg-btn { background: #23282e !important; color: var(--ink-2) !important; border-color: var(--line-hard) !important; }
 html[data-ui-theme="dark"] .seg-btn.is-sel { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
-html[data-ui-theme="dark"] .toast { background: rgba(242, 244, 246, .95) !important; color: #14171a !important; }
 html[data-ui-theme="dark"] .tabbar .tab.is-active::after { background: #f2f4f6 !important; }
-html[data-ui-theme="dark"] .tray-slot { background: rgba(255, 255, 255, .04) !important; }
 
 /* ============================================================
    18. 分段控件收成"一颗药丸"（library.js 把 .seg-btn 包进 <span class="seg">）
@@ -1380,7 +1353,7 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 /* ---- 底色样式 · 8 个预设 ---- */
 /* soft 柔光（默认）：大圆角 + 多层柔影 —— 压在油画上像一层雾，最不抢画。
    ⚠ 这里**不许用 backdrop-filter**：走查有一条硬红线 —— 毛玻璃只能出现在"弹出且下面不动"的
-     浮层上（tray-layer / modal-mask / toast…）。牌面是要被拖动、做动画的，加模糊会掉帧。
+     浮层上（modal-mask / toast…）。牌面是要被拖动、做动画的，加模糊会掉帧。
      （我第一版就是写了 backdrop-filter，被那条守卫当场逮住 —— 它是对的。） */
 .fc-chip.is-bg-soft {
   border-radius: calc(var(--card-w, 90px) * .11);
@@ -1646,7 +1619,10 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 .fc-content {position:absolute;inset:0;background:inherit}
 .tcard.rev .fc-content, .bk-stage.is-rev .fc-content,
 .cv-card.is-rev:not(.is-turned) .fc-content, .cv-card.is-turned:not(.is-rev) .fc-content {transform:rotate(180deg)}
-.tcard.flipped.is-turned > .tcard-inner {transform:rotateY(180deg) rotateZ(180deg)}
+/* 静止与翻牌的首尾保持同一组旋转，反向落桌不从 rotateY(0) 跳回 none。 */
+.tcard.is-turned > .tcard-inner {--turn-z:180deg}
+.tcard > .tcard-inner {transform:rotateY(0deg) rotateZ(var(--turn-z,0deg))}
+.tcard.flipped > .tcard-inner {transform:rotateY(180deg) rotateZ(var(--turn-z,0deg))}
 /* 桌上牌面在 Y 翻面之后，局部的 Z 正转对应屏幕逆时针。 */
 .cv-card.is-turned {transform:rotate(-180deg)}
 :is(.tcard.rev,.bk-stage.is-rev) .tcard-back {flex-direction:column-reverse}
@@ -1654,8 +1630,7 @@ html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !imp
 :is(.tcard.rev,.bk-stage.is-rev) .tcard-back :is(.cb-img,.cb-tpl,.cb-logo,.cb-name) { transform:rotate(180deg) }
 
 /* ---- 按压手感（原 v2.css；v3 初版把它压平了，这里恢复）---- */
-button:active, .bar-btn:active, .btn:active, .btn-mini:active,
-.tray-btn:active { transform: scale(.96) !important; }
+button:not(.tray-card):active, .bar-btn:active, .btn:active, .btn-mini:active { transform: scale(.96) !important; }
 .deck-box:active { transform: scale(.985) !important; }
 .grid-tile:active { transform: scale(.96) !important; }
 .pile-item:active { transform: scale(.95) !important; }
@@ -1666,7 +1641,7 @@ button:active, .bar-btn:active, .btn:active, .btn-mini:active,
 .dialog { animation: mq-pop-in .18s ease-out !important; }
 @keyframes mq-pop-in { from { opacity: 0; transform: scale(.92) translateY(10px); } to { opacity: 1; transform: none; } }
 .toast { animation: mq-toast-in .2s ease-out; }
-@keyframes mq-toast-in { from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.94); } to { opacity: 1; transform: translateX(-50%); } }
+@keyframes mq-toast-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%); } }
 .pile-item { transition: transform .12s ease, background .18s ease, border-color .18s ease; }
 .grid-tile { transition: transform .14s ease, box-shadow .18s ease; }
 .deck-box  { transition: transform .15s ease, box-shadow .2s ease; }
@@ -1722,7 +1697,7 @@ body, button, input, textarea, select { -webkit-font-smoothing: antialiased; tex
    ② 顶栏 / 牌堆栏 / 底栏原本是毛玻璃(backdrop-filter)。它们**下面就是
       会滚动的牌桌**，一旦平移，系统要逐帧重新模糊整条 —— 这是最典型的
       "滑动掉帧"来源。改成近不透明纯色：因为底色本来就近白，观感差别很小。
-      （弹出的选牌台/牌义/对话框保留毛玻璃：它们下面不动，模糊不费钱。）
+      （弹出的牌义/对话框保留毛玻璃：它们下面不动，模糊不费钱。）
    ============================================================ */
 .tcard { filter: none !important; }
 .tcard-side { box-shadow: var(--card-shadow) !important; }
@@ -1780,6 +1755,9 @@ body, button, input, textarea, select { -webkit-font-smoothing: antialiased; tex
 .set-hint { font-size: 11.5px; color: var(--ink-3); line-height: 1.75; margin-top: 9px; }
 .set-hint b { color: var(--ink-2); }
 .sec code { font-size: 11px; background: var(--fill); padding: 1px 5px; border-radius: 4px; }
+
+#set-gestures { display: flex; }
+#set-gestures .seg-btn { flex: 1; min-width: 0; min-height: 44px; padding: 6px 4px !important; }
 
 /* 精准数字输入 + 步进 */
 .stepper { display: flex; align-items: center; gap: 10px; }
@@ -3160,75 +3138,6 @@ html[data-ui-theme="dark"] .ed-sheet-mask { background: rgba(0, 0, 0, .52); }
 .ed-head .btn-mini.ed-ico svg { width: 19px; height: 19px; display: block; }
 
 /* ============================================================
-   30. 桌面工具微调（2026-09-18）
-   ------------------------------------------------------------
-   顶栏去掉 −/＋ 缩放。（后来「回到起点 / 重来」也搬进了
-   选牌台按钮的长按浮层，见 §31。）
-   ============================================================ */
-
-/* 关掉系统双击缩放/延迟，点按更跟手 */
-.mode-btn, .tray-btn { touch-action: manipulation; }   /* 拉线用 touch-action:none，见 §40（别在这里写重）*/
-
-/* ============================================================
-   31. 顶栏月亮按钮 + 选牌台按钮的长按工具（2026-09-18）
-   ------------------------------------------------------------
-   ① 主题按钮：文字字形 ☾/☀ → 两个内联 SVG，按主题切换（带一点过渡）
-   ② 选牌台按钮：点一下进选牌台，按下有反馈；长按浮出桌面工具
-   ============================================================ */
-
-/* ---- ① 主题按钮：滑动开关（2026-09-18 按用户选定） ---- */
-#btn-theme.theme-sw {
-  flex: none; position: relative;
-  width: 52px; min-width: 52px; height: 28px;
-  padding: 0 !important; margin: 0;
-  border: 0; border-radius: 999px;
-  background: var(--fill) !important;
-  /* 凹：内阴影 + 一圈极细的内描边，让它看着是"陷进去"的 */
-  box-shadow: inset 0 1px 2px rgba(20, 24, 30, .14), inset 0 0 0 1px rgba(20, 24, 30, .05) !important;
-}
-#btn-theme .ts-knob {
-  position: absolute; top: 3px; left: 3px; z-index: 2;
-  width: 22px; height: 22px; border-radius: 50%;
-  background: #fff;
-  /* 凸：白色圆点 + 落地阴影 */
-  box-shadow: 0 1px 3px rgba(20, 24, 30, .30), 0 0 0 1px rgba(20, 24, 30, .05);
-  transition: left .22s cubic-bezier(.2, .8, .3, 1);
-}
-html[data-ui-theme="dark"] #btn-theme.theme-sw {
-  background: #1c2128 !important;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06) !important;
-}
-html[data-ui-theme="dark"] #btn-theme .ts-knob {
-  left: 27px;
-  background: #cfd6de;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .25);
-}
-#btn-theme .ts-ico { position: absolute; top: 50%; transform: translateY(-50%); display: flex;
-  color: var(--ink-3); z-index: 1; }
-#btn-theme .ts-moon { left: 8px; }
-#btn-theme .ts-sun  { right: 8px; }
-
-/* ---- ② 选牌台按钮（2026-09-18 改回"单动作"） ----
-   这颗按钮上先后挂过「长按」和「双击」来唤出工具扇，现在工具全部搬到右侧栏了，
-   它只剩"进选牌台"一件事 —— 没有计时器、没有状态、没有歧义。
-   （长按/双击那种写法的坑记在 项目记录 §36：pointerleave 会取消长按；
-     单/双击共存时系统必须先等一个窗口才知道是哪一种，单击必然延迟。） */
-.tray-btn {
-  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-  transition: transform .12s ease, box-shadow .2s ease;
-}
-
-/* ---- ③ 桌面右侧栏：起点 / 定位 / 重来 ----
-   三颗都摆在明面上。原来「起点」是"点一下回到 / 双击新建"那种双用途按钮，
-   现在改成**点一下 = 回到起点，长按 = 把新起点设在这里**：
-   单击在 pointerup 就执行（不用等窗口，所以跟手），长按才需要计时器。 */
-
-/* 辅助功能：关掉动效偏好下不要动画（项目里已有这条惯例） */
-@media (prefers-reduced-motion: reduce) {
-  #btn-theme svg { transition: none; }
-}
-
-/* ============================================================
    33. 牌背设定页 · 排版规整（2026-09-18）
    ------------------------------------------------------------
    这一页原来是一串 .field 平铺 + 到处 inline style，控件语言也不统一。
@@ -3283,34 +3192,6 @@ html[data-ui-theme="dark"] .save-warn {
   background: #3a2320; border-color: var(--danger, #e2685f); color: #ffd9d4;
 }
 html[data-ui-theme="dark"] .save-warn .sw-close { color: #ffd9d4; }
-
-/* ============================================================
-   35. 模式切换搬到顶栏（2026-09-18，用户选定预览页的 A6）
-   ------------------------------------------------------------
-   原来「定位」是右栏一颗方钮，点一下循环 界固定 → 开放 → 牌固定，
-   文字由 applyTableMode() 直接写 textContent。现在：
-     · 搬到顶栏，月亮开关左边；
-     · 三档名字压成 2 个字：固界 / 固牌 / 开放（原来 2/3/3 字不齐）；
-     · 图标跟着当前档位变，且和月亮同一套线（24 viewBox / stroke 1.9 / 圆角端点）。
-   ============================================================ */
-.table-bar .table-tools { gap: 8px; }     /* 一颗模式钮 + 一颗主题开关，别贴着 */
-
-.mode-btn {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 30px; padding: 0 12px;
-  border: 1px solid var(--line-hard); border-radius: 999px;
-  background: #fff; color: var(--ink);
-  font-family: inherit; font-size: 11.5px; font-weight: 800; letter-spacing: .3px;
-  white-space: nowrap;
-}
-.mode-btn .mb-ico { display: flex; width: 13px; height: 13px; color: var(--ink-2); }
-.mode-btn .mb-ico svg { width: 13px; height: 13px; }
-/* 非「开放」档（即有一层被锁住）给一点极淡的底色，安静地提示"现在是锁着的" */
-.mode-btn.is-on { background: var(--fill); }
-.mode-btn:active { background: var(--fill); }
-html[data-ui-theme="dark"] .mode-btn { background: #23282e; color: var(--ink); border-color: var(--line-hard); }
-html[data-ui-theme="dark"] .mode-btn.is-on { background: #2b3138; }
-html[data-ui-theme="dark"] .mode-btn .mb-ico { color: var(--ink-2); }
 
 /* ============================================================
    40. 左边缘「拉线」+「桌面」抽屉（2026-09-18，用户选定 A 款）
@@ -3460,6 +3341,46 @@ html[data-ui-theme="dark"] .et-scrim { background: rgba(0, 0, 0, .5); }
 html[data-ui-theme="dark"] .et-card { background: #14171a; border-color: rgba(255, 255, 255, .10); }
 html[data-ui-theme="dark"] .et-ok { background: #f2f4f6; color: #14171a; }
 html[data-ui-theme="dark"] .et-ring { border-color: rgba(255, 255, 255, .8); }
+
+/* 主桌两步共用同一套卡片。第一步给左侧真拉线留出操作区，不改周易的 .et-card。 */
+.et-sheet {
+  box-sizing: border-box; width: min(356px, calc(100% - 32px));
+  overflow: auto; overscroll-behavior: contain;
+  padding: 23px 16px 16px; background: var(--panel); color: var(--ink);
+  border: none; border-radius: 21px;
+  box-shadow: 0 16px 54px #0a101c30, 0 2px 9px #0a101c0d, inset 0 0 0 1px var(--line);
+  font: inherit; text-align: center;
+}
+#et-layer { display: flex; align-items: center; justify-content: center; padding: 8px 12px 8px 40px; }
+#et-layer.is-hidden { display: none; }
+#et-card { position: relative; inset: auto; width: min(356px, 100%); max-height: 100%; background: var(--panel); }
+#et-card .et-desc { font-size: 14px; line-height: 1.7; text-wrap: pretty; }
+#et-scrim { background: rgba(20, 24, 30, .36); }
+html[data-ui-theme="dark"] #et-scrim { background: rgba(0, 0, 0, .58); }
+.et-sheet .et-step { margin-bottom: 6px; font-size: 12px; font-weight: 650; letter-spacing: 1px; color: var(--ink-2); }
+.et-sheet h2 {
+  display: flex; align-items: center; justify-content: center; gap: 13px;
+  margin: 0 0 11px; font-size: 19px; line-height: 1.4; letter-spacing: 1.8px; font-weight: 750;
+}
+.et-sheet h2::before, .et-sheet h2::after {
+  content: ''; flex: 0 1 48px; height: 12px; background: var(--ink-2);
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12'%3E%3Cpath d='M0 6H32' stroke='black' opacity='.35'/%3E%3Cpath d='M41 .5Q41.6 5.4 45.3 6Q41.6 6.6 41 11.5Q40.4 6.6 36.7 6Q40.4 5.4 41 .5'/%3E%3C/svg%3E");
+  -webkit-mask: var(--ornament) center / contain no-repeat;
+  mask: var(--ornament) center / contain no-repeat;
+}
+.et-sheet h2::after { transform: scaleX(-1); }
+.et-sheet button, #et-ok {
+  width: 100%; margin: 23px 0 0; height: 46px; padding: 0; border: none;
+  border-radius: 12px; background: var(--ink); color: var(--panel); cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 650; letter-spacing: 1px;
+  touch-action: manipulation;
+}
+.et-sheet button:focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--ink-3); }
+@media (max-height: 600px) {
+  .et-sheet { padding-top: 18px; padding-bottom: 14px; }
+  .et-sheet h2 { margin-bottom: 6px; }
+  .et-sheet button, #et-ok { margin-top: 18px; }
+}
 
 /* ============================================================
    44. 牌组页：牌面缩略网格 + 长按拖动排序（2026-09-18，用户选 B+G）
@@ -3611,7 +3532,7 @@ html[data-ui-theme="dark"] .deck-slot { border-color: rgba(255, 255, 255, .16); 
 
 
 /* 选牌台的小牌背：原来只有一颗 ✦，现在跟着牌组的模板走 */
-.tray-card { position: relative; overflow: hidden; }
+.tray-card { overflow: hidden; }
 
 
 /* ---- §61. 首启提示的 5 秒锁（2026-09-26）----
@@ -4907,27 +4828,27 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .upd-dialog .upd-progress { margin:10px 0 4px; }
 .upd-dialog-pct { min-height:18px; margin-bottom:10px; text-align:right; font-size:12.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 
-/* 两面和切面共用厚度。牌宽 140 时默认约 0.4 / 0.6 / 0.8，零值无下限。 */
+/* 平放时只露一线底边，牌宽 140 时默认约 0.4 / 0.6 / 0.8px。
+   侧立时按同一材质和滑杆展开整个切面。高档逐渐收缓，零值仍为零。 */
 .tcard-side.is-edge, .tray-card.is-edge, .pile-stack.is-edge .ps-face {border:0 !important}
-.rim-classic, .tcard-inner[data-finish=classic] {--depth:calc(var(--card-w,90px)*var(--thickness)*.009)}
-.rim-game, .tcard-inner[data-finish=game] {--depth:calc(var(--card-w,90px)*var(--thickness)*.0135)}
-.rim-crystal, .tcard-inner[data-finish=crystal] {--depth:calc(var(--card-w,90px)*var(--thickness)*.018)}
+.rim-classic, .mv-tilt[data-finish=classic], .tcard-inner[data-finish=classic] {--depth:calc(var(--card-w,90px)*var(--thickness)*.009)}
+.rim-game, .mv-tilt[data-finish=game], .tcard-inner[data-finish=game] {--depth:calc(var(--card-w,90px)*var(--thickness)*.0135)}
+.rim-crystal, .mv-tilt[data-finish=crystal], .tcard-inner[data-finish=crystal] {--depth:calc(var(--card-w,90px)*var(--thickness)*.018)}
+.tcard-inner.has-depth, .paper-rim, .mv-tilt[data-finish] {
+  --wall:calc((var(--depth) + 4px * var(--thickness)) * var(--wall-gain,1.35) / (1 + var(--thickness) * .8));
+}
 .paper-rim {
   position:absolute; inset:0; z-index:4; overflow:hidden; border-radius:inherit; display:block;
   pointer-events:none;
-  --right:calc(var(--depth)*max(0, 0 - var(--tilt,0)));
-  --left:calc(var(--depth)*max(0, var(--tilt,0)));
 }
 .paper-rim::before,.paper-rim::after {
   content:''; position:absolute; inset:0; pointer-events:none;
 }
-/* 渐变遮罩保留亚像素切面。平放时只有薄薄的底面，倾斜才露出左右侧面。 */
+/* 渐变遮罩保留亚像素切面。 */
 .paper-rim::before {
   background:linear-gradient(100deg,#0002,#fff3 23%,transparent 40%,#0003),var(--stock);
-  -webkit-mask:
-    linear-gradient(to top,#000 calc(var(--depth)*.55),transparent calc(var(--depth)*1.45)),
-    linear-gradient(to right,#000 calc(var(--left)*.55),transparent calc(var(--left)*1.45)),
-    linear-gradient(to left,#000 calc(var(--right)*.55),transparent calc(var(--right)*1.45));
+  -webkit-mask:linear-gradient(to top,#000 calc(var(--depth)*.55),transparent calc(var(--depth)*1.45)),
+    var(--side-rims,none);
 }
 .rim-crystal::before {opacity:.64}
 .paper-rim::after {
@@ -4949,12 +4870,27 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .paper-rim.rim-mini {--card-w:46px}
 .rim-mini::after {display:none}
 
-/* 翻牌轴两侧为真实的 Z 间距和侧壁。 */
-.tcard-inner.has-depth > .tcard-back {transform:translateZ(calc(var(--depth)*.5))}
-.tcard-inner.has-depth > .tcard-face {transform:rotateY(180deg) translateZ(calc(var(--depth)*.5))}
+/* 整面显隐，避免 WebView 分别裁掉带圆角、遮罩和反光的子图层。
+   落桌后按目标面显示，保留节点、尺寸与原图；长按绕 Z 转也不换面。 */
+.tcard > .tcard-inner {--show-face:hidden;--show-back:visible}
+.tcard.flipped > .tcard-inner {--show-face:visible;--show-back:hidden}
+.tcard:not(.flip-native) > .tcard-inner > .tcard-side {
+  -webkit-backface-visibility:visible;backface-visibility:visible;
+}
+.tcard:not(.flip-native) > .tcard-inner > .tcard-face {visibility:var(--show-face)}
+.tcard:not(.flip-native) > .tcard-inner > .tcard-back {visibility:var(--show-back)}
+/* 翻牌中途拖动时，手势额外施加的倾角会改变过侧时间，仅此时按实际法线裁背。 */
+.tcard.is-flipping > .tcard-inner.has-drag-tilt > .tcard-side {
+  visibility:visible;-webkit-backface-visibility:hidden;backface-visibility:hidden;
+}
+/* 翻牌时两面 Z 间距与侧壁等宽。切面分出迎光的薄棱和暗部，不给图文叠滤镜。 */
+.tcard-inner.has-depth > .tcard-back {transform:translateZ(calc(var(--wall)*.5))}
+.tcard-inner.has-depth > .tcard-face {transform:rotateY(180deg) translateZ(calc(var(--wall)*.5))}
 .tcard-inner.has-depth::before, .tcard-inner.has-depth::after {
-  content:''; position:absolute; top:var(--card-r,8px); bottom:var(--card-r,8px); width:var(--depth);
-  pointer-events:none; background:linear-gradient(180deg,#fff5,transparent 38%,#0004),var(--stock);
+  content:''; position:absolute; top:var(--card-r,8px); bottom:var(--card-r,8px); width:var(--wall);
+  border-radius:min(var(--card-r,8px),var(--wall));
+  pointer-events:none; background:linear-gradient(90deg,#0005,transparent 40%,#fff7 84%,#0003),
+    linear-gradient(180deg,#fff4,transparent 38%,#0004),var(--stock);
   backface-visibility:hidden;
 }
 .tcard-inner.has-depth::before {left:0;transform:translateX(-50%) rotateY(-90deg)}
@@ -4967,14 +4903,16 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
   box-shadow:1px 3px 5px #15120f1f, 3px 11px 15px -4px #15120f47 !important;
 }
 /* 牌已转过半圈，局部投影也取反，让落影仍在屏幕下方。 */
-.tcard.is-turned .tcard-inner.has-depth > .tcard-face.is-edge {
+.tcard.is-turned .tcard-inner.has-depth > .tcard-side.is-edge {
   box-shadow:0 -1px 1.5px #15120f26, -.6px -2px 4px -1.5px #15120f33 !important;
 }
-.tcard.is-turned.is-drag .tcard-inner.has-depth > .tcard-face.is-edge {
+.tcard.is-turned.is-drag .tcard-inner.has-depth > .tcard-side.is-edge {
   box-shadow:-1px -3px 5px #15120f1f, -3px -11px 15px -4px #15120f47 !important;
 }
 .mh-face .cv-card.is-turned {box-shadow:0 -2px 8px rgba(20,24,30,.13),0 0 0 1px var(--line-hard)}
-.mv-face.is-turned {box-shadow:0 -12px 34px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.16) !important}
+.mv-face.is-turned, .mv-back.is-turned {box-shadow:0 -12px 34px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.16) !important}
+/* 转向只改变图文方向，静止时的纸芯切面仍在光源下方。 */
+.tcard.is-turned .paper-rim::before, .cv-card.is-turned .paper-rim::before {rotate:180deg}
 @media (prefers-reduced-motion:no-preference) {
   /* 跟手时由一条逐帧曲线负责；仅在放手后使用 CSS 收尾。 */
   .tcard, .mh-face .cv-card, .mv-face {--view-time:.5s;--view-turn:var(--view-time) cubic-bezier(.3,.7,.25,1)}
@@ -4995,7 +4933,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 
   /* 光来自桌面上方。反光层在牌内以相同曲线反转，拖牌的位移仍按屏幕坐标计算。
      只在手势触发时扫光，重开查看器直接显示已有朝向。 */
-  .is-turned .tcard-face .paper-rim::after {rotate:180deg}
+  .is-turned .tcard-face .paper-rim::after, .is-turned .tcard-back .paper-rim::after {rotate:180deg}
   .is-turning .tcard-face .paper-rim::after {
     transition:rotate var(--view-turn) !important;
     animation:viewReflection var(--view-time) linear;
@@ -5010,33 +4948,39 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 
   /* 共享时长，轴转到 90° 时背面已熄光，越过侧面后才亮起牌面。
      位移按牌宽缩放，独立的 rotate 属性留给翻牌中途接手拖动。 */
-  .tcard.is-flipping {--turn-time:.52s}
+  .tcard.is-flipping {--turn-time:.52s;--turn-dir:normal}
+  /* 揭牌沿用原来的 520ms 和抬升幅度；盖回时收短行程，较快贴回桌面。 */
+  .tcard.is-flipping.flip-from-face {--turn-dir:reverse;--turn-time:.47s;--lift-y:-2%;--lift-height:.43;--lift-shadow:.56}
   .tcard.is-flipping > .tcard-inner {
     transition:none;
     animation:cardTurn var(--turn-time) cubic-bezier(.38,0,.62,1),cardLift var(--turn-time) ease-in-out;
+    animation-direction:var(--turn-dir);
+    animation-fill-mode:both;
   }
-  .is-flipping .tcard-back .paper-rim::after {animation:cardReflectionBack var(--turn-time) linear}
-  .is-flipping .tcard-face .paper-rim::after {animation:cardReflectionFace var(--turn-time) linear}
+  .is-flipping .tcard-back .paper-rim::after {animation:cardReflectionBack var(--turn-time) linear var(--turn-dir)}
+  .is-flipping .tcard-face .paper-rim::after {animation:cardReflectionFace var(--turn-time) linear var(--turn-dir)}
   /* 投影留在桌上。翻到侧面时牌身最窄，柔影仍标出它离桌的高度。 */
   .tcard.is-flipping::before {
     content:'';position:absolute;inset:0;pointer-events:none;
     opacity:0;background:radial-gradient(ellipse at center,#17140e52,transparent 70%);
-    animation:cardFootprint var(--turn-time) ease-in-out;
+    animation:cardFootprint var(--turn-time) ease-in-out var(--turn-dir);
   }
   @keyframes cardFootprint {
     0%,100% {transform:translateY(3%) scale(1.3,1.35);opacity:0}
-    50% {transform:translate(7%,7%) scale(.74,1.43);opacity:.7}
+    50% {transform:translate(7%,7%) scale(.74,1.43);opacity:var(--lift-shadow,.7)}
   }
+  /* 未注册变量在进度 50% 离散交换，和 Y 轴共用一条时间线（此刻恰好 90°）。
+     不另起计时器，倒放、暂停或丢帧都不能让两面同时隐藏。 */
   @keyframes cardTurn {
-    from {transform:rotateY(0deg)}
-    to {transform:rotateY(180deg)}
+    from {transform:rotateY(0deg) rotateZ(var(--turn-z,0deg));--show-face:hidden;--show-back:visible}
+    to {transform:rotateY(180deg) rotateZ(var(--turn-z,0deg));--show-face:visible;--show-back:hidden}
   }
   @keyframes cardLift {
     0%,100% {translate:0 0 0}
-    50% {translate:0 -3% calc(var(--card-w,90px)*.54)}
+    50% {translate:0 var(--lift-y,-3%) calc(var(--card-w,90px)*var(--lift-height,.54))}
   }
   @keyframes cardReflectionBack {
-    0% {transform:translateX(7%);opacity:0}
+    0% {transform:var(--glint,translateX(7%));opacity:calc(var(--reflection)*var(--gloss)*var(--light-power,0))}
     19% {transform:translateX(-5%);opacity:calc(var(--reflection)*var(--gloss)*.82)}
     41%,100% {transform:translateX(-30%);opacity:0}
   }
@@ -5058,24 +5002,36 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 #lib-back .lib-scroll .bk-switch,#lib-back #btn-back-default {border:0;background:none;margin:0;padding:0;min-height:44px;color:inherit;font-size:inherit}
 #lib-back .lib-scroll [hidden] {display:none!important}
 #lib-back .lib-scroll button:active {opacity:.73}
-.bk-stage {--card-w:clamp(118px,min(35vw,18vh),156px);display:flex;justify-content:center;gap:min(8.4vw,44px);background:var(--fill);padding:19px 0 8px}
-.bk-stage>div {width:var(--card-w)}
-.bk-card {width:100%;height:calc(var(--card-w)*1.5);position:relative;touch-action:pan-y;user-select:none}
+.bk-stage {--card-w:clamp(118px,min(35vw,18vh),156px);display:flex;justify-content:center;gap:min(8.4vw,44px);background:var(--fill);padding:19px 0}
+.bk-card {width:var(--card-w);height:calc(var(--card-w)*1.5);position:relative;touch-action:pan-y;user-select:none}
 .bk-card .tcard-side {pointer-events:none;transform:none!important;box-shadow:none!important;backface-visibility:visible!important;-webkit-backface-visibility:visible!important}
 @media (prefers-reduced-motion:no-preference) {
   .bk-card .tcard-side.is-edge {
-    transform:perspective(540px) rotateY(calc(var(--tilt,0)*32deg))!important;
+    transform:perspective(540px) rotateY(calc(var(--tilt,0)*43deg))!important;
     transition:transform .23s ease;
   }
-  .is-tilting .bk-card .tcard-side {transition:none}
+  /* 设置里是两张小样，倾斜后切面还会随画面压缩。只在此处补偿横向投影。 */
+  .bk-card .paper-rim {--wall-gain:1.9}
+  /* 两侧纸芯预绘在圆角外，仅平移切面层；手指过中线自然换边，松开与牌同步收回。 */
+  .bk-card .paper-rim::before {
+    left:calc(-1 * var(--wall));right:calc(-1 * var(--wall));
+    --side-rims:
+      linear-gradient(to right,#000 calc(var(--wall)*.90),transparent var(--wall)),
+      linear-gradient(to left,#000 calc(var(--wall)*.90),transparent var(--wall));
+    background:linear-gradient(to right,transparent,#fff7 68%,#0004) left / var(--wall) 100% no-repeat,
+      linear-gradient(to left,transparent,#fff6 68%,#0006) right / var(--wall) 100% no-repeat,
+      linear-gradient(100deg,#0002,#fff3 23%,transparent 40%,#0003),var(--stock);
+    transform:translateX(calc(var(--wall) * var(--tilt,0)));
+    transition:transform .23s ease;
+  }
+  .is-tilting .bk-card .tcard-side, .is-tilting .bk-card .paper-rim::before {transition:none}
 }
 /* 与「编辑猫卡 → 外观」共用 ed-row、滑杆、开关、材质格和配色控件。 */
 .bk-switch,.bk-line {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .bk-switch {width:100%;text-align:left;font-weight:600}
-#lib-back .bk-stage .bk-switch {font-size:12.5px;min-height:45px;margin-top:3px;gap:4px;white-space:nowrap;color:var(--ink-2)}
 .bk-prefs {max-width:552px;margin:auto;padding:0 14px;color:var(--ink-2);font-size:12.5px}
 .bk-prefs>.bk-line,.bk-section,#lib-back .bk-prefs>.bk-switch {border-bottom:1px solid var(--line)}
-.bk-prefs>.bk-line,#lib-back .bk-prefs>.bk-switch {min-height:61px;font-weight:600}
+.bk-prefs>.bk-line,#lib-back .bk-prefs .bk-switch {min-height:61px;font-weight:600}
 .bk-prefs>.bk-line:first-child {min-height:56px}
 .bk-prefs small,#bk-sample {color:var(--ink-2);font-size:11.5px;font-weight:400;display:block;line-height:1.5}
 .bk-prefs span>small {margin-top:4px}
@@ -5086,7 +5042,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 }
 #lib-back #bk-reverse[aria-pressed=true] {background:var(--ink);border-color:var(--ink);color:var(--panel)}
 #lib-back #btn-back-default {justify-content:center;align-items:center;display:flex;gap:6px;width:100%;min-height:52px;color:var(--ink-2)}
-.bk-section {padding:12px 0}
+.bk-section {padding-bottom:12px}
 .bk-actions {text-align:right;flex:none}
 #bk-reverse {margin:0 0 4px auto}
 .bk-chip {background:linear-gradient(140deg,#b6c8be,#4c746d)}
@@ -5106,7 +5062,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 #bk-sample {margin:10px 0 2px;text-align:right}
 @media(min-height:640px) and (max-width:600px){
   .bk-stage {position:sticky;top:0;z-index:5}
-  #lib-back .bk-prefs * {scroll-margin-top:calc(min(27vh,234px) + 84px)}
+  #lib-back .bk-prefs * {scroll-margin-top:calc(min(27vh,234px) + 46px)}
 }
 @media(max-width:369px),(max-height:610px) and (min-width:520px) {
   #bk-help {font-size:11px;max-width:92px}
@@ -5116,16 +5072,12 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 @media(max-height:610px) and (min-width:520px) {
   #lib-back .lib-scroll {display:flex;align-items:flex-start}
   .bk-stage {position:sticky;top:0;flex:1;gap:12px;min-height:100%;align-items:center;padding:6px 0;--card-w:min(17vw,max(79px,27vh),calc((100vw - 330px)/2))}
-  #lib-back .bk-stage .bk-switch {font-size:11px;gap:2px}
-  #lib-back .bk-stage .ed-switch-track {width:32px;height:20px}
-  #lib-back .bk-stage .ed-switch-knob {width:14px;height:14px}
-  #lib-back .bk-stage .bk-switch[aria-checked=true] .ed-switch-knob {transform:translateX(12px)}
   .bk-prefs {flex:1;min-width:314px;padding:0 12px}
 }
 
 @media (min-height:530px) and (max-height:639px) and (max-width:519px) {
-  .bk-stage {position:sticky;top:0;z-index:5;--card-w:101px;padding:10px 0 2px}
-  #lib-back .bk-prefs * {scroll-margin-top:220px}
+  .bk-stage {position:sticky;top:0;z-index:5;--card-w:101px;padding:10px 0}
+  #lib-back .bk-prefs * {scroll-margin-top:180px}
 }
 @media (prefers-reduced-motion:reduce) {
   .tcard-inner.has-depth > .tcard-side.is-edge, .bk-card .tcard-side.is-edge {transition:none}

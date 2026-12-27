@@ -1,5 +1,5 @@
 /* ============================================================
- * 猫卡 · 签文截图 (lot-shot.js)  v5
+ * 猫卡 · 签文截图 (lot-shot.js)  v6
  * ------------------------------------------------------------
  * 抽签（签文）页那枚相机键：把**屏幕上这一签**渲染成一张 1080 宽的 PNG。
  *
@@ -10,15 +10,15 @@
  *   · 画之前先等字体就绪（document.fonts.load），否则第一张会用回退字体画出来。
  *
  * 版式（★ 2026-10-12 用户从 12 版设计稿里选的「笔记卡片」）
- *   ┌ 页面（浅暖灰）                  ┐
- *   │ ┌ 卡片（圆角 + 三层柔影）      │
- *   │ ▍  ← 左侧一道朱砂色带（上下内缩）│
- *   │  ● 神签              2026.10.12 │
+ *   ┌ 页面（干净中性底）               ┐
+ *   │ ┌ 卡片（纯白纸面 + 柔影 + 内框） │
+ *   │ ▍  ← 左侧一道朱砂色带（上下内缩） │
+ *   │  ✦ 神签              签文包 · xxx │
  *   │  所问 · xxxxx                   │
- *   │  签文正文……                     │
- *   │  「批注」← 自动认出来，朱砂色     │
- *   │  (猫卡 · 神签)        2026.10.12 │
- *   └─────────────────────────────────┘
+ *   │  签文正文……                      │
+ *   │  「批注」← 朱砂小字（不画线）      │
+ *   │  ✦ 猫卡 · 神签          2026.12.27│
+ *   └──────────────────────────────────┘
  *   · 页面/卡片/字色**跟随主题**（暗色主题自动换深底卡，不会白得刺眼）；
  *   · 问题行按设计稿写「所问 · 」，不跟屏幕上的「问题：」走（屏幕文案会变，图是定稿）。
  *
@@ -40,6 +40,22 @@
  *   · 批注行高单独取 1.62（正文字距 1.76）—— 多行批注更紧凑，不像正文那么散。
  *   · 写盘前 toDataURL 兜错；分享兜底的 objectURL 1 秒后再回收。
  *
+ * ★ v6（2026-12-27）视觉打磨（用户：「截出来的图片太素了」）：
+ *   · 纸本方向：卡片加内框与角星；左侧朱砂色带保留。
+ *   · 页眉：星芒 + 「神签」+ 右侧签文包名；页脚：星标 + 「猫卡 · 神签」+ 日期。
+ *   · 批注：朱砂小字、与正文同左缘，块前留空（不铺底块、不画竖线）。
+ *   · 按用户反馈陆续撤掉方印、背景星盘弧线 / 星点、浅红批注底块、
+ *     所问与批注前的两根竖红线。
+ *
+ * ★ v7（2026-12-27）深色补细节：
+ *   · 提亮深色主题的卡片 / 内框 / 角星 / 分隔线 / 次要文字。
+ *   · 所有新绘制都有降级守卫：走查 canvas 桩 / 老内核缺 API 时不崩，没有渐变就用纯色。
+ *
+ * ★ v8（2026-12-27）排版与底色：
+ *   · 孤字回抽：段尾末行只剩一个实字（标点不算）时，从上一行末尾回抽，
+ *     守避头尾 / 西文整词 / 行宽上限；
+ *   · 页面与纸面改中性干净色（浅色纯白纸 + 浅灰底，深色平灰卡），阴影减淡。
+ *
  * 落地：MoKa.io.saveImageFile → 原生桥 saveBinary（Download/猫卡/）+ 分享面板；
  *       不在 App 里（浏览器调试）时退回 navigator.share / a.download。
  *
@@ -51,36 +67,34 @@
 
   /* ---------- 出图尺寸与版式（改这里就等于改设计）---------- */
   const W = 1080;                 // 逻辑宽 = 最终像素宽
-  const PAGE_PAD_X = 92;          // 页面左右留白
-  const PAGE_PAD_T = 96;
-  const PAGE_PAD_B = 96;
-  const CARD_R = 26;              // 卡片圆角
-  /* ★ v5：卡片内的左右内边距对齐设计稿 B —— 文字起点 x=192、右边界 x=872，
-     正文一行 12 字（52px + 3px 字距 = 657px，正好落在 680px 的正文宽里）。
-     旧值 92 / 76 会让正文排到 13 字，比设计稿"满"一档。 */
-  const CARD_PAD_L = 100;         // 卡内左（要让开色带）
-  const CARD_PAD_R = 116;
-  const CARD_PAD_T = 84;
-  const CARD_PAD_B = 70;
+  const PAGE_PAD_X = 76;          // 页面左右留白
+  const PAGE_PAD_T = 104;
+  const PAGE_PAD_B = 108;
+  const CARD_R = 30;              // 卡片圆角
+  /* ★ v6：卡片宽 928；文字起点 x=168、右边界 x=912，正文宽 744
+     （52px + 3px 字距，一行 13 字 = 712px）。 */
+  const CARD_PAD_L = 92;          // 卡内左（要让开色带）
+  const CARD_PAD_R = 92;
+  const CARD_PAD_T = 70;
+  const CARD_PAD_B = 62;
   const BAR_W = 8;                // 左侧朱砂色带
-  const BAR_INSET = 56;           // 色带上下内缩
+  const BAR_INSET = 52;           // 色带上下内缩
 
-  const HEAD_H = 26;              // 「● 神签」那一行
-  const DOT_R = 5.5;
-  const HEAD_FS = 20, HEAD_LS = 7;
+  const HEAD_H = 74;              // 页眉（星标 + 标题 + 右侧签文包）
   const FS_Q = 26, LH_Q = 1.6;    // 问题
   const FS_LOT = 52, LH_LOT = 1.76, LS_LOT = 3;   // 签文正文
   const FS_LOT_MIN = 30;          // 超长签文时正文能缩到的下限
   const NOTE_K = 0.73;            // 批注字号 = 正文 × 此值
   const NOTE_LH = 1.62;           // 批注行高（比正文紧一点，多行批注不散）
   const NOTE_LS = 2;
+  const NOTE_TAIL = 18;           // 批注块后面的留白（算进块尾 pad）
 
-  const GAP_HQ = 42;              // 头部 → 问题
+  const GAP_HQ = 40;              // 头部 → 问题（分隔线在里面）
   const GAP_QL = 44;              // 问题 → 正文
-  const NOTE_GAP = 40;            // 批注块前面多留的空（只加在块首）
-  const GAP_FF = 80;              // 正文 → 页脚
-  const FOOT_H = 46;              // 页脚（胶囊 + 日期）
-  const CHIP_FS = 19, CHIP_PAD_X = 17, CHIP_PAD_Y = 12;
+  const NOTE_GAP = 44;            // 批注块前面多留的空（只加在块首）
+  const GAP_FF = 82;              // 正文 → 页脚
+  const FOOT_H = 46;              // 页脚（品牌 + 日期）
+  const BRAND_FS = 19;
   const DATE_FS = 20;
 
   const Q_LABEL = '所问';         // ★ 设计稿的问题行文案（截图定稿，不跟屏幕）
@@ -97,14 +111,24 @@
 
   /* 两套配色：跟随主题的明暗（暗色主题下别糊一张白卡上去） */
   const LIGHT = {
-    page: '#f2f2f0', card: '#fffefb', ink: '#1c2026', ink2: '#4a515a',
-    dim: '#9aa1a9', accent: '#9d3a2c', accent2: '#c0473a', chip: '#f1efe9',
-    sh1: 'rgba(20,24,30,.07)', sh2: 'rgba(20,24,30,.06)', edge: 'rgba(20,24,30,.035)'
+    page: '#f4f4f2',
+    card: '#ffffff', card2: '#ffffff',
+    ink: '#1c2026', ink2: '#4a515a', dim: '#7c838a',
+    accent: '#9d3a2c', accent2: '#c25240',
+    line: 'rgba(28,32,38,.14)', lineFade: 'rgba(28,32,38,0)',
+    frame: 'rgba(28,32,38,.09)',
+    starSoft: 'rgba(157,58,44,.38)',
+    sh1: 'rgba(18,22,28,.10)', sh2: 'rgba(18,22,28,.06)', edge: 'rgba(28,32,38,.06)'
   };
   const DARK = {
-    page: '#0f1113', card: '#191b1f', ink: '#ece7dc', ink2: '#c3c8ce',
-    dim: '#848b92', accent: '#c8604f', accent2: '#d0604e', chip: '#24272b',
-    sh1: 'rgba(0,0,0,.42)', sh2: 'rgba(0,0,0,.34)', edge: 'rgba(255,255,255,.05)'
+    page: '#0a0b0d',
+    card: '#202327', card2: '#202327',
+    ink: '#f1ece1', ink2: '#d2d7dd', dim: '#9aa2ab',
+    accent: '#e37b65', accent2: '#f0907a',
+    line: 'rgba(255,255,255,.22)', lineFade: 'rgba(255,255,255,0)',
+    frame: 'rgba(244,239,229,.20)',
+    starSoft: 'rgba(227,123,101,.82)',
+    sh1: 'rgba(0,0,0,.72)', sh2: 'rgba(0,0,0,.50)', edge: 'rgba(255,255,255,.14)'
   };
 
   /* ---------------- 纯函数（可单测） ---------------- */
@@ -154,6 +178,52 @@
     return c;
   }
 
+  /* ★ 2026-12-27 孤字回抽：段尾那一行如果只剩一个"实字"（标点不算），
+     就从上一行末尾往回抽字，直到段尾至少有两个实字。
+     · 不拆西文整词；抽走的字若带着收尾标点，把前一个字一起带走（新行不开头标点）；
+     · 上一行不能以开引号收尾（引号一起带下去）；
+     · 新行超过行宽上限就放弃，宁留孤字也不压出卡片。 */
+  const ORPHAN_PUNCT = '—–';
+  function isOrphanPunct(c) {
+    return /\s/.test(c) || NO_START.indexOf(c) >= 0 || NO_END.indexOf(c) >= 0 ||
+      ORPHAN_PUNCT.indexOf(c) >= 0;
+  }
+  function meaningfulCount(s) {
+    const chars = Array.from(String(s == null ? '' : s));
+    let n = 0;
+    for (let i = 0; i < chars.length; i++) if (!isOrphanPunct(chars[i])) n++;
+    return n;
+  }
+  function fixOrphanTail(lines, measure, limit) {
+    if (!lines || lines.length < 2) return lines;
+    for (let guard = 0; guard < 24; guard++) {
+      const li = lines.length - 1;
+      if (meaningfulCount(lines[li]) >= 2) return lines;
+      const chars = Array.from(String(lines[li - 1] == null ? '' : lines[li - 1]));
+      if (chars.length <= 1) return lines;
+      let cut = chars.length - 1;
+      /* 行末收尾标点跟着前一个字一起走，别让新行以标点开头 */
+      while (cut > 0 && NO_START.indexOf(chars[cut]) >= 0) cut--;
+      /* 开引号别留在上一行行末：带下去，让它当新行行首 */
+      while (cut > 0 && NO_END.indexOf(chars[cut - 1]) >= 0) cut--;
+      /* 西文整词不拆：切口落在词中间就退回词首 */
+      while (cut > 0 && WORD_RE.test(chars[cut]) && WORD_RE.test(chars[cut - 1])) cut--;
+      if (cut <= 0) return lines;
+      const head = chars.slice(0, cut).join('');
+      const moved = chars.slice(cut).join('');
+      if (!head) return lines;
+      /* 别把孤字从段尾挪到上一行去（上一行也至少留两个实字） */
+      if (meaningfulCount(head) < 2) return lines;
+      if (NO_END.indexOf(head.charAt(head.length - 1)) >= 0) return lines;
+      if (NO_START.indexOf(moved.charAt(0)) >= 0) return lines;
+      const last = moved + lines[li];
+      if (measure(last) > limit + 0.01) return lines;
+      lines[li - 1] = head;
+      lines[li] = last;
+    }
+    return lines;
+  }
+
   /* 按宽度换行：中文逐字（带避头尾），西文按词。
      '\n' 是硬换行（照屏幕 #draw_box 的 pre-wrap 语义），空行照留。
      measure(str) → 宽度（走查里喂假的就行）。 */
@@ -178,18 +248,14 @@
         const ch = chars[k];
 
         /* ---- 西文/数字：整词不拆（v5） ---- */
-        if (WORD_RE.test(ch)) {
+        // 独立的西文收尾标点也走下方的量宽、悬挂和追字逻辑；句中冒号不要强制断行。
+        const lonePunct = NO_START.includes(ch) && !WORD_RE.test(chars[k + 1] || '');
+        if (WORD_RE.test(ch) && !lonePunct) {
           let j = k;
           while (j < chars.length && WORD_RE.test(chars[j])) j++;
           const word = chars.slice(k, j).join('');
           k = j - 1;                     // 外层 for 会再 +1
           hang = false;
-          /* ★ 单个西文收尾标点（`.` `:` `)` `]` `%` …）不跟着"整词"走：
-             整词换行会把它甩成行首。交给悬挂规则 —— 宁可超一点，也不让句号当行首。 */
-          if (line && word.length === 1 && NO_START.indexOf(word) >= 0) {
-            out.push(line + word); line = ''; hang = true;
-            continue;
-          }
           if (measure(word) > maxW) {
             /* 词自己就超一行（URL / 长串）：只能退化成逐字 */
             if (line) line = carryOpenQuote(line, out);
@@ -243,6 +309,10 @@
         } else { out.push(line); line = ch; }
       }
       if (line) out.push(line);
+      /* ★ 孤字回抽：段尾只剩一个实字时，从上一行末尾借字（标点不算实字） */
+      const paraLines = out.splice(segStart);
+      fixOrphanTail(paraLines, measure, LIMIT);
+      for (let q = 0; q < paraLines.length; q++) out.push(paraLines[q]);
       /* ★ 换行恰好落在英文空格前时，下一行会以空格开头（视觉上整段缩进）。
          中文排版惯例：**行首半角空格删掉**；全角空格（　）是原文缩进，保留。 */
       for (let j = segStart + 1; j < out.length; j++) {
@@ -332,12 +402,22 @@
         return measureSpaced(ctx || { measureText: function (t) { return { width: String(t).length * f * 0.5 }; } }, str, ls);
       }, f * 1.1);   // 最多允许悬挂约一个标点的宽度
       for (let j = 0; j < lines.length; j++) {
-        rows.push({ text: lines[j], note: note, fs: f, gap: (j === 0 && noteStart) ? NOTE_GAP : 0 });
+        rows.push({ text: lines[j], note: note, fs: f, gap: 0 });
       }
       /* 引用块收尾：本段以 」/』 结束就退出，否则下一段继续算批注 */
       if (note) inNote = !endsWithClose(s);
     }
     while (rows.length && !rows[rows.length - 1].text) rows.pop();   // 末尾空行不留
+    /* 批注块整体留白 —— 块首给 gap（块前空），块尾给 pad（块后呼吸）。
+       跨硬换行的引用块仍算同一块，只加一次。 */
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i].note) continue;
+      let j = i;
+      while (j + 1 < rows.length && rows[j + 1].note) j++;
+      rows[i].gap = (rows[i].gap || 0) + NOTE_GAP;
+      rows[j].pad = (rows[j].pad || 0) + NOTE_TAIL;
+      i = j;
+    }
     return rows.length ? rows : [{ text: '', note: false, fs: fs, gap: 0 }];
   }
 
@@ -345,7 +425,7 @@
   function rowAdvance(row, fsLot) {
     if (row && typeof row === 'object') {
       const fs = row.fs || fsLot || FS_LOT;
-      return fs * (row.note ? NOTE_LH : LH_LOT) + (row.gap || 0);
+      return fs * (row.note ? NOTE_LH : LH_LOT) + (row.gap || 0) + (row.pad || 0);
     }
     /* 兼容：传进来的是一条**字符串**行（旧调用 / 走查）：批注行按批注字号算 */
     const t = String(row == null ? '' : row);
@@ -467,6 +547,93 @@
     return dark ? DARK : LIGHT;
   }
 
+  /* ---------------- 装饰绘制（都带降级守卫） ---------------- */
+
+  /* 线性渐变；拿不到（走查桩 / 老内核）就返回兜底纯色 */
+  function lin(ctx, x0, y0, x1, y1, stops, fallback) {
+    try {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      if (g && typeof g.addColorStop === 'function') {
+        for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+        return g;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+
+  /* 四角星芒（与 App 图标里的星同一意象） */
+  function sparkle(ctx, cx, cy, r, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = -Math.PI / 2 + i * Math.PI / 4;
+      const rad = i % 2 === 0 ? r : r * 0.26;
+      const px = cx + Math.cos(ang) * rad;
+      const py = cy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* 细横线：左实右淡，收尾柔和 */
+  function drawRule(ctx, x0, x1, y, T) {
+    ctx.save();
+    ctx.fillStyle = lin(ctx, x0, y, x1, y,
+      [[0, T.line], [0.72, T.line], [1, T.lineFade]], T.line);
+    ctx.fillRect(x0, y, x1 - x0, 1);
+    ctx.restore();
+  }
+
+  /* 页面：干净暖纸底（不抢卡片；图也不大） */
+  function drawPage(ctx, H, T) {
+    ctx.save();
+    ctx.fillStyle = T.page;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  /* 卡片：纸面渐变 + 双层柔影 + 内框角星 + 左侧朱砂色带 */
+  function drawCard(ctx, x, y, w, h, T) {
+    ctx.save();
+    ctx.fillStyle = lin(ctx, x, y, x, y + h, [[0, T.card], [1, T.card2]], T.card);
+    ctx.shadowColor = T.sh1; ctx.shadowBlur = 80; ctx.shadowOffsetY = 36;
+    rrect(ctx, x, y, w, h, CARD_R); ctx.fill();
+    ctx.shadowColor = T.sh2; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10;
+    rrect(ctx, x, y, w, h, CARD_R); ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = T.edge; ctx.lineWidth = 1;
+    rrect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, CARD_R); ctx.stroke();
+    const inset = 18;
+    ctx.strokeStyle = T.frame; ctx.lineWidth = 1.2;
+    rrect(ctx, x + inset, y + inset, w - inset * 2, h - inset * 2, CARD_R - 10); ctx.stroke();
+    sparkle(ctx, x + inset + 15, y + inset + 15, 6, T.starSoft);
+    sparkle(ctx, x + w - inset - 15, y + h - inset - 15, 6, T.starSoft);
+    ctx.restore();
+
+    ctx.save();
+    rrect(ctx, x, y, w, h, CARD_R); ctx.clip();
+    const barH = h - BAR_INSET * 2;
+    ctx.fillStyle = lin(ctx, 0, y + BAR_INSET, 0, y + BAR_INSET + barH,
+      [[0, T.accent2], [1, T.accent]], T.accent);
+    barPath(ctx, x, y + BAR_INSET, BAR_W, barH, 8);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* 单行文字超出 maxW 就按码点截断补「…」（标题/签文包别压到右侧日期） */
+  function fitWidthText(ctx, s, maxW, ls) {
+    s = String(s == null ? '' : s);
+    if (!s || measureSpaced(ctx, s, ls) <= maxW) return s;
+    const chars = Array.from(s);
+    while (chars.length && measureSpaced(ctx, chars.join('') + '…', ls) > maxW) chars.pop();
+    return chars.length ? chars.join('') + '…' : '';
+  }
+
   /* ---------------- 画 ---------------- */
   function render(d) {
     d = d || {};
@@ -474,6 +641,7 @@
     const question = String(d.question == null ? '' : d.question);
     const qText = questionText(question, d.qLabel);
     const lotText = String(d.lot == null ? '' : d.lot);
+    const pack = d.pack == null ? '' : String(d.pack);
     /* ★ 2026-10-12：正文与问题**一律左对齐**（用户选定的设计稿就是这么排的）。
        屏幕上"短签居中 / 长签顶格"那一档（lots.js 的 align）**不再传给截图** ——
        截图是拿去分享的一张图，排版跟设计稿走，不跟屏幕走。d.align 留着只为兼容旧调用。 */
@@ -484,7 +652,7 @@
     if (!ctx) throw new Error('这个环境没有 Canvas 2D');
 
     /* 字距：新内核支持 ctx.letterSpacing（Chrome 99+），老内核忽略即可 —— 不抛错。
-       ★ 正文/批注不走它（走 drawSpaced 自己加），只有"神签"两个字的头部小字距用它。 */
+       ★ 正文/批注不走它（走 drawSpaced 自己加），只有日期/签文包这类小字用它。 */
     function ls(v) { try { ctx.letterSpacing = v + 'px'; } catch (e) {} }
 
     const cardW = W - PAGE_PAD_X * 2;
@@ -495,7 +663,7 @@
     ls(0);
     ctx.font = F_Q;
     const qLines = question
-      ? wrapText(qText, innerW, function (s) { ctx.font = F_Q; return ctx.measureText(s).width; })
+      ? wrapText(qText, innerW, function (s) { ctx.font = F_Q; return ctx.measureText(s).width; }, FS_Q * 1.1)
       : [];
     const fitted = fitLot(lotText, qLines.length, innerW, ctx);
     const rows = fitted.rows;
@@ -508,102 +676,118 @@
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
 
-    /* ② 页面底色 */
-    ctx.fillStyle = T.page;
-    ctx.fillRect(0, 0, W, cv.height);
-
-    /* ③ 卡片：三层柔影（canvas 一次只能一层，所以分两次 fill 叠出来）+ 一圈极淡描边 */
+    /* ② 页面 + 卡片 */
+    drawPage(ctx, cv.height, T);
     const cardX = PAGE_PAD_X, cardY = PAGE_PAD_T;
-    ctx.save();
-    ctx.fillStyle = T.card;
-    ctx.shadowColor = T.sh1; ctx.shadowBlur = 70; ctx.shadowOffsetY = 34;
-    rrect(ctx, cardX, cardY, cardW, cardH, CARD_R); ctx.fill();
-    ctx.shadowColor = T.sh2; ctx.shadowBlur = 26; ctx.shadowOffsetY = 12;
-    rrect(ctx, cardX, cardY, cardW, cardH, CARD_R); ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = T.edge; ctx.lineWidth = 1;
-    rrect(ctx, cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1, CARD_R); ctx.stroke();
+    drawCard(ctx, cardX, cardY, cardW, cardH, T);
 
-    /* ④ 左侧朱砂色带（上下内缩、只右侧圆角） */
-    ctx.save();
-    rrect(ctx, cardX, cardY, cardW, cardH, CARD_R);
-    ctx.clip();                                  // 让色带乖乖待在卡片里
-    const barH = cardH - BAR_INSET * 2;
-    /* 色带用渐变；**拿不到渐变就退回纯色** —— 走查的 canvas 桩没实现 createLinearGradient，
-       真机（Chrome/WebView）有。渲染代码不许因为"某个内核少一个 API"整张图崩掉。 */
-    let barFill = T.accent;
-    try {
-      const g = ctx.createLinearGradient(0, cardY + BAR_INSET, 0, cardY + BAR_INSET + barH);
-      if (g && typeof g.addColorStop === 'function') {
-        g.addColorStop(0, T.accent2);
-        g.addColorStop(1, T.accent);
-        barFill = g;
-      }
-    } catch (e) {}
-    ctx.fillStyle = barFill;
-    barPath(ctx, cardX, cardY + BAR_INSET, BAR_W, barH, 8);
-    ctx.fill();
-    ctx.restore();
-
-    /* ⑤ 内容（基线一行一槽地排，结构上不可能重叠） */
+    /* ③ 内容（基线一行一槽地排，结构上不可能重叠） */
     const x0 = cardX + CARD_PAD_L;
     const xMax = cardX + cardW - CARD_PAD_R;
     let y = cardY + CARD_PAD_T;
 
-    /* 头部：一个朱砂圆点 + 「神签」 */
-    ls(HEAD_LS);
-    ctx.font = fontOfSans(HEAD_FS);
-    ctx.fillStyle = T.accent;
-    ctx.beginPath();
-    ctx.arc(x0 + DOT_R, y + HEAD_H / 2, DOT_R, 0, Math.PI * 2);
-    ctx.fill();
+    /* 页眉：星芒标记 + 「神签」；右侧签文包名 */
+    const hy = y + HEAD_H / 2;
+    sparkle(ctx, x0 + 12, hy, 11, T.accent);
+    const tx = x0 + 36;
+    const dateStr = dateText(now);
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 44px ' + SERIF;
+    ctx.fillStyle = T.ink;
+    ctx.textAlign = 'left';
+    drawSpaced(ctx, '神签', tx, hy, 12);
+    const titleW = measureSpaced(ctx, '神签', 12);
+    ctx.font = fontOfSans(17);
+    ctx.textAlign = 'left';
     ctx.fillStyle = T.dim;
-    ctx.fillText('神签', x0 + DOT_R * 2 + 18, y + HEAD_H / 2 + HEAD_FS * 0.36);
-    ls(0);
-    y += HEAD_H + GAP_HQ;
+    const sub = fitWidthText(ctx, pack ? '签文包 · ' + pack : '',
+      Math.max(120, xMax - (tx + titleW + 24)), 1.4);
+    if (sub) drawSpaced(ctx, sub, xMax - measureSpaced(ctx, sub, 1.4), hy, 1.4);
+    ctx.restore();
+    y += HEAD_H;
+
+    /* 页眉下的细分隔线（GAP_HQ 里） */
+    drawRule(ctx, x0, xMax, y + 17, T);
+    y += GAP_HQ;
 
     /* 问题（「所问 · 」是定稿文案；问题为空时整块不出现） */
     if (qLines.length) {
+      const qH = qLines.length * FS_Q * LH_Q;
+      const P = (d.qLabel ? String(d.qLabel) : Q_LABEL) + Q_SEP;
+      ctx.save();
       ctx.font = F_Q;
-      ctx.fillStyle = T.ink2;
+      ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
+      let pw = 0;
+      let rest = qLines[0];
+      if (qLines[0].indexOf(P) === 0) { pw = ctx.measureText(P).width; rest = qLines[0].slice(P.length); }
       for (let i = 0; i < qLines.length; i++) {
-        ctx.fillText(qLines[i], x0, y + i * FS_Q * LH_Q + FS_Q * 0.8);
+        const base = y + i * FS_Q * LH_Q + FS_Q * 0.8;
+        if (i === 0 && pw > 0) {
+          ctx.fillStyle = T.accent;
+          ctx.fillText(P, x0, base);
+          if (rest) { ctx.fillStyle = T.ink2; ctx.fillText(rest, x0 + pw, base); }
+        } else {
+          ctx.fillStyle = T.ink2;
+          ctx.fillText(qLines[i], x0, base);
+        }
       }
-      y += qLines.length * FS_Q * LH_Q + GAP_QL;
+      ctx.restore();
+      y += qH + GAP_QL;
     }
 
-    /* 签文：一段一段排。批注块整块朱砂小字（跨硬换行也继续），正文段落墨色大字；
+    /* 签文：先算每行 y，再画批注底块，最后画字。
+       批注块整块朱砂小字（跨硬换行也继续），正文段落墨色大字；
        两种字号、字距、行高都由 layoutLot 算好，画的时候照抄。 */
     try { ctx.letterSpacing = '0px'; } catch (e) {}
+    const tops = [];
+    let yy = y;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      y += r.gap || 0;
+      yy += r.gap || 0;
+      tops.push(yy);
+      yy += r.fs * (r.note ? NOTE_LH : LH_LOT) + (r.pad || 0);
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
       ctx.font = fontOfLot(r.fs);
       ctx.fillStyle = r.note ? T.accent : T.ink;
       ctx.textAlign = 'left';
-      if (r.text) drawSpaced(ctx, r.text, x0, y + r.fs * 0.82, r.note ? NOTE_LS : LS_LOT);
-      y += r.fs * (r.note ? NOTE_LH : LH_LOT);
+      ctx.textBaseline = 'alphabetic';
+      if (r.text) {
+        drawSpaced(ctx, r.text, x0, tops[i] + r.fs * 0.82, r.note ? NOTE_LS : LS_LOT);
+      }
     }
+    y = yy;
 
-    /* ⑥ 页脚：左「猫卡 · 神签」胶囊，右日期 */
+    /* ④ 页脚：星标 + 「猫卡 · 神签」，右侧日期 */
     const fy = cardY + cardH - CARD_PAD_B - FOOT_H;
-    ctx.font = fontOfSans(CHIP_FS);
-    const chipText = '猫卡 · 神签';
-    const chipW = ctx.measureText(chipText).width + CHIP_PAD_X * 2;
-    const chipH = CHIP_FS + CHIP_PAD_Y * 2;
-    ctx.fillStyle = T.chip;
-    rrect(ctx, x0, fy + (FOOT_H - chipH) / 2, chipW, chipH, chipH / 2);
-    ctx.fill();
-    ctx.fillStyle = T.dim;
+    const cy = fy + FOOT_H / 2;
+    drawRule(ctx, x0, xMax, fy - 26, T);
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    sparkle(ctx, x0 + 9, cy, 8, T.accent);
+    ctx.font = '600 ' + BRAND_FS + 'px ' + SANS;
+    ctx.fillStyle = T.ink2;
     ctx.textAlign = 'left';
-    ctx.fillText(chipText, x0 + CHIP_PAD_X, fy + FOOT_H / 2 + CHIP_FS * 0.36);
+    drawSpaced(ctx, '猫卡', x0 + 28, cy + 1, 1.5);
+    const bw = measureSpaced(ctx, '猫卡', 1.5);
+    ctx.font = fontOfSans(BRAND_FS - 2);
+    ctx.fillStyle = T.dim;
+    drawSpaced(ctx, '· 神签', x0 + 28 + bw + 12, cy + 1, 1.2);
     ctx.font = fontOfSans(DATE_FS);
+    ctx.fillStyle = T.dim;
+    ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'right';
-    ctx.fillText(dateText(now), xMax, fy + FOOT_H / 2 + DATE_FS * 0.36);
+    ls(1);
+    ctx.fillText(dateStr, xMax, cy + DATE_FS * 0.36);
+    ls(0);
+    ctx.restore();
 
     if (tip) {
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
       ctx.font = fontOfSans(DATE_FS - 2);
       ctx.fillStyle = T.dim;
       ctx.fillText('签文过长，这张图已截断 · 全文见 App', W / 2, cardY + cardH + 46);
@@ -642,7 +826,9 @@
       const F = global.document && document.fonts;
       if (!F || !F.load) return Promise.resolve();
       return Promise.all([
-        F.load('400 ' + HEAD_FS + 'px "MK-Hei"'),
+        F.load('400 17px "MK-Hei"'),
+        F.load('600 44px "MK-Song"'),
+        F.load('600 ' + BRAND_FS + 'px "MK-Hei"'),
         F.load('400 ' + FS_LOT + 'px "MK-Song"')
       ]).then(function () {}, function () {});
     } catch (e) { return Promise.resolve(); }   // 拿不到字体就算了，用回退字体画

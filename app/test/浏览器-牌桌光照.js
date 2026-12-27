@@ -1,6 +1,6 @@
 // NODE_PATH 指向 Playwright。可传入 APK 解包的 assets 目录。
 'use strict';
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.CHROMIUM ? 'playwright-core' : 'playwright');
 const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 const assert = require('node:assert/strict');
@@ -142,6 +142,44 @@ async function checkTable(page, cdp, scene, reduced, grab = false) {
     assert(Math.abs(end.shift-far.shift) > .1, '拖过一张牌宽，光带仍随手移动');
     assert(Math.sign(front.shift) === Math.sign(mid.shift), '正反面同向横拖，光带方向一致');
   }
+  // 两桌都走同一翻牌入口；占卜桌还要保留刚才长按的整牌朝向。
+  async function checkReturn() {
+    const {before, after, frames, back, face} = await card.evaluate(async el => {
+      const inner = el.querySelector('.tcard-inner');
+      const sample = () => ({...readLight(), vertical:new DOMMatrix(getComputedStyle(inner).transform).m22});
+      const tracks = () => el.getAnimations({subtree:true}).filter(a => a.animationName?.startsWith('card'));
+      const seek = p => {
+        for (const a of tracks()) { a.pause(); a.currentTime = a.effect.getTiming().duration*p; }
+        return sample();
+      };
+      const finish = async () => {
+        await Promise.all(tracks().map(a => { a.finish(); return a.finished; }));
+        return sample();
+      };
+      MoKa.ui.flipCard(el, false);
+      const before = seek(.25);
+      MoKa.ui.flipCard(el, true);
+      const after = sample();
+      await finish();
+      MoKa.ui.flipCard(el, false);
+      const frames = [.25,.5,.81].map(seek);
+      const back = await finish();
+      MoKa.ui.flipCard(el);
+      const face = await finish();
+      return {before, after, frames, back, face};
+    });
+    assert(!back.flipped && back.axis > .99 && face.flipped && face.axis < -.99 && face.reversed, '翻回再揭牌保留逆位');
+    const sign = scene === 'table' ? -1 : 1;
+    assert([before,after,...frames,back,face].every(s => sign*s.vertical > .99 && s.intact), '翻牌和中途改向不跳转长按方向');
+    if (reduced) {
+      assert(frames.every(s => s.axis > .99 && !s.opacity) && after.axis < -.99, '减弱动态时双向直接切换');
+    } else {
+      assert(Math.abs(before.axis-after.axis) < .001 && Math.abs(before.opacity-after.opacity) < .001 &&
+        Math.abs(before.shift-after.shift) < .1, '双击折返时牌身和光带连续');
+      assert(frames[0].axis < 0 && frames[0].opacity > 0 && Math.abs(frames[1].axis) < .001 && !frames[1].opacity &&
+        frames[2].axis > 0 && frames[2].opacity > 0 && !back.opacity && !face.opacity, '反向翻牌时光泽从正面经侧壁转到背面后消退');
+    }
+  }
   if (scene === 'table') {
     // 先前已把牌向右拖过，按实际落点长按。按屏幕角度核对高光抵消了整牌旋转。
     const hold = async () => {
@@ -176,23 +214,24 @@ async function checkTable(page, cdp, scene, reduced, grab = false) {
       assert(lit.some(s => s.half && s.power > .1), '整牌转动途中受光');
       assert(lit.every(s => s.aligned), '光源方向在转牌时保持稳定');
     }
+    await checkReturn();
     await card.evaluate(el => el.querySelector('.tcard-face .paper-rim').style.setProperty('--gloss','0'));
     const off = await hold();
     assert(off.every(s => !s.power) && (reduced || off.some(s => s.half)), '零光泽依旧旋转，无扫光');
-  }
+  } else await checkReturn();
   console.log(scene, reduced ? '减弱动态' : '正常动效', '翻牌、拖动、取消、松手通过');
 }
 
 (async () => {
   const root = process.argv[2] || resolve(__dirname,'../www');
-  const browser = await chromium.launch({args:['--disable-dev-shm-usage','--disable-gpu']});
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM,args:['--disable-dev-shm-usage','--disable-gpu']});
   try {
     const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.setDefaultTimeout(8000);
     await page.addInitScript(() => {
-      for (const k of ['moka.tut.pull.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset']) localStorage.setItem(k,'1');
+      for (const k of ['moka.tut.pull.v1','moka.tut.gestures.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset']) localStorage.setItem(k,'1');
     });
     await page.goto(pathToFileURL(resolve(root, 'index.html')).href);
     await page.waitForSelector('#splash',{state:'hidden'});

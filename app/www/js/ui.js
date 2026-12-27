@@ -429,8 +429,7 @@
      ★ 三处调用：backThumbStyle / backThumbImg / backHTML —— 以后再加内联 url 也走这里。 */
   function cssUrl(v) { return esc(String(v == null ? '' : v).replace(/'/g, '%27')); }
   // 供两张桌子的网格根节点设置 CSS 变量；不是 HTML 属性，不能二次实体转义。
-  function backThumbUrl(deck) {
-    const src = thumbOwnImg(deck);
+  function backThumbUrl(deck, src = thumbOwnImg(deck)) {
     return src ? "url('" + String(src).replace(/[\\'\r\n\f]/g, c => encodeURIComponent(c).replace(/'/g, '%27')) + "')" : '';
   }
   function backThumbStyle(deck) {
@@ -554,7 +553,7 @@
     const id = opts.id == null ? (d.id || '') : opts.id;
     const label = esc(name) + '，剩 ' + left + ' 张' + (opts.active ? '，当前牌堆' : '');
     return '<div class="pile-item' + (opts.active ? ' is-active' : '') + (left === 0 ? ' pile-item-empty' : '') +
-        '" data-id="' + esc(id) + '" role="button" aria-label="' + label + '"' +
+        '" data-id="' + esc(id) + '" role="button" tabindex="0" aria-label="' + label + '，长按展开牌扇"' +
         (opts.active ? ' aria-current="true"' : '') + '>' +
       pileStackHTML(d, { left: left, active: opts.active }) +
       '<div class="pile-item-name" title="' + esc(name) + '">' + esc(name) + '</div>' +
@@ -643,6 +642,8 @@
       s.rim.style.setProperty('--glint', 'translate3d(' + u.toFixed(3) + '%,' + v.toFixed(3) + '%,0)');
       s.rim.style.setProperty('--light-power', power.toFixed(4));
       if (s.inner) {
+        // 只有确实产生了倾角才交给 3D 法线裁背；按下等待下一次轻点时仍按整面显示。
+        s.inner.classList.toggle('has-drag-tilt',r >= .0001);
         s.inner.style.rotate = r < .0001 ? 'none' :
           (-s.y).toFixed(4) + ' ' + s.x.toFixed(4) + ' 0 ' + (r * 13).toFixed(3) + 'deg';
       } else {
@@ -655,8 +656,10 @@
     if (!s) return;
     lightStates.delete(el);
     if (s.frame !== null) global.cancelAnimationFrame(s.frame);
-    if (s.inner) s.inner.style.removeProperty('rotate');
-    else el.style.removeProperty('--tilt');
+    if (s.inner) {
+      s.inner.classList.remove('has-drag-tilt');
+      s.inner.style.removeProperty('rotate');
+    } else el.style.removeProperty('--tilt');
     s.rim.style.removeProperty('--glint');
     s.rim.style.removeProperty('--light-power');
   }
@@ -667,18 +670,22 @@
     tiltLight(tc.el, gain * dx / tc.w, gain * dy / tc.h, tc.flipped ? '.tcard-face' : '.tcard-back');
   }
 
+  // 每张牌只允许当前这一段翻面交接状态。切场、快速折返都可能先终止旧动画。
+  const flips = new WeakMap();
+
   // 长按时翻面可能还剩最后几帧。等 Y 轴交接完再转 Z 轴，避免动画覆盖转向。
   function turnCard(el, turned) {
     const body = el.querySelector('.tcard-inner') || el;
-    const flip = el.classList.contains('is-flipping') &&
-      body.getAnimations?.().find(a => a.animationName === 'cardTurn');
-    if (flip) {
-      const next = () => global.requestAnimationFrame(begin);
-      flip.finished.then(next, next);
-    } else begin();
+    begin();
 
     function begin() {
       if (!el.isConnected) return;
+      const flip = flips.get(el);
+      if (flip) {
+        const next = () => global.requestAnimationFrame(begin);
+        flip.finished.then(next, next);
+        return;
+      }
       el.classList.toggle('is-turned', turned);
       if (reduceMotion?.matches || !body.getAnimations || !el.querySelector('.tcard-face .paper-rim')) return;
       el.classList.add('is-turning');
@@ -692,21 +699,44 @@
     }
   }
 
-  // 翻牌只在实际揭牌时触发。刷新材质、恢复牌桌时重建的反光层不再重播。
-  function flipCard(el) {
-    el.classList.add('flipped');
-    if (reduceMotion?.matches || !global.matchMedia) return;
+  // 同一段翻牌可以随时折返；刷新材质、恢复牌桌时不重播。
+  function flipCard(el, faceUp = true) {
+    const cls = el.classList;
+    if (cls.contains('flipped') === faceUp) return;
     const inner = el.querySelector('.tcard-inner');
-    if (!inner) return;
-    function finish(e) {
-      if (e.animationName !== 'cardTurn' || e.target !== inner) return;
-      el.classList.remove('is-flipping');
-      inner.removeEventListener('animationend', finish);
-      inner.removeEventListener('animationcancel', finish);
+    const active = flips.get(el);
+    cls.toggle('flipped', faceUp);
+    if (!inner?.getAnimations) {
+      // 旧 WebView 继续使用基础 CSS 过渡，按实际 Y 轴角度裁背。
+      cls.add('flip-native');
+      return;
     }
-    inner.addEventListener('animationend', finish);
-    inner.addEventListener('animationcancel', finish);
-    el.classList.add('is-flipping');
+    if (reduceMotion?.matches) {
+      flips.delete(el);
+      cls.remove('is-flipping', 'flip-from-face');
+      return;
+    }
+    if (active && (active.playState === 'running' || active.playState === 'paused')) {
+      // 保持起始方向不变，原地反播同一组动画，不先改变 animation-direction 再逐条跳帧。
+      for (const a of el.getAnimations({subtree:true})) {
+        if (/^card(Turn|Lift|Footprint|ReflectionBack|ReflectionFace)$/.test(a.animationName)) a.reverse();
+      }
+      return;
+    }
+    cls.toggle('flip-from-face', !faceUp);
+    cls.add('is-flipping');
+    const flip = inner.getAnimations().find(a => a.animationName === 'cardTurn');
+    if (!flip) {
+      cls.remove('is-flipping', 'flip-from-face');
+      return;
+    }
+    flips.set(el, flip);
+    const done = () => {
+      if (flips.get(el) !== flip) return;
+      flips.delete(el);
+      cls.remove('is-flipping', 'flip-from-face');
+    };
+    flip.finished.then(done, done);
   }
 
   function backHTML(deckName, back) {
@@ -1033,6 +1063,9 @@
     const el = document.getElementById('toast');
     if (!el) return;
     el.textContent = msg;
+    /* 占卜桌和周易都有底部牌堆；由当前场景决定，切页后不沿用上一条的位置。 */
+    const pile = document.querySelector && document.querySelector('.scene.is-active .pile-strip-wrap');
+    el.classList.toggle('is-raised', !!pile);
     el.classList.remove('is-hidden');
     if (_toastTimer) clearTimeout(_toastTimer);
     _toastTimer = setTimeout(function () { el.classList.add('is-hidden'); }, ms || 1800);
@@ -1215,7 +1248,7 @@
     effNameVy: effNameVy, wrapPosStyle: wrapPosStyle, hPct: hPct, hStyle: hStyle,
     // ★ 2026-10-11「鲸造」编辑器：样式实况预览（与台面共用 chipHTMLFor，唯一真源）
     previewChip: previewChip,
-    backThumbInner: backThumbInner, backThumbHasTpl: backThumbHasTpl, backThumbImg: backThumbImg,
+    thumbOwnImg, backThumbInner: backThumbInner, backThumbHasTpl: backThumbHasTpl, backThumbImg: backThumbImg,
     backThumbHasDesign: backThumbHasDesign,
     // ★ 牌堆栏：占卜桌 + 周易页共用同一份渲染（2026-10-20）
     pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML,

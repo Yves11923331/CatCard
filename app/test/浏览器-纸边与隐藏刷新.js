@@ -1,13 +1,13 @@
 // NODE_PATH 指向 Playwright。默认从真源打开；也可传入解包后的 assets 路径。
 'use strict';
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.CHROMIUM ? 'playwright-core' : 'playwright');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 (async () => {
   const root = process.argv[2] || path.join(__dirname, '../www');
-  const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--disable-gpu'] });
+  const browser = await chromium.launch({ executablePath:process.env.CHROMIUM, args: ['--disable-dev-shm-usage', '--disable-gpu'] });
   try {
     const page = await browser.newPage({ viewport:{ width: 390, height: 844 } });
     const errors = [];
@@ -15,7 +15,7 @@ const path = require('node:path');
     page.on('requestfailed', r => errors.push(r.url().slice(-90)));
     page.setDefaultTimeout(8000);
     // 首次进入牌桌 900ms 后会弹出教程，遮住长按位置。
-    await page.addInitScript(() => localStorage.setItem('moka.tut.pull.v1','1'));
+    await page.addInitScript(() => (localStorage.setItem('moka.tut.pull.v1','1'),localStorage.setItem('moka.tut.gestures.v1','1')));
     await page.goto(pathToFileURL(path.resolve(root, 'index.html')).href);
     await page.waitForSelector('#splash', {state:'hidden'});
     const observed = await page.evaluate(() => {
@@ -66,13 +66,15 @@ const path = require('node:path');
         value: metrics(input.nextElementSibling)
       };
     });
+    const edge = page.locator('#lib-back [data-switch=edge]');
+    assert.equal(await page.locator('#lib-back [role=switch]:not([data-switch=useRev])').count(),1);
+    assert.equal(await edge.getAttribute('aria-checked'),'false');
     await page.click('[data-finish=classic]');
     const depthStyle = await sliderStyle('#bk-depth');
     assert.equal(depthStyle.range.backgroundImage, 'none', '滑杆不叠加彩色进度条');
     assert.deepEqual(await sliderStyle('#bk-gloss'), depthStyle);
-    assert.equal(await page.getAttribute('[data-switch=edge]', 'aria-checked'), 'true');
-    assert.equal(await page.getAttribute('[data-switch=faceEdge]', 'aria-checked'), 'false');
-    await page.click('[data-switch=faceEdge]');
+    assert.equal(await edge.getAttribute('aria-checked'),'true');
+    assert.equal(await page.locator('.bk-stage .rim-classic').count(),2);
     await page.evaluate(() => { window.previewImage = document.querySelector('#bk-face .fc-img img'); });
     const widths = [];
     const rim = page.locator('#bk-back .paper-rim');
@@ -121,6 +123,13 @@ const path = require('node:path');
     assert.equal(await page.locator('#bk-custom .ed-custom-sw').evaluate(el => el.style.getPropertyValue('--sw')),'#893949');
     assert.equal(await page.textContent('output[for=bk-depth]'),'71%');
     assert.equal(await page.textContent('output[for=bk-gloss]'),'43%');
+    await edge.click();
+    assert(await page.isHidden('#bk-light'));
+    assert.equal(await page.locator('.bk-stage .is-edge,.bk-stage .paper-rim').count(),0);
+    await edge.click();
+    assert.equal(await page.locator('.bk-stage .rim-crystal').count(),2);
+    assert.equal(await page.inputValue('#bk-depth'),'71');
+    assert.equal(await page.inputValue('#bk-gloss'),'43');
     assert(await page.evaluate(() => window.previewImage.isConnected));
     assert.equal(await rim.evaluate(el => el.style.getPropertyValue('--stock')), '#893949');
     await page.click('#btn-back-save');
@@ -240,8 +249,12 @@ const path = require('node:path');
     }
     await hold(desk);
     await checkTurn([desk], true, true);
-    await page.evaluate(() => MoKa.table.onCardTap(window.testCard));
+    await page.locator('#desk-canvas .tcard').dblclick();
+    assert(await page.evaluate(() => window.testCard.flipped && window.testCard.el.matches('.flipped.is-turned') &&
+      !document.querySelector('#meaning-layer').classList.contains('is-hidden')), '双击转过的正面牌直接打开牌义，仍为正面且保留转向');
     await page.waitForSelector(thumb);
+    // 牌义已打开；等底下桌面牌的翻面动画结束，再量实际合成角度。
+    await page.locator(desk).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
     await checkTurn([desk,thumb], true, true);
     await hold(thumb);
     await checkTurn([desk,thumb], false, true);

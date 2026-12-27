@@ -24,7 +24,7 @@ function fixture() {
   const w = dom.window;
   const errors = [];
   w.addEventListener('error', e => errors.push(e.error || e.message));
-  ['idb', 'builtin-decks', 'random', 'data', 'ui', 'scenes/table', 'scenes/library', 'scenes/editor'].forEach(file => {
+  ['idb', 'builtin-decks', 'random', 'data', 'ui', 'fan', 'viewer', 'scenes/table', 'scenes/library', 'scenes/editor'].forEach(file => {
     w.eval(fs.readFileSync(path.join(www, 'js', file + '.js'), 'utf8'));
   });
   const { data: D, ui: UI, editor: E, table: T, library: L } = w.MoKa;
@@ -459,12 +459,15 @@ function trayRendering({ w, D, T, a, b }) {
   const mutations = new w.MutationObserver(() => {});
   mutations.observe(grid, { childList: true, subtree: true });
   const counts = (deck, left) => {
-    assert.equal(q('#tray-btn-count').textContent, String(left));
-    assert.equal(q('#pile-strip .is-active .ps-left').textContent, String(left));
-    assert.equal(q('#btn-tray').classList.contains('is-hidden'), left === 0);
-    assert.equal(q('#tray-title-text').textContent,
-      `选牌台 · ${deck.name} · ${left ? '剩 ' + left + ' 张' : '已抽完'}`);
-    assert.equal(grid.querySelectorAll('.tray-card').length, left);
+    const active = q('#pile-strip .pile-item.is-active');
+    assert.equal(active.dataset.id, deck.id, '剩牌角标对应当前牌堆');
+    assert.equal(active.querySelector('.ps-left').textContent, String(left));
+    assert.equal(q('#tray-layer').classList.contains('is-hidden'), left === 0);
+    assert.equal(grid.children.length, left, '抽走后不留空槽');
+    assert.equal(grid.querySelectorAll(':scope > button.tray-card:not([hidden])').length, Math.min(left, 9));
+    const { drawnIds } = T.snapshot_().piles.find(p => p.deckId === deck.id);
+    assert.deepEqual(Array.from(grid.children, el => el.dataset.id).sort(),
+      Array.from(D.findDeck(deck.id).cards, c => c.id).filter(id => !drawnIds.includes(id)).sort());
   };
   T.openTable();
   const initialWrites = mutations.takeRecords().length;
@@ -479,14 +482,13 @@ function trayRendering({ w, D, T, a, b }) {
   q('#pile-strip .is-active').click();
   const hiddenWrites = mutations.takeRecords().length;
   const keptPile = q(`#pile-strip [data-id="${b.id}"]`) === otherPile;
-  assert.equal(q('#tray-btn-count').textContent, '1');
+  assert.equal(q('#pile-strip .is-active .ps-left').textContent, '1', '收扇后随机抽牌仍更新角标');
   T.trayOpen_();
   counts(a, 1);
-  assert.equal(grid.querySelectorAll('.tray-slot').length, 2, '重开后补齐隐藏期间抽走的空槽');
   const extra = D.addCard(a.id, { name: '甲四' });
+  counts(a, 2);
   q(`#tray-grid [data-id="${extra.id}"]`).click();
   counts(a, 1);
-  assert.equal(grid.children.length, 3, '洗牌后追加的牌不占固定槽，抽走后布局与重开一致');
   q(`#pile-strip [data-id="${b.id}"]`).click();
   counts(b, 2);
   q('#pile-strip .is-active').click();
@@ -497,11 +499,10 @@ function trayRendering({ w, D, T, a, b }) {
   counts(b, 1);
   q('#tray-grid .tray-card').click();
   counts(b, 0);
-  assert.ok(q('#tray-grid .tray-empty'), '抽完最后一张显示空牌堆提示');
   mutations.disconnect();
   assert.deepEqual({ initialWrites, keptOther, hiddenWrites, keptPile },
     { initialWrites: 0, keptOther: true, hiddenWrites: 0, keptPile: true },
-    '首次进桌和隐藏期间不写选牌台，手选只更新被抽走的那格');
+    '首次进桌和隐藏期间不写选牌台，手选保留其余牌节点');
 }
 
 async function table({ w, D, T, a, b, card, choices, dialogs }) {
@@ -529,12 +530,12 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
   T.openTable();
   assert.deepEqual(drawIds(a.id), ['a1']);
   assert.equal(q('#desk-canvas .tcard'), firstCard, '桌上牌的 DOM 及位置应保持');
-  assert.equal(q('#tray-btn-count').textContent, '2');
+  assert.equal(q('#pile-strip .is-active .ps-left').textContent, '2', '重新上桌后显示这堆的剩牌数');
   D.setOnTable(b.id, true);
   assert.deepEqual(drawIds(b.id), bDrawn, '另一堆也恢复各自的抽牌记录，卡 ID 重名时不串堆');
   D.setOnTable(b.id, false);
   T.trayOpen_();
-  assert.deepEqual(traySlots(), afterDraw, '重新上桌保留原来的洗牌及空槽位置');
+  assert.deepEqual(traySlots(), afterDraw, '重新上桌保留洗牌后的剩牌顺序');
   T.trayClose();
   clickPile(a.id);
   assert.equal(drawIds(a.id).length, 2);
@@ -564,43 +565,62 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
   D.setOnTable(b.id, true);
   assert.deepEqual(drawIds(b.id), [], '重来要清除暂时撤下的牌堆进度');
 
-  // 快速双击已发出的牌 = 撤回它，并从来源牌堆的已抽里移除。
+  // 用两张真实抽出的牌测双击窗口，避免慢机把 300ms 边界测成偶发失败。
   T.resetSession(false);
   T.openTable();
   T.trayOpen_();
   q('#tray-grid .tray-card').click();
+  q('#tray-grid .tray-card').click();
+  const remaining = traySlots();
   T.trayClose();
   const tapCard = el => {
     el.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 60, clientY: 80, bubbles: true }));
     el.dispatchEvent(new w.MouseEvent('pointerup', { clientX: 60, clientY: 80, bubbles: true }));
   };
-  let tcard = q('#desk-canvas .tcard');
-  let pileId = T.snapshot_().activePileId;
-  let pulledId = T.snapshot_().tableCardIds[0];
-  assert.ok(drawIds(pileId).includes(pulledId), '双击前：牌记在来源牌堆已抽里');
-  tapCard(tcard);
-  assert.ok(tcard.classList.contains('flipped'), '第一下仍是翻牌');
-  tapCard(tcard);
-  assert.equal(T.snapshot_().tableCards, 0, '★ 快速双击 → 撤回已经发出的牌');
-  assert.ok(!drawIds(pileId).includes(pulledId), '★ 撤回后放回来源牌堆的未抽里');
-  assert.equal(q('#desk-canvas .tcard'), null, '桌面 DOM 已移除');
-
-  // 已翻开的牌：单击仍看牌义；两下快按则撤回。
-  T.resetSession(false);
-  T.openTable();
+  const [one, two] = w.document.querySelectorAll('#desk-canvas .tcard');
+  const beforeTap = T.snapshot_();
+  const pileId = beforeTap.activePileId;
+  const drawn = drawIds(pileId);
+  assert.deepEqual(drawn, Array.from(beforeTap.tableCardIds), '两张桌面牌均记在来源牌堆');
+  const name = D.findDeck(pileId).cards.find(c => c.id === drawn[0]).name;
+  const front = el => el.classList.contains('flipped');
+  const hidden = () => q('#meaning-layer').classList.contains('is-hidden');
+  const realNow = w.Date.now;
+  let now = realNow();
+  w.Date.now = () => now;
+  try {
+    tapCard(one);
+    assert.ok(front(one) && hidden(), '单击背面立即翻到正面');
+    now += 80;
+    tapCard(two);
+    assert.ok(front(two) && hidden(), '快速点不同的牌只各翻一次');
+    now += 301;
+    tapCard(one);
+    assert.ok(!front(one) && hidden(), '超过窗口再点正面立即翻回背面');
+    now += 301;
+    for (const startFront of [false, true]) {
+      assert.equal(front(one), startFront);
+      tapCard(one);
+      assert.ok(front(one) !== startFront && hidden(), '第一下立即翻面，不提前打开牌义');
+      now += 300;
+      tapCard(one);
+      assert.ok(front(one) && !hidden(), '同牌间隔 300ms：第二下立即打开牌义且保留正面');
+      assert.equal(q('#meaning-layer .mh-name').textContent, name, '显示的是所点牌的牌义');
+      T.hideMeaning();
+      assert.ok(front(one) && one.isConnected && two.isConnected, '关掉牌义后两张原牌仍在桌上');
+      assert.equal(T.snapshot_().tableCards, 2);
+      assert.deepEqual(T.snapshot_().tableCardIds, beforeTap.tableCardIds, '发牌顺序不变');
+      assert.deepEqual(drawIds(pileId), drawn, '已抽记录不变');
+      now += 301;
+    }
+    tapCard(one);
+    assert.ok(!front(one) && hidden(), '双击结束后仍可单击翻回背面');
+  } finally { w.Date.now = realNow; }
+  await wait(340);
+  assert.ok(!front(one) && hidden(), '单击正面不会延迟弹出牌义');
   T.trayOpen_();
-  q('#tray-grid .tray-card').click();
+  assert.deepEqual(traySlots(), remaining, '重新开扇，剩牌及顺序不变');
   T.trayClose();
-  tcard = q('#desk-canvas .tcard');
-  tapCard(tcard);
-  await wait(340);
-  tapCard(tcard);
-  await wait(340);
-  assert.ok(!q('#meaning-layer').classList.contains('is-hidden'), '单击已翻开的牌（等过双击窗口）仍能看牌义');
-  T.hideMeaning();
-  tapCard(tcard);
-  tapCard(tcard);
-  assert.equal(T.snapshot_().tableCards, 0, '★ 已翻开的牌快速双击也能撤回');
 }
 
 (async function main() {

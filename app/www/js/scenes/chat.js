@@ -48,6 +48,7 @@
 
   var page = null, msgs = loadMsgs(), cfg = loadCfg();
   var inScene = false, view = 'roll';        // view: roll（聊天）| settings（设置）
+  var draft = '', composing = false, follow = true;
   var timers = [], fastMode = false, force = {};
   var roundInFlight = false, emitsPending = 0;   // R1：只允许一轮在飞，并等它的"打字"落完
   var gen = 0;                                    // 清空时 +1；离开后已排队的回复仍然落库
@@ -96,23 +97,36 @@
   function pct(k) { return Math.max(0, Math.min(100, +S(k) || 0)) / 100; }
   function num(v, dec) { return (Math.round(+v * Math.pow(10, dec)) / Math.pow(10, dec)).toFixed(dec); }
   function esc(t) { return global.MoKa.ui.esc(t == null ? '' : String(t)); }
-  /* 全符号化的图标（底栏与设置页共用，不带汉字）——
-     ★ 每个键都必须在这儿有一笔，缺了就画不出图标（icon() 会往 svg 里塞 undefined） */
-  var ICON = {
-    silent: '<path d="M20 12c0 3.9-3.6 7-8 7-1 0-2-.2-2.9-.5L4.5 20l1.2-3.4C4.6 15.4 4 13.7 4 12c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M5.2 18.8L18.8 5.2"/>',
-    recall: '<path d="M4.4 9.2h8.8a5 5 0 0 1 0 10H8.4"/><path d="M7.8 5.6L4.2 9.2l3.6 3.6"/>',
-    append: '<rect x="3.4" y="5.4" width="12.6" height="6.6" rx="2.2"/><rect x="8" y="13.2" width="12.6" height="5.4" rx="2.2"/>',
-    lot:    '<path d="M6.4 3.6h11.2v16.8H6.4z"/><path d="M9.2 8h5.6M9.2 11.4h5.6M9.2 14.8h3.2"/>',
-    type:   '<path d="M3 7.6h18v8.8H3z"/><path d="M6.2 10.6h.01M9.2 10.6h.01M12.2 10.6h.01M15.2 10.6h.01M18 10.6h.01M7.6 13.6h8.8"/>',
-    awake:  '<circle cx="12" cy="12" r="7.4"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
-    sliders: '<path d="M4 7h5.6"/><circle cx="12.4" cy="7" r="2.2"/><path d="M14.6 7H20"/>' +
-             '<path d="M4 12h9.6"/><circle cx="7.4" cy="12" r="2.2"/><path d="M9.6 12H20"/>' +
-             '<path d="M4 17h5.6"/><circle cx="12.4" cy="17" r="2.2"/><path d="M14.6 17H20"/>'
-  };
-  function icon(k, size, sw) {
-    return '<svg viewBox="0 0 24 24" width="' + (size || 18) + '" height="' + (size || 18) + '" fill="none" ' +
-      'stroke="currentColor" stroke-width="' + (sw || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' +
-      ICON[k] + '</svg>';
+  // 每一方只保存一份 256px 方图，消息只引用样式，不复制图片到聊天记录。
+  const avatarKey = 'moka.chat.avatar.v1.';
+  function avatar(mine) {
+    return '<span class="ch-face ch-face-' + (mine ? 'me' : 'them') + '" role="img" aria-label="' +
+      (mine ? '我' : '签签') + '"></span>';
+  }
+  function syncAvatar(side) {
+    let url;
+    try { url = localStorage.getItem(avatarKey + side); } catch (_) { return; }
+    const prop = '--ch-photo-' + side;
+    const custom = !!url && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(url);
+    if (custom) page.style.setProperty(prop, 'url("' + url + '")');
+    else page.style.removeProperty(prop);
+    page.classList.toggle('ch-custom-' + side, custom);
+  }
+  function storeAvatar(side, url) {
+    try {
+      if (url) localStorage.setItem(avatarKey + side, url);
+      else localStorage.removeItem(avatarKey + side);
+    } catch (_) {
+      global.MoKa.ui.toast('头像未能保存，原头像已保留');
+      return;
+    }
+    syncAvatar(side);
+  }
+  function avatarRow(side, label) {
+    return '<div class="ch-row ch-profile">' +
+      '<button type="button" class="ch-pick" data-act="avatar" data-side="' + side + '" aria-label="更换' + label + '">' +
+      avatar(side === 'me') + '<span>' + label + '</span><span class="sp"></span><span class="ch-upload">选图</span></button>' +
+      '<button type="button" class="ch-restore" data-act="restore-avatar" data-side="' + side + '" aria-label="恢复' + label + '">恢复默认</button></div>';
   }
   // 离开后排队的回复只更新数据，不刷新隐藏页；再进入时 render() 按数据重画。
   function $(s) { return inScene && page ? page.querySelector(s) : null; }
@@ -214,17 +228,17 @@
      撤回与追加互斥；一轮里最多撤回 1 次，追加上限看伪设置 appendCap（现在固定 1 条）。 */
   function send() {
     var inp = $('#ch-in');
-    if (!inp) return;
+    if (!inp || composing) return;
     var text = String(inp.value || '').trim();
     if (!text) return;
     inp.value = '';
+    resizeInput();
     msgs.push({ id: uid(), who: 'me', text: text, ts: Date.now() });
     if (msgs.length > MAX_MSG) msgs = msgs.slice(-MAX_MSG);
     saveMsgs();
     var l = $('#ch-list');
     if (l && l.querySelector('.ch-empty')) l.innerHTML = listHTML();
     else appendBubble(msgs[msgs.length - 1]);
-    if (msgs.length === 1) refreshHead();
     toBottom();
     cfg.lastAt = Date.now();
     startRound();
@@ -240,7 +254,7 @@
     var silent = Math.max(0, Math.min(0.99, pct('silenceP')));
     if (RND.float() < silent) {
       roundInFlight = false;
-      setFlash('TA不想回复', 5000);          // ★ 触发非应答 → 底栏亮 5 秒
+      setFlash('TA不想回复', 5000);
       return;
     }
     fire(rollReply(), Math.max(1, Math.round(+S('appendCap') || 1)), false);
@@ -252,6 +266,7 @@
     var cap = Math.max(500, (+S('typeMaxMs') || 3000));
     var ms = Math.min(cap, Math.max(400, chars / Math.max(1, speed) * 1000));
     if (RND.float() < P('typePauseP')) ms = Math.min(cap, ms + rnd(P('typePause')[0], P('typePause')[1]));
+    flash = null;
     setTyping(true);
     later(function () {
       setTyping(false);
@@ -295,7 +310,7 @@
     if (msgs.length > MAX_MSG) msgs = msgs.slice(-MAX_MSG);
     saveMsgs();
     appendBubble(msgs[msgs.length - 1]);
-    toBottom();
+    if (follow) toBottom();
   }
   function recallById(id) {
     var m = null;
@@ -305,9 +320,12 @@
     delete m.slip; delete m.card; delete m.text; delete m.pack; delete m.parts;
     m.recalled = true; m.ts = Date.now();
     saveMsgs();
-    var row = $('#ch-list') && $('#ch-list').querySelector('[data-id="' + id + '"]');
-    if (row) row.outerHTML = bubble(m);
-    toBottom();
+    var l = $('#ch-list'), i = msgs.indexOf(m);
+    if (l && l.children[i]) {
+      l.children[i].outerHTML = bubble(m, i);
+      if (msgs[i + 1]) syncStamp(l.children[i + 1], i + 1);
+      if (follow) toBottom();
+    }
   }
 
   /* ---------------- 画 ---------------- */
@@ -342,7 +360,7 @@
     return '<div class="ch-cardbox">' + face +
       '<div class="ch-t">' + esc(cd.title || '') + '</div>' +
       (cd.body
-        ? '<button class="ch-more" type="button" data-open="' + esc(m.id) + '">' +
+        ? '<button class="ch-more" type="button" aria-expanded="' + open + '" data-open="' + esc(m.id) + '">' +
             (open ? '收起牌义' : '展开牌义') + '<i>' + (open ? '▴' : '▾') + '</i></button>' +
           '<div class="ch-body' + (open ? ' is-open' : '') + '">' + esc(cd.body) + '</div>'
         : '') +
@@ -355,55 +373,60 @@
     if (m.card && m.card.from) a.push(m.card.from);
     return a.join(' · ');
   }
-  function bubble(m) {
-    if (m.who === 'sys') {
-      return '<div class="ch-sys" data-id="' + esc(m.id) + '">' + esc(m.text) + '</div>';
-    }
+  // 时间属于本条记录，跨天或间隔五分钟才显示；不为缺时间的老存档虚构时间。
+  function stamp(i) {
+    var ts = +msgs[i].ts, prev = i && +msgs[i - 1].ts;
+    var d = new Date(ts), day = d.toDateString();
+    if (!(ts > 0) || !isFinite(d.getTime())) return '';
+    if (prev && day === new Date(prev).toDateString() && Math.abs(ts - prev) < 300000) return '';
+    var today = new Date(Date.now()), yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    var prefix = day === today.toDateString() ? '' : day === yesterday.toDateString() ? '昨天 ' :
+      (d.getFullYear() === today.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ';
+    return '<time class="ch-time" datetime="' + d.toISOString() + '">' + prefix +
+      ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '</time>';
+  }
+  function syncStamp(row, i) {
+    var old = row.querySelector('.ch-time');
+    if (old) old.remove();
+    row.insertAdjacentHTML('afterbegin', stamp(i));
+  }
+  function bubble(m, i) {
+    var start = '<div class="ch-entry" data-id="' + esc(m.id) + '">' + stamp(i);
+    if (m.who === 'sys') return start + '<div class="ch-sys">' + esc(m.text) + '</div></div>';
+    if (m.recalled) return start + '<div class="ch-recall">对方撤回了一条消息</div></div>';
     var mine = m.who === 'me';
     var inner;
-    if (m.recalled) inner = '<div class="ch-recall">对方撤回了一条消息</div>';
-    else if (mine || !m.parts) inner = (mine ? '' : cardFace(m.card)) + bodyHTML(m);
+    if (mine || !m.parts) inner = (mine ? '' : cardFace(m.card)) + bodyHTML(m);
     else {
       var first = m.order === 'card-first' ? ['card', 'slip'] : ['slip', 'card'];
       inner = first.map(function (k) { return k === 'card' ? cardHTML(m) : slipHTML(m.slip); }).join('');
     }
-    var from = (mine || m.recalled) ? '' : fromOf(m);
-    return '<div class="ch-row ' + (mine ? 'me' : 'them') + '" data-id="' + esc(m.id) + '">' +
-      (mine ? '' : '<div class="ch-face">签</div>') +
-      '<div class="ch-bub' + (m.recalled ? ' is-recall' : '') + '">' + inner +
-        (from ? '<span class="ch-from">' + esc(from) + '</span>' : '') +
-
-      '</div></div>';
+    var from = mine ? '' : fromOf(m);
+    return start + '<div class="ch-row ' + (mine ? 'me' : 'them') + '">' + avatar(mine) +
+      '<div class="ch-bub">' + inner + (from ? '<span class="ch-from">来自 ' + esc(from) + '</span>' : '') +
+      '</div></div></div>';
   }
   function listHTML() {
     if (!msgs.length) {
-      return '<div class="ch-empty"><div class="t">说点什么</div>' +
-        '<div class="d">你发一句，我回你一签、一牌，或一签加一牌。<br>材料来自「神签」的所有签文包和「牌库」的所有猫卡。</div></div>';
+      return '<div class="ch-empty">' + avatar(false) + '<div class="t">今天想聊点什么？</div>' +
+        '<div class="d">发句话，签签会为你抽签或抽牌。</div></div>';
     }
     return msgs.map(bubble).join('') +
-      '<div class="ch-row them is-typing" id="ch-typing"' + (typingOn ? '' : ' hidden') + '><div class="ch-face">签</div>' +
-      '<div class="ch-bub ch-typing"><span>正在输入</span><i></i><i></i><i></i></div></div>';
+      '<div class="ch-row them is-typing" id="ch-typing" aria-hidden="true"' + (typingOn ? '' : ' hidden') + '>' + avatar(false) +
+      '<div class="ch-bub ch-typing"><i></i><i></i><i></i></div></div>';
   }
-  function headHTML() {
-    return '<div class="lib-head">' +
-      '<button class="btn-mini" type="button" data-act="back">‹ 返回</button>' +
-      '<div class="lib-title">对话</div>' +
-      (msgs.length ? '<button class="btn-mini" type="button" data-act="clear">清空</button>' : '') +
-    '</div>';
+  function headHTML(settings) {
+    return '<div class="lib-head ch-head">' +
+      '<button class="btn-mini" type="button" data-act="' + (settings ? 'back2' : 'back') + '" aria-label="返回' + (settings ? '对话' : '占卜桌') + '">‹ 返回</button>' +
+      (settings ? '<div class="lib-title">对话设置</div>' :
+        '<div class="lib-title">签签<span class="ch-st" role="status">' + esc(statusNow()) + '</span></div>' +
+        '<button class="btn-mini ch-cfg" type="button" data-act="settings" aria-label="对话设置">' +
+          '<svg width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg></button>') +
+      '</div>';
   }
-  function refreshHead() {
-    var h = $('.lib-head');
-    if (h) h.outerHTML = headHTML();
-  }
-  /* 底部：状态条 + 进设置（清空已回到右上角，跟原来一样）
-     ★ 左边这行字是**纯装饰**：对方是本机随机，没有真实"状态"可言，它只是不定时换一句闲话，
-     让这个窗口看着像个活物（在线 / 摸鱼中 / 很期待收到你的信息…）。
-     有两件事会抢这行字，因为这两件是**真的**：
-       ① 正在输入（气泡里同时也有三点动画）
-       ② 非应答「TA不想回复」，闪 5 秒 —— 不告诉用户，他就会一直干等 */
-  /* ★ 纯装饰的一句话，3 分钟换一次 —— 间隔见 startRotate() 里的 IDLE_MS */
+  // 闲话是猫咪的心情，不表示连接、收件或阅读状态。
   var IDLE = [
-    '在线', '在的', '在呢', '一直在', '没走',
     '守着', '等着', '等你开口', '慢慢来，不急', '不催你',
     '摸鱼中', '摸鱼', '假装很忙', '摸一会儿鱼', '偷个懒',
     '发呆', '发呆中', '闲着', '有点无聊', '无所事事',
@@ -424,59 +447,37 @@
     '陪着你', '就在这儿', '不打扰你', '你忙你的', '随时都在',
     '叫我一声', '在听一首老歌', '单曲循环中', '哼了半句', '静一静'
   ];
-  var TYPING = ['正在输入…', '正在打字…', '敲字中…', '写着呢…'];
-  var flash = null, typingOn = false, stKey = null, stTxt = '', rotateTimer = null;
+  var flash = null, typingOn = false, rotateTimer = null;
   function setFlash(text, ms) {
-    flash = text ? { text: text, until: Date.now() + ms } : null;
-    refreshTools();
-    if (text) later(function () { if (flash && Date.now() >= flash.until) { flash = null; refreshTools(); } }, ms + 30);
+    var current = flash = { text: text };
+    refreshStatus();
+    later(function () { if (flash === current) { flash = null; refreshStatus(); } }, ms);
   }
-  /* 这行字：非应答 > 正在输入 > 闲话。短状态不换词，闲话每次进状态换一句 */
   function statusNow() {
-    var key, ic;
-    if (flash && Date.now() < flash.until) { key = 'silent'; ic = 'silent'; }
-    else if (typingOn) { key = 'type'; ic = 'type'; }
-    else { key = 'idle'; ic = 'awake'; }
-    if (key !== stKey) {
-      stKey = key;
-      stTxt = (key === 'silent') ? flash.text
-            : (key === 'type' ? pick(TYPING) : pickIdle());
-    }
-    return { ic: ic, txt: stTxt, key: key };
+    return '本机抽签 · ' + (flash ? flash.text : typingOn ? '正在输入…' : IDLE[lastIdle]);
+  }
+  function refreshStatus() {
+    var st = $('.ch-st');
+    if (st) st.textContent = statusNow();
   }
   /* 闲话轮换：每 3 分钟换一句（正在输入 / 闪现这类短状态不换）——
      换太勤显得躁；3 分钟刚好是「你回来它还在，但话变了」的尺度 */
   var IDLE_MS = 3 * 60 * 1000;
-  /* 随机取一句闲话（不是按顺序轮）。★ 跳过上一次那句：100 句里连抽到同一条约 1%，
-     可一旦撞上，看着就像"根本没换"—— 这里直接保证每次都不一样。 */
+  /* 随机取一句闲话；跳过上一句。 */
   var lastIdle = -1;
   function pickIdle() {
-    if (!IDLE.length) return '';
-    if (IDLE.length < 2) return IDLE[0];
-    var i = RND.int(IDLE.length - 1);   // 0 .. n-2
+    var i = RND.int(IDLE.length - (lastIdle < 0 ? 0 : 1));
     if (lastIdle >= 0 && i >= lastIdle) i++;                 // 跳过 lastIdle，分布仍然均匀
     lastIdle = i;
-    return IDLE[i];
   }
   function startRotate() {
     if (rotateTimer) return;
     rotateTimer = setInterval(function () {
       if (!inScene || view !== 'roll') return;
-      if (stKey === 'silent' || stKey === 'type') return;
-      stTxt = pickIdle();
-      refreshTools();
+      if (flash || typingOn) return;
+      pickIdle();
+      refreshStatus();
     }, IDLE_MS);
-  }
-  function toolsHTML() {
-    var st = statusNow();
-    return '<div class="ch-tools">' +
-      '<span class="ch-st">' + icon(st.ic, 17) + '<em>' + esc(st.txt) + '</em></span>' +
-      '<span class="sp"></span>' +
-      /* ★ 设置入口（B04 案）：小图标 + 9px 小字，竖排，不画任何边框 */
-      '<button class="ch-cfg" type="button" data-act="settings" aria-label="对话设置">' +
-        icon('sliders', 15) + '<b>设置</b>' +
-      '</button>' +
-    '</div>';
   }
   function render() {
     if (!page) page = document.getElementById('chat-page');
@@ -484,18 +485,23 @@
     inScene = true;
     startRotate();
     /* 回到对话页就先换一句（不然会看到进设置之前那一句，像卡住了） */
-    if (stKey !== 'silent' && stKey !== 'type') stTxt = pickIdle();
+    pickIdle();
     if (view === 'settings') { page.innerHTML = settingsHTML(); return; }
+    composing = false;
     page.innerHTML = headHTML() +
       '<div class="ch-wrap">' +
-        '<div class="ch-list" id="ch-list">' + listHTML() + '</div>' +
+        '<div class="ch-list" id="ch-list" role="log" aria-label="聊天记录">' + listHTML() + '</div>' +
         '<div class="ch-bar">' +
-          '<input id="ch-in" class="ch-in" type="text" maxlength="200" placeholder="说点什么…" autocomplete="off">' +
-          '<button class="ch-send" type="button" data-act="send" aria-label="发送">发送</button>' +
+          '<textarea id="ch-in" rows="1" class="ch-in" maxlength="200" placeholder="说点什么…" aria-label="消息" enterkeyhint="send" autocomplete="off"></textarea>' +
+          '<button class="ch-send" type="button" data-act="send" disabled>发送</button>' +
         '</div>' +
-        toolsHTML() +
       '</div>';
-    toBottom(false);
+    $('#ch-in').value = draft;
+    $('#ch-list').addEventListener('scroll', function () {
+      follow = this.scrollHeight - this.clientHeight - this.scrollTop < 28;
+    });
+    fitViewport();
+    toBottom();
   }
   /* 每项的说明（可折叠）—— 说人话，讲清"调大调小会怎样" */
   /* 「参数定义」：技术口吻（不带口语），一条覆盖全部参数 */
@@ -503,7 +509,7 @@
     '<b>回应 · 非应答概率</b> P<sub>silent</sub>：每次应答独立采样一个均匀随机数 r ∈ [0,1)。' +
       'r 小于它就<b>本轮不回</b> —— 不回即结束，不再重试。' +
       '取值 0–20%，步长 0.01%（默认千分之一）。作用域：只决定"这一次是否开口"，不改变开口后的条数与内容；' +
-      '触发时底栏状态栏亮 5 秒「TA不想回复」。',
+      '触发时顶部显示 5 秒「TA不想回复」。',
     '<b>回应 · 打字速度</b> v：时长 = 内容字数 ÷ v；采样时 v 附 ±25% 抖动，最后夹进封顶。' +
       '取值 4–24 字/秒，步长 0.1。',
     '<b>回应 · 打字封顶</b> T：固定 3.0 秒（显示但不可改）。' +
@@ -535,7 +541,7 @@
      ★ ms:1 的参数界面按「秒」、存档是毫秒。以前 appendGapMs 漏登记换算表，
        滑条把 1.2 秒写成了 1.2 毫秒（引擎再 max(200,…) 兜底成 0.2 秒）。现在按行声明，不再走全局表。 */
   var CFG_GROUPS = [
-    { title: 'RESPONSE · 回应', rows: [
+    { title: '回应', rows: [
       { k: 'silenceP', n: '非应答概率', u: '%', min: 0, max: 20, step: 0.01, dec: 2,
         chips: [0, 0.1, 1, 5, 10, 20], hint: '每条消息独立抽一次，抽中就这轮不回' },
       { k: 'speed', n: '打字速度', u: '字/秒', min: 4, max: 24, step: 0.1, dec: 1,
@@ -546,7 +552,7 @@
       { k: 'retypeP', n: '撤回后改口', u: '%', min: 0, max: 100, step: 0.1, dec: 1,
         chips: [0, 25, 40, 60, 100], hint: '余下的概率 = 干脆不回' }
     ] },
-    { title: 'APPEND · 追加回复', rows: [
+    { title: '追加回复', rows: [
       { k: 'appendP', n: '追加概率', u: '%', min: 0, max: 5, step: 0.01, dec: 2,
         chips: [0, 0.5, 1, 3, 5], hint: '一条发出后再补一条的概率' },
       { n: '最多追加', ro: function () { return Math.round(+S('appendCap') || 1) + '<i>条</i>'; } },
@@ -554,7 +560,7 @@
       { k: 'appendGapMs', n: '冷却时长', u: '分钟', min: 0.5, max: 1440, step: 0.5, dec: 1, x: 60000,
         chips: [0.5, 1, 5, 30, 60, 1440], hint: '追加前等多久，最长一天' }
     ] },
-    { title: 'CONTENT · 内容（按权重自动摊平）', rows: [
+    { title: '回复内容 · 按权重分配', rows: [
       { k: 'lotP', n: '出签权重', u: '', min: 0, max: 100, step: 0.1, dec: 1,
         chips: [0, 25, 50, 75, 100], hint: '三项按权重自动摊平，不必凑满 100' },
       { k: 'cardP', n: '出卡权重', u: '', min: 0, max: 100, step: 0.1, dec: 1, chips: [0, 25, 45, 75, 100] },
@@ -583,22 +589,22 @@
   function cfgRow(r) {
     if (r.sw) {
       return '<div class="ch-row"><span class="ch-nm">' + r.n + '</span><span class="sp"></span>' +
-        '<label class="ch-sw"><input type="checkbox" data-sw="' + r.k + '"' +
+        '<label class="ch-sw"><input type="checkbox" aria-label="' + r.n + '" data-sw="' + r.k + '"' +
         (S(r.k) ? ' checked' : '') + '><i></i></label></div>';
     }
     var v = '<b class="ch-v"' + (r.id ? ' id="' + r.id + '"' : (r.k ? ' id="rv-' + r.k + '"' : '')) + '>' +
             rowValHTML(r) + '</b>';
     if (r.ro) return '<div class="ch-row is-ro"><span class="ch-nm">' + r.n + '</span><span class="sp"></span>' + v + '</div>';
-    return '<div class="ch-row" data-open-set="' + r.k + '"><span class="ch-nm">' + r.n + '</span>' +
-      '<span class="sp"></span>' + v + '<span class="ch-chev">›</span></div>';
+    return '<button type="button" class="ch-row" data-open-set="' + r.k + '"><span class="ch-nm">' + r.n + '</span>' +
+      '<span class="sp"></span>' + v + '<span aria-hidden="true" class="ch-chev">›</span></button>';
   }
   function sheetHTML() {
-    return '<div class="ch-sheet" id="ch-sheet" hidden>' +
+    return '<div class="ch-sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t" id="ch-sheet" hidden>' +
       '<div class="ch-sheet-mask" data-act="sheet-close"></div>' +
       '<div class="ch-sheet-box">' +
         '<div class="ch-sheet-bar"></div>' +
         '<div class="ch-sheet-t" id="sh-t"></div>' +
-        '<div class="ch-sheet-in"><input id="sh-in" type="text" inputmode="decimal" autocomplete="off"><em id="sh-u"></em></div>' +
+        '<div class="ch-sheet-in"><input id="sh-in" type="text" aria-labelledby="sh-t" inputmode="decimal" enterkeyhint="done" autocomplete="off"><em id="sh-u"></em></div>' +
         '<div class="chips" id="sh-chips"></div>' +
         '<div class="ch-sheet-hint" id="sh-hint"></div>' +
         '<button class="ch-sheet-ok" type="button" data-act="sheet-ok">确定</button>' +
@@ -609,12 +615,12 @@
       return '<div class="ch-gt">' + g.title + '</div><div class="ch-card">' +
         g.rows.map(cfgRow).join('') + '</div>';
     }).join('');
-    return '<div class="lib-head">' +
-        '<button class="btn-mini" type="button" data-act="back2">‹ 返回</button>' +
-        '<div class="lib-title">对话设置</div>' +
-      '</div>' +
-      '<div class="lib-scroll ch-set">' + body + defsHTML() +
-        '<div class="set-foot"><button class="btn btn-soft" type="button" data-act="resetcfg">恢复默认</button></div>' +
+    return headHTML(true) +
+      '<div class="lib-scroll ch-set"><div class="ch-gt">头像</div><div class="ch-card">' +
+        avatarRow('me', '我的头像') + avatarRow('them', '签签的头像') + '</div>' +
+        '<div class="ch-note">签签从「神签」和「牌库」随机抽取回复。头像和最近 200 条消息仅保存在本机。</div>' + body + defsHTML() +
+        '<div class="set-foot"><button type="button" data-act="resetcfg">恢复默认设置</button>' +
+          (msgs.length ? '<button type="button" data-act="clear">清空聊天记录</button>' : '') + '</div>' +
       '</div>' + sheetHTML();
   }
   /* ---------------- 抽屉 ---------------- */
@@ -627,8 +633,8 @@
     var box = $('#sh-chips');
     if (!box) return;
     box.innerHTML = (r.chips || []).map(function (c) {
-      return '<span class="chip' + (Math.abs(c - cur) < 1e-9 ? ' cur' : '') +
-             '" data-chip="' + c + '">' + num(c, r.dec) + '</span>';
+      return '<button type="button" class="chip' + (Math.abs(c - cur) < 1e-9 ? ' cur' : '') +
+             '" data-chip="' + c + '">' + num(c, r.dec) + '</button>';
     }).join('');
   }
   function openSheet(k) {
@@ -643,11 +649,20 @@
     $('#sh-hint').textContent = (r.hint ? r.hint + '。' : '') +
       '范围 ' + num(r.min, r.dec) + ' – ' + num(r.max, r.dec) + (r.u ? ' ' + r.u : '') + '，步长 ' + r.step;
     $('#ch-sheet').hidden = false;
+    $('.ch-sheet-box').scrollTop = 0;
+    $('.ch-head').inert = $('.ch-set').inert = true;
+    $('.ch-sheet-ok').focus({ preventScroll: true });
   }
   function closeSheet() {
+    if (!sheetKey) return;
+    var row = $('[data-open-set="' + sheetKey + '"]');
     sheetKey = null;
     var el = $('#ch-sheet');
     if (el) el.hidden = true;
+    if (row) {
+      $('.ch-head').inert = $('.ch-set').inert = false;
+      row.focus({ preventScroll: true });
+    }
   }
   /* 写值：夹进 [min,max]，ms 类折成毫秒；closeIt=true 时顺手收起抽屉 */
   function applyVal(k, raw, closeIt) {
@@ -670,32 +685,51 @@
     }
     if (closeIt) closeSheet();
   }
-  function refreshTools() {
-    var t = $('.ch-tools');
-    if (t) t.outerHTML = toolsHTML();
-  }
   function appendBubble(m) {
     var l = $('#ch-list');
     if (!l) return;
     var t = l.querySelector('#ch-typing');
-    if (t) t.insertAdjacentHTML('beforebegin', bubble(m));
-    else l.insertAdjacentHTML('beforeend', bubble(m));
+    var html = bubble(m, msgs.length - 1);
+    if (t) t.insertAdjacentHTML('beforebegin', html);
+    else l.insertAdjacentHTML('beforeend', html);
     // 只数直接子元素，末尾的「正在输入」不算消息。querySelectorAll 是静态快照，删节点不会改变其长度。
     var excess = l.childElementCount - (t ? 1 : 0) - msgs.length;
     for (var i = 0; i < excess; i++) l.firstElementChild.remove();
+    if (excess > 0) syncStamp(l.firstElementChild, 0);
   }
   function toBottom() {
     var l = $('#ch-list');
-    if (l) l.scrollTop = l.scrollHeight;
+    if (l) { follow = true; l.scrollTop = l.scrollHeight; }
   }
   function setTyping(on) {
     var t = $('#ch-typing');
     if (t) t.hidden = !on;
-    if (on) toBottom();
+    if (on && follow) toBottom();
     typingOn = !!on;
-    refreshTools();
+    if (!on) pickIdle();
+    refreshStatus();
   }
   function pending() { return timers.length > 0; }
+
+  function resizeInput() {
+    var inp = $('#ch-in');
+    if (!inp) return;
+    draft = inp.value;
+    $('.ch-send').disabled = !draft.trim();
+    inp.style.height = 'auto';
+    inp.style.height = inp.scrollHeight + 'px';
+    if (follow) toBottom();
+  }
+  // 键盘可能只挤压视觉视口，也可能让整个 WebView 变矮；不用猜键盘高度。
+  function fitViewport() {
+    if (!inScene) return;
+    var vv = global.visualViewport;
+    var h = vv ? vv.height : global.innerHeight;
+    page.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    page.style.height = h + 'px';
+    page.classList.toggle('ch-short', h < 450);
+    resizeInput();
+  }
 
   /* ---------------- 清空 ---------------- */
   function clearAll() {
@@ -706,7 +740,8 @@
     ask.then(function (yes) {
       if (!yes) return;
       gen++;                                        // 让"清空之前"排的所有回调作废
-      clearTimers(); roundInFlight = false; emitsPending = 0; setTyping(false);
+      clearTimers(); roundInFlight = false; emitsPending = 0; flash = null; setTyping(false);
+      view = 'roll'; draft = '';
       msgs = []; saveMsgs(); render();
     });
   }
@@ -719,7 +754,14 @@
       if (body) {
         var open = !body.classList.contains('is-open');
         body.classList.toggle('is-open', open);
+        tg.setAttribute('aria-expanded', String(open));
         tg.innerHTML = (open ? '收起牌义<i>▴</i>' : '展开牌义<i>▾</i>');
+        if (open) {
+          var l = $('#ch-list');
+          // 连来源一起露出；若整条过高，停在「收起牌义」而不是跳过正文开头。
+          var over = box.closest('.ch-bub').getBoundingClientRect().bottom - l.getBoundingClientRect().bottom + 20;
+          if (over > 0) l.scrollTop += Math.min(over, Math.max(0, tg.getBoundingClientRect().top - l.getBoundingClientRect().top));
+        }
         var id = tg.dataset.open;
         msgs.forEach(function (m) { if (m.id === id) m.open = open; });
         saveMsgs();
@@ -734,11 +776,20 @@
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el) return;
     var a = el.dataset.act;
+    if (a === 'avatar' || a === 'restore-avatar') {
+      const side = el.dataset.side;
+      if (side !== 'me' && side !== 'them') return;
+      if (a === 'restore-avatar') return storeAvatar(side, null);
+      global.MoKa.imagecrop.open({ avatar: true, onDone: function (url) {
+        if (url) storeAvatar(side, url);
+      }});
+      return;
+    }
     if (a === 'send') { send(); return; }
     if (a === 'clear') { clearAll(); return; }
     if (a === 'settings') {
       view = 'settings';
-      closeSheet();
+      composing = false;
       page.innerHTML = settingsHTML();
       page.scrollTop = 0;
       return;
@@ -759,14 +810,24 @@
     if (a === 'back') { global.MoKa.app.gotoScene('table'); return; }
   }
   function onKey(e) {
-    if (e.target && e.target.id === 'ch-in' && e.key === 'Enter') { e.preventDefault(); send(); }
+    if (composing || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && view === 'settings') {
+      e.preventDefault(); e.stopPropagation(); back(); return;
+    }
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    if (e.target.id === 'ch-in') { e.preventDefault(); send(); }
+    if (e.target.id === 'sh-in') { e.preventDefault(); $('.ch-sheet-ok').click(); }
   }
-  function onFocus(e) {
-    if (e.target && e.target.id === 'ch-in') setTimeout(toBottom, 260);
+  function back() {
+    if (view !== 'settings') return false;
+    if (sheetKey) closeSheet();
+    else { view = 'roll'; render(); }
+    return true;
   }
   /* 设置页只剩「开关」是即时生效的；数值都走抽屉的 applyVal */
   function onSet(e) {
     var el = e.target;
+    if (el.id === 'ch-in') { resizeInput(); return; }
     if (!el.dataset || el.dataset.sw === undefined) return;
     cfg.set[el.dataset.sw] = !!el.checked;
     saveCfg();
@@ -776,22 +837,34 @@
   function init() {
     page = document.getElementById('chat-page');
     if (!page) return;
+    syncAvatar('me'); syncAvatar('them');
     page.addEventListener('click', onClick);
     page.addEventListener('keydown', onKey);
-    page.addEventListener('focusin', onFocus);
+    page.addEventListener('compositionstart', function () { composing = true; });
+    page.addEventListener('compositionend', function () { composing = false; });
+    page.addEventListener('focusout', function () { composing = false; });
+    // 不让发送按钮抢走输入焦点（否则连发时软键盘会收起）。
+    page.addEventListener('mousedown', function (e) {
+      if (e.target.closest('.ch-send') && document.activeElement === $('#ch-in')) e.preventDefault();
+    });
     page.addEventListener('input', onSet);
     page.addEventListener('change', onSet);
+    global.addEventListener('resize', fitViewport);
+    if (global.visualViewport) {
+      global.visualViewport.addEventListener('resize', fitViewport);
+      global.visualViewport.addEventListener('scroll', fitViewport);
+    }
   }
 
   global.MoKa = global.MoKa || {};
   global.MoKa.chat = {
     init: init, render: render, send: send,
     leave: function () {
-      inScene = false;
+      inScene = false; composing = false; sheetKey = null; view = 'roll';
       if (rotateTimer) { clearInterval(rotateTimer); rotateTimer = null; }
     },
     /* 返回键：在设置页先退回聊天页；聊天页里返回键照旧交给 app.back()（回占卜桌） */
-    back: function () { if (view !== 'settings') return false; view = 'roll'; render(); return true; },
+    back: back,
     _gen: function () { return gen; },
     _msgs: function () { return msgs; },
     _cfg: function () { return cfg; },

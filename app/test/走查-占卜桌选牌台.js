@@ -6,7 +6,7 @@
  * ============================================================ */
 const fs = require('fs');
 const path = require('path');
-const { JSDOM } = require('/tmp/jt/node_modules/jsdom');
+const { JSDOM } = require('jsdom');
 
 /* 前端目录：默认按**脚本自身位置**推导（app/test/../www = app/www），不再写死某个绝对路径 ——
    2026-11-05：原来写的是 `/sdcard/魔门有仙气/猫卡/app/www`，项目搬到「A1项目-归档」后该目录已不存在，
@@ -36,7 +36,7 @@ window.addEventListener('error', e => errors.push('window.error: ' + (e.message 
 window.addEventListener('unhandledrejection', e => errors.push('unhandledrejection: ' + (e.reason && e.reason.message || e.reason)));
 
 /* ---------- 按顺序加载（只加载跑得起来的这几支） ---------- */
-['js/idb.js', 'js/builtin-decks.js', 'js/builtin-asks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/imagecrop.js', 'js/lot-shot.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js', 'js/scenes/settings.js', 'js/scenes/lots.js'].forEach(f => {
+['js/idb.js', 'js/builtin-decks.js', 'js/builtin-asks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/imagecrop.js', 'js/lot-shot.js', 'js/fan.js', 'js/viewer.js', 'js/gesture-guide.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js', 'js/scenes/settings.js', 'js/scenes/lots.js'].forEach(f => {
   window.eval(fs.readFileSync(path.join(WWW, f), 'utf8'));
 });
 
@@ -205,9 +205,9 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
 
   // 牌背设定页：纸边开关 + 排版规整
   const lib = fs.readFileSync(path.join(WWW, 'js/scenes/library.js'), 'utf8');
-  ok(lib.includes('role="switch"') && lib.includes("switchHTML('faceEdge'") && lib.includes("switchHTML('edge'"),'纸边可独立控制');
+  ok(lib.includes('role="switch"') && !lib.includes("switchHTML('faceEdge'") && lib.includes("switchHTML('edge'"),'双面共用一个立体效果开关');
   ok(lib.includes('backEdge !== false') && lib.includes('faceEdge !== false'),'旧牌组无字段默认开纸边');
-  ok(lib.includes('D.setDeckBack(currentDeckId, draft)') && lib.includes('D.normalizePaper(deck.paper)'), '保存牌背和工艺草稿');
+  ok(lib.includes('D.setDeckBack(currentDeckId,') && lib.includes('faceEdge: draft.edge') && lib.includes('D.normalizePaper(deck.paper)'), '保存两面一致的牌背和工艺草稿');
   ok(!lib.includes('BACK_TPL') && !v3.includes('.is-tpl-'),'通用装饰选择与 CSS 已移除');
   ok(v3.includes('.cb-tpl {'),'保留内置模板');
   ok(!htmlAll.includes('paper-masks.css') && !v3.includes('assets/paper/'), '立体风格不再加载撕口或纸纹');
@@ -280,7 +280,7 @@ console.log('\n【0】CSS 语法体检（注释提前闭合会把后面的规则
   //   不剥的话全是自己吓自己的误报（第一版就踩了，报出来的是注释原文）。
   const v3nc = v3.replace(/\/\*[\s\S]*?\*\//g, '');
   const liveBad = [];
-  const tableSel = /\.tcard|\.desk-canvas|\.world-ground|\.pile-(strip|item|stack)|\.table-bar|\.tabbar|\.tray-btn|\.tray-card|\.edge-pull/;
+  const tableSel = /\.tcard|\.desk-canvas|\.world-ground|\.pile-(strip|item|stack)|\.table-bar|\.tabbar|\.tray-grid|\.tray-card|\.edge-pull/;
   const movingSel = /\.tcard|\.desk-canvas|\.world-ground|\.tray-card/;
   // ★ 别用 (?!none) 这种负向前瞻判"是不是 none" —— \s* 会回溯，结果 "filter: none" 也会被当成
   //   活的 filter（第一版就这么误报了 §24 自己那两条规则）。老实用捕获 + trim 判断。
@@ -317,13 +317,12 @@ ok(N > 1, '这副牌有 ' + N + ' 张，够测洗牌');
 
 console.log('\n【2】点开选牌台（期望：自动洗牌）');
 T.trayOpen_();
-// 内部状态从 DOM 反推：洗过牌 = 槽位顺序里没有「空槽夹在中间」
-const cellsAfterOpen = [...doc.querySelectorAll('#tray-grid > *')].map(n => n.className);
-const slotCount = cellsAfterOpen.filter(c => c.includes('tray-slot')).length;
-const cardCount = cellsAfterOpen.filter(c => c.includes('tray-card')).length;
-eq(cellsAfterOpen.length, N, '槽位总数 = 牌堆张数');
-eq(cardCount, N, '一张没抽时，全是可点的牌');
-eq(slotCount, 0, '没有空槽');
+const fanGrid = doc.querySelector('#tray-layer .tray-grid');
+const visibleCards = () => [...fanGrid.querySelectorAll(':scope > button.tray-card:not([hidden])')];
+const cellsAfterOpen = [...fanGrid.children];
+eq(cellsAfterOpen.length, N, '全部剩牌保留在扇形牌列中');
+ok(cellsAfterOpen.every(el => el.matches('button.tray-card')), '全部是牌按钮，没有空槽');
+eq(visibleCards().length, Math.min(9, N), '最多展开九张');
 
 console.log('\n【3】洗牌必须真的换了顺序（不能等于牌堆原顺序）');
 // 从渲染出来的 DOM 顺序反推「这一局的抽牌顺序」
@@ -334,18 +333,20 @@ const sameAsOriginal = JSON.stringify(shown) === JSON.stringify(origOrder);
 ok(!sameAsOriginal, '选牌台里的顺序 ≠ 牌堆原顺序（说明洗过了）',
    '原: ' + origOrder.slice(0, 3) + '…  现: ' + shown.slice(0, 3) + '…');
 
-console.log('\n【4】"洗牌"按钮应该已经拿掉');
-ok(doc.getElementById('btn-tray-fill') === null, '#btn-tray-fill 不存在');
-ok(!/洗牌/.test(doc.querySelector('.tray-top').textContent), '选牌台顶部没有「洗牌」两个字');
+console.log('\n【4】两桌牌扇不再有额外按钮');
+ok(!doc.querySelector('.tray-layer button:not(.tray-card)'), '牌扇内只有牌，不保留洗牌或关闭按钮');
+ok(!doc.querySelector('button[aria-controls="tray-layer"], button[aria-controls="zy-tray-layer"]'), '两桌不保留控制牌扇的悬浮按钮');
+ok(!doc.querySelector('#tray-layer .tray-top, #tray-title-text, #tray-scroll'), '主桌不保留全屏选牌台的标题与滚动区');
 
-console.log('\n【5】抽走一张：其余牌不能动，空槽留在原位');
-const firstId = orderOf()[0];
-[...doc.querySelectorAll('#tray-grid .tray-card')][0].click();
-const cellsAfterDraw = [...doc.querySelectorAll('#tray-grid > *')].map(n => n.className);
-eq(cellsAfterDraw[0].includes('tray-slot'), true, '第 1 格变成空槽');
-eq(cellsAfterDraw.filter(c => c.includes('tray-slot')).length, 1, '只有一个空槽');
+console.log('\n【5】抽走一张：保留其余节点和牌序，不留空槽');
+const picked = visibleCards()[Math.floor(visibleCards().length / 2)];
+const firstId = picked.dataset.id;
+picked.click();
+eq(fanGrid.children.length, N - 1, '抽后只有剩牌');
+ok(!picked.isConnected && cellsAfterOpen.filter(el => el !== picked).every(el => el.parentNode === fanGrid), '仅抽中的牌离开牌列');
+eq(visibleCards().length, Math.min(9, N - 1), '抽走后补足扇形');
 const after = orderOf();
-eq(JSON.stringify(after), JSON.stringify(shown.slice(1)), '其余 ' + (N - 1) + ' 张原地不动');
+eq(JSON.stringify(after), JSON.stringify(shown.filter(id => id !== firstId)), '其余牌保持相对顺序');
 ok(deck.cards.some(c => c.id === firstId), '抽走的那张确实是这副里的');
 
 console.log('\n【5b】桌面牌上确实有 .tcard-back（纸边就挂在它身上）');
@@ -368,24 +369,25 @@ T.trayOpen_();
 eq(JSON.stringify(orderOf()), JSON.stringify(second), '同一个会话里再打开，顺序不变');
 
 console.log('\n【8】中途给牌堆加一张卡（会触发 syncPiles）→ 不能因此重洗');
-T.trayClose();
 const before = orderOf();
+T.trayClose();
 D.addCard(deckId, { name: '新加的卡', keyword: '新', meaning: '新' });   // 触发 D.subscribe → syncPiles
 T.trayOpen_();
 const afterAdd = orderOf();
-eq(afterAdd.length, before.length + 1, '多了一张，总槽位 +1');
+eq(afterAdd.length, before.length + 1, '剩牌数加一');
 eq(JSON.stringify(afterAdd.slice(0, before.length)), JSON.stringify(before), '已洗好的顺序没被打乱');
 ok(afterAdd[afterAdd.length - 1] !== before[0], '新加的牌接在最后，没插进前面');
 
 console.log('\n【9】把这一堆抽完，再点选牌台：只提示、不能炸');
 const all = orderOf().length;
 for (let i = 0; i < all; i++) {
-  const c = doc.querySelector('#tray-grid .tray-card');
+  const c = visibleCards()[0];
   if (!c) break;
   c.click();
+  eq(visibleCards().length, Math.min(9, all - i - 1), '剩 ' + (all - i - 1) + ' 张时可见数量正确');
 }
-eq(doc.querySelectorAll('#tray-grid .tray-card').length, 0, '全抽完了（可点的牌为 0）');
-T.trayClose();
+eq(fanGrid.children.length, 0, '全抽完了，没有空槽');
+ok(doc.getElementById('tray-layer').classList.contains('is-hidden'), '最后一张抽完自动收起');
 T.trayOpen_();
 ok(doc.getElementById('tray-layer').classList.contains('is-hidden'), '抽完后点开选牌台：不展开，只给提示');
 // ★ 删掉【8】组加的测试卡（deckId 现在可能是 Aegis，别污染后面「19 格」那类断言）
@@ -406,24 +408,33 @@ ok(seen.size >= 6, '8 局里出现了 ' + seen.size + ' 种不同顺序（≥6 �
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async function () {
-  console.log('\n【11】选牌台：保留 5 列，牌缩小、间距拉开');
+  console.log('\n【11】选牌台：主页面加载扇形布局和手势模块');
   const css = fs.readFileSync(path.join(WWW, 'css/v3.css'), 'utf8');
-  const cols = css.match(/\.tray-grid[^}]*grid-template-columns\s*:\s*([^;!]+)/);
-  ok(!!cols && /repeat\(\s*5\s*,/.test(cols[1]), 'CSS 里 .tray-grid 仍是 5 列', cols ? cols[1].trim() : '没找到');
-  const w = css.match(/\.tray-grid\s*>\s*\*\s*\{[^}]*width\s*:\s*(\d+)px/);
-  ok(!!w && Number(w[1]) <= 60, 'CSS 里牌缩小到 56px', w ? w[1] : '没找到');
-  const gp = css.match(/\.tray-grid[^}]*gap\s*:\s*([^;!]+)/);
-  ok(!!gp && /1[0-9]px/.test(gp[1] || ''), 'CSS 里列间距拉开到 10px', gp ? gp[1].trim() : '没找到');
+  const scripts = [...doc.scripts].map(el => el.src);
+  const fanIndex = scripts.findIndex(src => src.includes('/js/fan.js'));
+  ok(fanIndex >= 0 && fanIndex < scripts.findIndex(src => src.includes('/js/scenes/table.js')), '扇形模块在牌桌前加载');
+  ok(!!doc.querySelector('link[rel="stylesheet"][href*="css/fan.css"]'), '加载扇形样式');
 
-  console.log('\n【12】选牌台按钮：单动作，没有隐藏手势');
-  const orbEl = doc.getElementById('btn-tray');
+  console.log('\n【12】长按牌堆开扇，松手不多抽牌');
   const trayLayer = doc.getElementById('tray-layer');
-  ok(!!orbEl, '选牌台按钮在');
-  ok(!doc.getElementById('tray-tools'), '工具浮层已经撤掉（工具搬到右栏了）');
-  ok(orbEl.title === '选牌台', '按钮提示就是「选牌台」（不再提长按/双击）');
-  orbEl.click();                       // 单击应当**立刻**进选牌台（没有双击窗口的延迟）
-  ok(!trayLayer.classList.contains('is-hidden'), '点一下立刻进选牌台');
+  const heldPile = doc.querySelector('#pile-strip .pile-item.is-active');
+  const pilePointer = type => {
+    const event = new window.MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX: 32, clientY: 30, buttons: type === 'pointerdown' ? 1 : 0
+    });
+    Object.assign(event, { pointerId: 1, isPrimary: true, pointerType: 'touch' });
+    heldPile.dispatchEvent(event);
+  };
+  ok(trayLayer.classList.contains('is-hidden'), '长按之前牌扇收起');
+  pilePointer('pointerdown');
+  await wait(475);
+  ok(!trayLayer.classList.contains('is-hidden'), '长按当前牌堆，松手前就开扇');
+  pilePointer('pointerup');
+  eq(snap().tableCards, 0, '长按不抽牌');
+  eq(visibleCards().length, Math.min(9, N), '松手后仍可选牌');
+  eq(doc.querySelector('#pile-strip .is-active .ps-left').textContent, String(N), '开扇不扣剩牌');
   T.trayClose();
+  ok(trayLayer.classList.contains('is-hidden'), '可以收扇');
 
   console.log('\n【12b】右侧栏整条删掉：重来搬进左边缘「拉线」抽屉');
   ok(!doc.querySelector('.table-side-extra'), '右栏容器已经删掉');
@@ -462,30 +473,32 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(/id="edge-pull"[\s\S]{0,420}?stroke-width="1\.9"/.test(htmlPull), '箭头是 1.9 描边（和顶栏图标同一套线）');
   ok(/closePullDrawer/.test(htmlPull), '系统返回键会先收抽屉（不然按返回就直接退 App 了）');
 
-  console.log('\n【12c】顶栏模式按钮（A6：单按钮循环）');
+  console.log('\n【12c】顶栏：固界与开放双态切换，主题使用图标开关');
   const modeBtn = doc.getElementById('btn-nav-lock');
-  const modeLab = doc.getElementById('mode-label');
-  const modeIco = doc.getElementById('mode-ico');
-  ok(!!modeBtn && !!modeLab && !!modeIco, '顶栏有模式按钮（图标 + 文字两块）');
-  ok(!!modeBtn.closest('.table-tools'), '它在顶栏的 .table-tools 里');
-  eq(modeLab.textContent, '固界', '默认档位是「固界」');
-  ok(/<svg/.test(modeIco.innerHTML), '图标是内联 SVG');
-  ok(/stroke-width="1\.9"/.test(modeIco.innerHTML), '描边 1.9 —— 和顶栏的月亮同一套线');
-  const ico0 = modeIco.innerHTML;
+  const modeState = () => modeBtn.getAttribute('aria-pressed');
+  const themeBtn = doc.getElementById('btn-theme');
+  for (const btn of [modeBtn, themeBtn]) {
+    ok(!!btn.closest('.table-tools') && !!btn.querySelector('svg'), btn.id + ' 是顶栏图标按钮');
+    eq(btn.textContent.trim(), '', btn.id + ' 不再显示文字');
+    ok(!!btn.getAttribute('aria-label'), btn.id + ' 有读屏名称');
+  }
+  eq(themeBtn.getAttribute('role'), 'switch', '主题是开关');
+  ok(['true', 'false'].includes(themeBtn.getAttribute('aria-checked')), '主题有明确开关状态');
+  for (const [state, hidden] of [['true', 'sun'], ['false', 'moon']]) {
+    ok(!!themeBtn.querySelector('svg[aria-hidden="true"] .theme-' + hidden) &&
+       cssRuleHas(css, '#btn-theme[aria-checked="' + state + '"] .theme-' + hidden, /display:\s*none/),
+       '日月图标跟随开关状态，只显示当前主题：' + state);
+  }
+  const modeToast = doc.getElementById('toast');
+  eq(modeState(), 'true', '默认固界');
+  ok(!/固界|开放/.test(modeToast.textContent), '初始化不弹视角切换提示');
   modeBtn.click();
-  eq(modeLab.textContent, '开放', '点一下 → 开放');
-  ok(modeIco.innerHTML !== ico0, '图标跟着档位一起换了');
+  eq(modeState(), 'false', '点一下开放');
+  eq(modeToast.textContent, '开放模式', '开放只提示模式名');
+  ok(!modeToast.classList.contains('is-hidden') && modeToast.classList.contains('is-raised'), '使用牌桌共用提示');
   modeBtn.click();
-  eq(modeLab.textContent, '固牌', '再点一下 → 固牌');
-  modeBtn.click();
-  eq(modeLab.textContent, '固界', '再点一下 → 回到固界（三档循环）');
-  ok(modeBtn.title.indexOf('固界') > -1, 'title 跟着更新');
-  // 三档名字都得是 2 个字（原来 开放/牌固定/界固定 是 2/3/3，放进胶囊会一宽一窄）
-  const modeNames = /label: '([^']+)'/g; let mm, names = [];
-  const tj = fs.readFileSync(path.join(WWW, 'js/scenes/table.js'), 'utf8');
-  while ((mm = modeNames.exec(tj))) names.push(mm[1]);
-  eq(names.join(','), '开放,固牌,固界', '三档名字都是 2 个字');
-  ok(names.every(function (n) { return n.length === 2; }), '没有 3 个字的档位了');
+  eq(modeState(), 'true', '再点一下直接回到固界');
+  eq(modeToast.textContent, '固界模式', '快速切换只保留最新模式名');
 
   console.log('\n【12d】起点全自动：视野一动，新牌就从新视野中心开始发');
   T.resetSession(false);
@@ -496,7 +509,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   };
   // 先把这一局的第一张抽出来（此时起点锚在当前视野中心）
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  visibleCards()[0].click();
   T.trayClose();
   const posA = cardPos();
   ok(!!posA, '第一张牌发出来了');
@@ -520,7 +533,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   // 切到「开放」才能平移；往左拖 60px —— 这就是"移动屏幕"
   modeBtn.click();                                  // 固界 → 开放
-  eq(modeLab.textContent, '开放', '切到开放，准备平移');
+  eq(modeState(), 'false', '切到开放，准备平移');
   const camA = T.snapshot_().cam;
   const pf = doc.getElementById('playfield');
   pf.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 0, clientY: 0, bubbles: true }));
@@ -529,11 +542,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const camB = T.snapshot_().cam;
   ok(camA.x - camB.x > 20, '视野确实往左移了（cam.x 变小）',
      'camA.x=' + camA.x.toFixed(1) + ' camB.x=' + camB.x.toFixed(1));
-  modeBtn.click(); modeBtn.click();                 // 转回固界（后面还要用默认档）
+  modeBtn.click();                                  // 转回固界（后面还要用默认档）
 
   // 再抽一张：应当落在**新视野中心**，而不是接着上一张错位 +10
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  visibleCards()[0].click();
   T.trayClose();
   const posB = cardPos();
   ok(!!posB, '第二张牌发出来了');
@@ -554,7 +567,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   T.resetSession(false);
   const dealOne = function () {
     T.trayOpen_();
-    Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+    visibleCards()[0].click();
     T.trayClose();
   };
   dealOne(); dealOne();
@@ -566,7 +579,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   // ★ 先切到「开放」：固界档下桌面本来就拖不动，不切的话这条断言等于没测
   modeBtn.click();
-  eq(modeLab.textContent, '开放', '切到开放（否则桌面本来就是锁着的，测不出抢手势）');
+  eq(modeState(), 'false', '切到开放（否则桌面本来就是锁着的，测不出抢手势）');
   const camBefore = T.snapshot_().cam.x;
   // ★ 直接盯"事件到底有没有冒到桌面上"：在 #playfield 上挂一个探针，
   //   按拉线时它必须一次都收不到（指针平移那半句只挡得住 move，挡不住 down）
@@ -588,7 +601,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   pf2.dispatchEvent(new window.MouseEvent('pointerup', { clientX: 200, clientY: 320, bubbles: true }));
   ok(T.snapshot_().cam.x < camBefore - 20, '对照组：拖桌面本身 → 镜头确实会动',
      'cam.x ' + camBefore.toFixed(1) + ' → ' + T.snapshot_().cam.x.toFixed(1));
-  modeBtn.click(); modeBtn.click();          // 转回固界（默认档，后面还要用）
+  modeBtn.click();                           // 转回固界（默认档，后面还要用）
 
   pdMask.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   ok(Math.abs(pdX() + 236) < 1, '点面板外 → 收回', pdPanel.style.transform);
@@ -608,7 +621,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(30);
   eq(T.snapshot_().tableCards, 2, '点了取消 → 桌上的牌一张没少');
 
-  console.log('\n【12f】首次提示：教一次「往右拉这条线」');
+  console.log('\n【12f】首次两步提示：拉线与牌桌手势');
   const etKey = T._pullTutKey;
   const etEl = doc.getElementById('et-layer');
   ok(!!etEl && !!doc.querySelector('.et-card') && !!doc.querySelector('.et-ring'), '提示层：遮罩 + 光圈 + 卡片都在');
@@ -633,15 +646,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(doc.getElementById('edge-pull').classList.contains('is-demo'), '那条线自己在「探头」（走两遍动画）');
 
   /* ★ 2026-09-26 新规则：提示亮着先锁 5 秒（有人下意识点一下就把教程跳过了）。
-     锁着的时候：点「知道了」/ 点提示外 / 按返回 一律无效；锁没满就溜掉（切场景）也不算看过。 */
+     锁着的时候：点「下一步」/ 点提示外 / 按返回 一律无效；锁没满就溜掉（切场景）也不算看过。 */
   const etOkBtn = doc.getElementById('et-ok');
   ok(T._tutLockMs === 5000, '锁 5 秒（实为 ' + T._tutLockMs + 'ms）');
-  ok(/知道了/.test(etOkBtn.textContent) && /\d/.test(etOkBtn.textContent), '按钮上带倒计时：' + etOkBtn.textContent);
+  ok(/下一步/.test(etOkBtn.textContent) && /\d/.test(etOkBtn.textContent), '下一步按钮上带倒计时：' + etOkBtn.textContent);
   ok(etOkBtn.classList.contains('is-wait'), '倒计时期间按钮是"灰的"（.is-wait）');
 
-  // ① 锁着点「知道了」—— 不关、也不记看过
+  // ① 锁着点「下一步」—— 不关、也不记看过
   etOkBtn.click();
-  ok(!etEl.classList.contains('is-hidden'), '★★ 锁着点「知道了」→ 不收起');
+  ok(!etEl.classList.contains('is-hidden'), '★★ 锁着点「下一步」→ 不收起');
   eq(window.localStorage.getItem(etKey), null, '★★ 也不记为看过');
   ok(doc.getElementById('edge-pull').classList.contains('is-demo'), '探头动画照旧在走');
 
@@ -654,7 +667,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   T._tutUnlockNow();
   ok(!etOkBtn.classList.contains('is-wait'), '★ 锁满后按钮恢复可点');
   etOkBtn.click();
-  ok(etEl.classList.contains('is-hidden'), '★ 解锁后点「知道了」→ 收起');
+  ok(etEl.classList.contains('is-hidden'), '★ 解锁后点「下一步」→ 收起拉线提示');
   eq(window.localStorage.getItem(etKey), '1', '并记为「看过」');
   ok(!doc.getElementById('edge-pull').classList.contains('is-demo'), '探头动画也停了');
 
@@ -707,7 +720,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   eq(window.localStorage.getItem(etKey), '1', '★★ 开选牌台也算「用过一次」');
   T.trayClose();
 
-  // ④ 看过之后，回占卜桌不再弹
+  // 看过之后，真正离开再回占卜桌，拉线不再弹
+  T.leaveTable();
   T.openTable();
   await wait(1000);
   ok(etEl.classList.contains('is-hidden'), '★ 看过之后，再进占卜桌不会又弹（不然就是骚扰）');
@@ -858,12 +872,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   eq(g4.querySelectorAll('.fc-emblem img, .fc-emblem > img').length, 0,
      '徽记走内联 svg（不靠 <img> 图片文件）');
 
-  console.log('\n【12f0c】翻牌：轻点翻面 / 再点看牌义（之前 271 条里一条都没覆盖过）');
+  console.log('\n【12f0c】翻牌：单击翻面 / 双击看牌义 / 长按转向');
   // ★ 用户报"把牌面翻开无变化"时才发现：走查里**从来没测过翻牌**。
   //   现在从三个层面钉住：JS 状态、CSS 翻牌链、以及牌面上有没有东西可看。
   T.resetSession(false); T.openTable();
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  visibleCards()[0].click();
   T.trayClose();
   const ce = doc.querySelector('#desk-canvas .tcard');
   ok(!!ce, '发出来一张牌');
@@ -871,9 +885,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     el.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 100, clientY: 100, bubbles: true }));
     el.dispatchEvent(new window.MouseEvent('pointerup', { clientX: 101, clientY: 101, bubbles: true }));
   };
+  const meaningHidden = () => doc.getElementById('meaning-layer').classList.contains('is-hidden');
   ok(!ce.classList.contains('flipped'), '发牌时是背面朝上');
   tapOn(ce);
-  ok(ce.classList.contains('flipped'), '★ 轻点一下 → 加 .flipped（翻面这个状态真的发生了）');
+  ok(ce.classList.contains('flipped') && meaningHidden(), '★ 单击背面立即翻开，不弹牌义');
   const originalRev = ce.classList.contains('rev');
   function turnEvent(el, type, x = 100, id = 1) {
     const event = new window.MouseEvent(type, { clientX: x, clientY: 100, bubbles: true });
@@ -887,12 +902,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   }
   await holdToTurn(ce);
   ok(ce.classList.contains('is-turned') && ce.classList.contains('rev') === originalRev, '长按翻开的牌只旋转看图方向，松手保留正逆位');
-  /* 现在是「快速双击 = 撤回」；看牌义要等过双击窗口再点第二下。 */
   await wait(340);
-  ok(doc.querySelector('#meaning-layer').classList.contains('is-hidden'), '长按不会顺带打开牌义');
+  ok(ce.classList.contains('flipped') && meaningHidden(), '长按不会翻回背面或顺带打开牌义');
   tapOn(ce);
-  await wait(340);
-  ok(!doc.getElementById('meaning-layer').classList.contains('is-hidden'), '等过双击窗口再点 → 打开牌义层');
+  ok(!ce.classList.contains('flipped') && meaningHidden(), '单击正面立即翻回背面，不弹牌义');
+  tapOn(ce);
+  ok(ce.classList.contains('flipped') && !meaningHidden(), '★ 正面起双击：第二下立即翻回正面并打开牌义');
   const thumb = doc.querySelector('#mh-face');
   ok(thumb.querySelector('.cv-card').classList.contains('is-rev') !== originalRev, '牌义缩略图沿用桌面的看图方向');
   await holdToTurn(thumb);
@@ -920,21 +935,29 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(530);
   turnEvent(ce, 'pointerup', 155);
   ok(ce.classList.contains('is-turned'), '拖牌越过阈值再停顿也不会意外转向');
+  ok(ce.classList.contains('flipped') && meaningHidden(), '拖牌不会翻面或打开牌义');
 
-  /* ★ 2026-12-15 用户：快速双击同一张牌 = 撤回已发出的牌，并放回来源牌堆。 */
+  // 牌扇展开时双击桌面牌，选牌进度和余牌节点都要保留。
   T.resetSession(false);
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
-  T.trayClose();
+  visibleCards()[0].click();
+  visibleCards()[0].click();
   const ce2 = doc.querySelector('#desk-canvas .tcard');
-  const pileId2 = T.snapshot_().activePileId;
-  const pulledId = T.snapshot_().tableCardIds[0];
-  const pulledPile = function () { return T.snapshot_().piles.find(p => p.deckId === pileId2); };
-  ok(!!ce2 && pulledPile().drawnIds.indexOf(pulledId) >= 0, '双击前：牌在桌上，也记在来源牌堆的已抽里');
+  const beforeTap = snap();
+  const priorOrder = orderOf(), priorTiles = [...fanGrid.children];
+  const pulledPile = () => snap().piles.find(p => p.deckId === beforeTap.activePileId);
+  ok(!!ce2 && beforeTap.tableCards === 2 && pulledPile().drawnIds.includes(beforeTap.tableCardIds[0]), '双击前：两张牌在桌上，第一张也记在来源牌堆的已抽里');
   tapOn(ce2); tapOn(ce2);
-  eq(T.snapshot_().tableCards, 0, '★ 快速双击同一张牌 → 撤回已经发出的牌');
-  ok(pulledPile().drawnIds.indexOf(pulledId) < 0, '★ 撤回后从来源牌堆的已抽里移除，还能再抽到');
-  ok(!doc.querySelector('#desk-canvas .tcard'), '桌面上已看不见这张牌');
+  ok(ce2.classList.contains('flipped') && !meaningHidden(), '★ 背面起双击：第二下立即打开牌义，牌留在正面');
+  T.hideMeaning();
+  eq(snap().tableCards, 2, '桌面牌数不变');
+  eq(JSON.stringify(snap().tableCardIds), JSON.stringify(beforeTap.tableCardIds), '原有桌面牌顺序不变');
+  eq(JSON.stringify(pulledPile().drawnIds), JSON.stringify(beforeTap.tableCardIds), '已抽记录及顺序不变');
+  ok(ce2.isConnected && ce2.classList.contains('flipped'), '关闭牌义后原牌仍在桌上且正面朝上');
+  ok(!doc.getElementById('tray-layer').classList.contains('is-hidden') && priorTiles.length > 0 &&
+    priorTiles.every((el, i) => fanGrid.children[i] === el), '牌扇仍然展开，余牌节点不重建');
+  eq(JSON.stringify(orderOf()), JSON.stringify(priorOrder), '牌扇剩余张数及顺序不变');
+  T.trayClose();
 
   // CSS 翻牌链：任何一环断了都会"点了没反应"
   const mcss = fs.readFileSync(path.join(WWW, 'css/main.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1175,18 +1198,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   doc.getElementById('btn-deck-settings').click();      // 切回原牌组，后面的断言照旧
   MoKa.data.deleteDeck(plainId);
   const switchEdge=backPage.querySelector('[data-switch=edge]');
-  const switchFace=backPage.querySelector('[data-switch=faceEdge]');
-  eq(switchEdge.getAttribute('aria-checked'),'false','Love Scripts 默认关闭牌背纸边');
-  eq(switchFace.getAttribute('aria-checked'),'false','Love Scripts 默认关闭牌面纸边');
+  eq(backPage.querySelectorAll('[role=switch]:not([data-switch=useRev])').length,1,'牌背和牌面共用一个立体开关');
+  eq(switchEdge.getAttribute('aria-checked'),'false','内置牌组默认关闭双面立体效果');
   ok(!backPage.querySelector('.bk-stage .paper-rim'), '两面都关时无残留');
   switchEdge.click();
-  ok(backPage.querySelector('#bk-back .rim-classic') && !backPage.querySelector('#bk-face .paper-rim'), '只开牌背');
-  switchFace.click();
   eq(backPage.querySelectorAll('.bk-stage .rim-classic').length,2,'同一写实风格展示正反面');
+  backPage.querySelector('#btn-back-home2').click();
+  const unsavedEdge = doc.querySelector('#overlay-root .dialog');
+  ok(unsavedEdge && unsavedEdge.textContent.includes('牌背还没保存'),'只改立体开关也保护未保存的修改');
+  unsavedEdge?.querySelector('.btn-cancel').click();
   switchEdge.click();
-  ok(!backPage.querySelector('#bk-back .paper-rim') && backPage.querySelector('#bk-face .paper-rim'), '只开牌面');
-  switchFace.click();
-  ok(!backPage.querySelector('.bk-stage .paper-rim'), '预览开关实时生效');
+  ok(!backPage.querySelector('.bk-stage .paper-rim') && backPage.querySelector('#bk-light').hidden, '同步关闭双面预览，收起调节项');
+  backPage.querySelector('[data-finish=game]').click();
+  eq(backPage.querySelectorAll('.bk-stage .rim-game').length,2,'关闭时选材质重新开启两面');
+  backPage.querySelector('#btn-back-default').click();
+  eq(switchEdge.getAttribute('aria-checked'),'false','复位按内置牌组原设定同时关闭两面');
   backPage.querySelector('#btn-back-save').click();
   eq(D.findDeck(deckId).backEdge, false, '保存后牌组 backEdge = false');
   eq(D.findDeck(deckId).faceEdge, false, '保存后牌组 faceEdge = false');
@@ -1197,7 +1223,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   T.trayClose();
   T.resetSession(false);
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  visibleCards()[0].click();
   const backEl = doc.querySelector('.tcard .tcard-back');
   ok(!!backEl, '发出来一张牌');
   ok(!backEl.classList.contains('is-edge'), '纸边关了 → 桌面牌背没有 is-edge');
@@ -1210,13 +1236,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   MoKa.library.goDeck(deckId);
   doc.getElementById('btn-deck-settings').click();
   backPage.querySelector('[data-switch=edge]').click();
-  backPage.querySelector('[data-switch=faceEdge]').click();
   backPage.querySelector('#btn-back-save').click();
   eq(D.findDeck(deckId).backEdge, true, '改回「开」也能存');
   eq(D.findDeck(deckId).faceEdge, true, '牌面也改回「开」');
   T.resetSession(false);
   T.trayOpen_();
-  Array.prototype.slice.call(doc.querySelectorAll('#tray-grid .tray-card'))[0].click();
+  visibleCards()[0].click();
   ok(doc.querySelector('.tcard .tcard-back').classList.contains('is-edge'), '开回来 → 牌背又有 is-edge');
   ok(doc.querySelector('.tcard .tcard-face').classList.contains('is-edge'), '开回来 → 牌面也有 is-edge');
 
@@ -1268,7 +1293,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         ? { left: 0, top: 0, right: SCR.w, bottom: SCR.h, width: SCR.w, height: SCR.h, x: 0, y: 0 }
         : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
     };
-    const FILES2 = ['js/idb.js', 'js/builtin-decks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/lot-shot.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js', 'js/scenes/settings.js', 'js/scenes/lots.js'];
+    const FILES2 = ['js/idb.js', 'js/builtin-decks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/lot-shot.js', 'js/fan.js', 'js/viewer.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js', 'js/scenes/settings.js', 'js/scenes/lots.js'];
     FILES2.forEach(function (f) { w2.eval(fs.readFileSync(path.join(WWW, f), 'utf8')); });
     const M2 = w2.MoKa, T2 = M2.table, D2b = M2.data;
     T2.init(); M2.library.init(); M2.editor.init(); M2.settings.init();
@@ -1299,7 +1324,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     };
     const deal2 = function () {
       T2.trayOpen_();
-      const c = d2.querySelectorAll('#tray-grid .tray-card')[0];
+      const c = d2.querySelector('#tray-grid .tray-card:not([hidden])');
       if (c) c.click();
       T2.trayClose();
     };
@@ -1545,8 +1570,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const temp = d.createDeck('纸边回归');
     const id = temp.id;
     d.addCard(id, { name:'纸边' });
-    api.library.goBack(id,'home');
     const pick = sel => doc.querySelector('#lib-back '+sel).click();
+    for (const edge of [false,true]) {
+      d.setDeckBack(id,{edge,faceEdge:!edge,paper:{mode:'auto',depth:74}});
+      api.library.goBack(id,'home');
+      eq(doc.querySelectorAll('.bk-stage .paper-rim').length,2,'旧版单面开启按两面开启预览');
+      api.library.back();
+      ok(isActive('lib-home'),'未改直接返回，自动取色和旧版异值不触发保存询问');
+      const old = d.findDeck(id);
+      ok(old.backEdge===edge && old.faceEdge===!edge,'只看预览不改旧开关');
+      api.library.goBack(id,'home');
+      pick('#btn-back-save');
+      ok(old.backEdge && old.faceEdge && old.paper.depth===74,'显式保存统一两面，保留原厚度');
+    }
+    api.library.goBack(id,'home');
     for (const cut of ['classic','game','crystal']) {
       pick('[data-finish='+cut+']');
       for (const which of ['back','face']) {
@@ -1571,8 +1608,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(saved.useRev && saved.paper.mode==='custom' && saved.paper.finish==='crystal' && saved.paper.depth===82 && saved.paper.gloss===38,'一次保存风格、参数、正逆位');
     api.library.goBack(id,'home');
     ok(doc.querySelector('#bk-depth').value==='82' && doc.querySelector('#bk-gloss').value==='38' && doc.querySelector('#bk-color').value==='#8c4831','重新打开回显');
-    pick('#btn-back-default'); pick('#btn-back-save');
-    ok(saved.useRev && saved.paper.finish==='classic' && saved.paper.mode==='natural' && saved.paper.depth===32 && saved.paper.gloss===60,'重置保留正逆位，恢复哑光');
+    pick('[data-switch=edge]'); pick('#btn-back-default'); pick('#btn-back-save');
+    ok(saved.backEdge && saved.faceEdge && saved.useRev && saved.paper.finish==='classic' && saved.paper.mode==='natural' && saved.paper.depth===32 && saved.paper.gloss===60,'普通牌组重置开启双面、保留正逆位，恢复哑光');
     for (const key of ['frame','double','lozenge','corner','dotted','stripe','diag']) {
       d.setDeckBack(id,{template:key});
       eq(saved.backTemplate,null,'旧装饰已移除 '+key);
@@ -1777,7 +1814,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   console.log('\n【15i】神签签文：丢了能自己找回来，读不出来绝不许被空包盖掉');
   (function () {
     const FILES_L = ['js/idb.js', 'js/builtin-decks.js', 'js/builtin-lots.js', 'js/builtin-asks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/jszip.min.js', 'js/io.js', 'js/lot-shot.js',
-                     'js/cropper.min.js', 'js/imagecrop.js', 'js/scenes/table.js', 'js/scenes/library.js',
+                     'js/cropper.min.js', 'js/imagecrop.js', 'js/fan.js', 'js/viewer.js', 'js/scenes/table.js', 'js/scenes/library.js',
                      'js/scenes/editor.js', 'js/scenes/settings.js', 'js/scenes/lots.js', 'js/app.js'];
                      /* ★ 2026-10-12 补：这串原来漏了 editor.js，而 app.js 第 185 行是**无条件**
                         `global.MoKa.editor.init()`（settings/lots 都有守卫，editor 没有）——
@@ -1957,12 +1994,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     // ★ v5 自审补的三个边界（2026-10-19 第二轮）
     eq(LS._wrap_('中文中文「abcdef', 100, m1).join('|'), '中文中文|「abcdef',
       '★ 西文整词换行时，行末的开引号要带到下一行（不许挂在行末）');
-    eq(LS._wrap_('一二三四五.六', 50, m1).join('|'), '一二三四五.|六',
-      '★ 单个西文收尾标点（. : ) % …）跟着上一行走，不许落行首');
+    // ★ 2026-12-27：段尾只剩一个实字（标点不算）时，从上一行回抽一个字
+    eq(LS._wrap_('一二三四五.六', 50, m1).join('|'), '一二三四|五.六',
+      '★ 单个西文收尾标点（. : ) % …）跟着上一行走，不许落行首；尾行也不留孤字');
     eq(LS._wrap_('一句. 二句.', 30, m1).join('|'), '一句.|二句.',
       '★ 换行落在英文空格前：下一行不留行首空格（整段不会莫名缩进）');
-    eq(LS._wrap_('一二三四五。。', 50, m1, 5).join('|'), '一二三四|五。。',
-      '★ 悬挂上限：标点挂出太多就"追字"（字+标点一起挪下一行，别压出卡片）');
+    eq(LS._wrap_('价格:待定', 100, m1, 5).join('|'), '价格:待定', '句中半角冒号不能强制断行');
+    eq(LS._wrap_('一二三四五.六七', 50, m1, 5).join('|'), '一二三四|五.六七', '半角句点也要遵守悬挂上限');
+    eq(LS._wrap_('一二三四五。。', 50, m1, 5).join('|'), '一二三|四五。。',
+      '★ 悬挂上限：标点挂出太多就"追字"（字+标点一起挪下一行），回抽后再收孤字');
     eq(LS._wrap_('一二三四五。。', 50, m1).join('|'), '一二三四五。。',
       '不传悬挂上限时保持旧行为（兼容旧调用）');
     const mEmoji = function (s) { return Array.from(s).length * 10; };

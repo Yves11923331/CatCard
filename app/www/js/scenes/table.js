@@ -6,7 +6,7 @@
  *   - 牌库里的每一副牌都是一个「牌堆」, 各自记录已抽走的牌
  *   - 底部牌堆栏: 点其它堆=切换待抽堆(桌面不动);
  *     点当前激活堆=从它随机抽一张
- *   - 右侧 🂠 = 全屏选牌台, 从当前激活堆里挑牌发到桌面
+ *   - 长按任意牌堆开扇，轻点选牌或直接拖到桌面
  * 桌面 = 地图式: 单指拖空白平移, 双指捏合缩放, 牌永不缩字。
  * ============================================================ */
 (function (global) {
@@ -58,17 +58,13 @@
     els.meaningLayer = document.getElementById('meaning-layer');
     els.pileStrip = document.getElementById('pile-strip');
     els.deckName = document.getElementById('table-deck-name');   // P5-B：顶栏当前牌堆名
-    els.btnTray = document.getElementById('btn-tray');
-    els.trayBtnCount = document.getElementById('tray-btn-count');
     els.trayLayer = document.getElementById('tray-layer');
     els.trayGrid = document.getElementById('tray-grid');
-    els.trayScroll = document.getElementById('tray-scroll');
-    els.btnTrayClose = document.getElementById('btn-tray-close');
-    els.trayTitle = document.getElementById('tray-title-text');
 
     bindEdgePull();
-    bindTrayOrb();           // 选牌台按钮：点一下就进选牌台（单动作）
-    els.btnTrayClose.addEventListener('click', trayClose);
+    global.MoKa.fan.bind(els.trayLayer, els.pileStrip, {
+      open: openFanForPile, close: trayClose, drop: dropFanCard
+    });
     els.trayGrid.addEventListener('click', onTrayCardClick);
     els.pileStrip.addEventListener('click', function (e) {
       const item = e.target.closest('.pile-item');
@@ -172,7 +168,7 @@
     const merged = D.tableDecks().map(function (d) {
       if (!byId.has(d.id)) {
         byId.set(d.id, { deckId: d.id, name: d.name, cardCount: d.cards.length, drawn: new Set(),
-                        trayFill: false, trayOrder: [], autoShuffled: false });
+                        trayOrder: [], autoShuffled: false });
       }
       return byId.get(d.id);
     });
@@ -180,10 +176,7 @@
     session.piles = merged;
     if (!merged.length) session.activePileId = null;
     else if (!merged.find(p => p.deckId === session.activePileId)) {
-      /* ★ 2026-10-15：用户选中的那一堆不在桌上了（比如刚在牌库把它的勾去掉），
-         这里会把当前堆**静默**换成第一堆：界面（尤其全屏的选牌台）整个换成另一副牌组，
-         标题只变了个数字 —— 用户以为还在抽原来那堆，实际抽出来的是另一副，
-         占卜结果从源头就错了。换就换，但要告诉人家。 */
+      // 当前牌堆被撤下时，提示用户已切换到第一副。
       const previousId = session.activePileId;
       const from = previousId && D.findDeck(previousId);
       session.activePileId = merged[0].deckId;
@@ -196,7 +189,7 @@
       }
     }
     if (!visible) {
-      // 名单、牌面和角标留到 openTable；最后一副被撤下则不再保留全屏层。
+      // 名单、牌面和角标留到 openTable；最后一副被撤下时收起牌扇。
       if (!merged.length && trayOpen) trayClose();
       return;
     }
@@ -206,9 +199,7 @@
       if (deck) refreshCardPaper(tc, deck);
     });
     renderPileStrip();
-    // ★ 选牌台也要一起刷：牌组张数/名单变了之后，开着（或切场景回来还开着的）选牌台
-    //   标题会停在旧数字上（自跑测试种子 42 抓到的：标题「剩 8 张」vs 实际 9 张）。
-    refreshTray();
+    if (merged.length) refreshTray();
     // 一个都不勾：桌上有牌就只给引导（★不动已发出的牌），桌上没牌才走 renderNoDeck（它会清桌）
     if (!merged.length) {
       if (session.tableCards.length) {
@@ -265,33 +256,28 @@
 
   function renderPileStrip() {
     if (!session || !els.pileStrip || !fieldVisible()) return;
-    let activeLeft = 0;
     const html = session.piles.map(function (p) {
       const d = D.findDeck(p.deckId);
-      const left = remainingCount(p, d);
-      if (p.deckId === session.activePileId) activeLeft = left;
-      return pileHTML(p, d, left);
+      return pileHTML(p, d, remainingCount(p, d));
     }).join('');
     els.pileStrip.innerHTML = html || '<div class="pile-empty">先去「牌库」建一副牌</div>';
-    updateTrayCount(activeLeft); // 撤下最后一副也要清角标和顶栏名
     updateDeckName();
+  }
+
+  function selectPile(deckId) {
+    if (!session || !session.piles.some(p => p.deckId === deckId)) return false;
+    if (deckId !== session.activePileId) {
+      session.activePileId = deckId;
+      renderPileStrip();
+    }
+    hideCover();
+    return true;
   }
 
   function onPileItemClick(deckId) {
     if (!session) return;
-    if (deckId !== session.activePileId) {
-      // 切换到其它堆(桌面保留)
-      session.activePileId = deckId;
-      renderPileStrip();
-      // ★ 切堆也要刷选牌台：不刷的话选牌台还显示上一个堆的牌和剩余数
-      //   （真机上选牌台是全屏层、盖住了牌堆栏，所以点不到；但状态不一致迟早出事）
-      refreshTray();
-      hideCover();
-
-      return;
-    }
-    // 点当前激活堆 = 抽一张
-    onDraw();
+    if (deckId === session.activePileId) onDraw();
+    else if (selectPile(deckId)) refreshTray();
   }
 
   /* ---------- 顶栏「当前牌堆名」（P5-B，2026-11-06） ----------
@@ -311,8 +297,12 @@
 
   /* ---------- 新局 ---------- */
   function openTable() {
-    ++cardTapSeq;                 // 切走又很快返回也不补弹上次的牌义
-    maybeShowPullTut();          // 第一次进占卜桌：教一次"往右拉这条线"
+    global.MoKa.viewer.cancelTap();
+    // 只在真正进桌时启动；已有拉线记录的用户从手势图接着看。
+    if (!onTable) {
+      onTable = true;
+      global.MoKa.gestureGuide?.enter(guideIdle, { first: pullTutSeen() ? null : showPullTut });
+    }
     if (session) {
       /* ★ 2026-09-21 修的坑：hideCover() 原来排在 syncPiles() **后面** ——
          而"一个牌组都没勾"的引导层正是在 syncPiles → renderNoDeck 里弹出来的，
@@ -345,6 +335,7 @@
   }
 
   function startSession(preferDeckId) {
+    global.MoKa.viewer.cancelTap();
     trayClose();
     session = {
       tableCards: [],
@@ -357,8 +348,9 @@
     };
     clearTableCards();
     applyTableMode();
-    measureField();
     syncPiles();
+    // 首次填充牌堆栏会改变可用高度。按最终尺寸建立镜头，拖出时才不会偏移。
+    measureField();
     if (!session.piles.length) return;
     resetCamera(false);
     const p = activePile();
@@ -372,6 +364,7 @@
 
   function resetSession(confirmWarn) {
     if (!session) return;
+    global.MoKa.viewer.cancelTap();
     if (confirmWarn && session.tableCards.length === 0) return;
     // ★ 重排前先把抽屉层按「无动画」收起并隐藏 —— 见 pdApply 末尾那段（合成残影）
     const doReset = function () { pdApply(0, false); startSession(activePile() ? activePile().deckId : null); };
@@ -449,10 +442,6 @@
     return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   }
 
-  /* 以屏幕中心为锚点缩放(动画过渡)。
-     ★ 2026-09-18：顶栏 ＋/－ 去掉后暂时没人调用 —— 故意留着。
-       界固定（默认）是完全锁死的，开放 / 牌固定下用双指缩放。 */
-
   function bindViewportGestures() {
     const pointers = new Map();
     let mode = null;
@@ -461,10 +450,7 @@
     function rel(e) { return { x: e.clientX - fieldRect.left, y: e.clientY - fieldRect.top }; }
 
     els.playfield.addEventListener('pointerdown', function (e) {
-      if (e.target.closest && e.target.closest('.tcard')) return;
-      // ★ 界固定 = 画面**完全**锁死：不平移、也不缩放。
-      //   （2026-09-18 用户明确过：界固定模式下还能缩放，本身就是 bug。）
-      //   所以这一模式下没有缩放入口是**故意的** —— 要缩放请点「定位」切到开放 / 牌固定。
+      if (e.target.closest && e.target.closest('.tcard, #et-layer')) return;
       if (viewLocked) return;
       pointers.set(e.pointerId, rel(e));
       try { els.playfield.setPointerCapture(e.pointerId); } catch (err) {}
@@ -481,7 +467,7 @@
       }
     });
     els.playfield.addEventListener('pointermove', function (e) {
-      if (!pointers.has(e.pointerId)) return;
+      if (viewLocked || !pointers.has(e.pointerId)) return;
       const p = rel(e);
       if (mode === 'pan' && pointers.size === 1) {
         cam.x = startWorld.x - (p.x - fieldRect.width / 2) / cam.scale;
@@ -522,51 +508,20 @@
     els.playfield.addEventListener('pointercancel', endPointer);
   }
 
-  /* ---------- 镜头辅助 D-pad: 方向键平移 + 起点 = 视野中心 ---------- */
-  /* ---------- 虚拟摇杆: 拖圆点控制镜头平移, 偏离越远越快 ---------- */
-  /* ---------- 桌面工具: 设起点 / 模式开关 ----------
-     三种模式(点按钮循环切换):
-     0 开放   = 画面可缩放/移动 + 牌可拖/翻/抽 (正常)
-     1 牌固定 = 画面可缩放/移动, 牌不会被碰动(防误碰)
-     2 界固定 = 画面不能缩放/移动, 牌可以拖/翻          */
-  /* 模式三档（2026-09-18 改名 + 加图标）
-     名字压成 2 个字：原来是 开放 / 牌固定 / 界固定（2/3/3 字），
-     放进顶栏那颗胶囊按钮里会一宽一窄，所以统一成 2 字。
-     图标用「指认对象」那套（**不画锁** —— 13px 下锁只剩 3px，固牌/固界会糊在一起）：
-       开放 = 十字箭头（什么都能动）· 固牌 = 卡牌 · 固界 = 窗口。
-     三个都是 24 viewBox / fill:none / stroke 1.9 / 圆角端点 —— 和顶栏的月亮同一套线。 */
-  const MODE_SVG = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
-  const MODE_ICO = {
-    move:  '<svg ' + MODE_SVG + '><path d="M12 3.4v17.2M3.4 12h17.2"/><path d="M12 3.4L9.7 5.7M12 3.4l2.3 2.3M12 20.6l-2.3-2.3M12 20.6l2.3-2.3M3.4 12l2.3-2.3M3.4 12l2.3 2.3M20.6 12l-2.3-2.3M20.6 12l-2.3 2.3"/></svg>',
-    card:  '<svg ' + MODE_SVG + '><rect x="6.6" y="3.6" width="10.8" height="16.8" rx="2.2"/><path d="M9.6 8.6h4.8M9.6 12h3.2"/></svg>',
-    frame: '<svg ' + MODE_SVG + '><rect x="3.6" y="5.4" width="16.8" height="13.2" rx="2.4"/><path d="M3.6 9.4h16.8"/></svg>'
-  };
-  const TABLE_MODES = [
-    { label: '开放', icon: 'move',  toast: '开放：画面可缩放移动，牌可拖动翻面' },
-    { label: '固牌', icon: 'card',  toast: '固牌：画面可缩放移动，牌不会被碰动' },
-    { label: '固界', icon: 'frame', toast: '固界：画面不缩放移动，牌可拖动翻面' }
-  ];
-  let tableMode = 2;         // 默认 界固定；0 开放 / 1 牌固定 / 2 界固定（点按钮循环）
-  let cardsLocked = false;   // 牌不可拖/点（模式1）
-  let viewLocked = false;    // 画面不可缩放/移动（模式2）
+  // 默认固界，只锁镜头；两种模式下牌都可以拖动、翻面。
+  let viewLocked = true;
 
   function applyTableMode() {
-    cardsLocked = tableMode === 1;
-    viewLocked = tableMode === 2;
-    const cards = els.canvas ? els.canvas.querySelectorAll('.tcard') : [];
-    cards.forEach(function (el) { el.classList.toggle('is-locked', cardsLocked); });
-    const m = TABLE_MODES[tableMode];
-    if (els.btnNavLock) {
-      // ★ 按钮里现在有「图标 + 文字」两块，**不能再写 textContent**（会把图标一起抹掉，
-      //   而且不报错 —— 这个坑在主题按钮上踩过一次，这里同样各写各的子元素）。
-      const lab = document.getElementById('mode-label');
-      const ico = document.getElementById('mode-ico');
-      if (lab) lab.textContent = m.label; else els.btnNavLock.textContent = m.label;
-      if (ico) ico.innerHTML = MODE_ICO[m.icon] || '';
-      els.btnNavLock.classList.toggle('is-on', tableMode !== 0);
-      els.btnNavLock.title = '模式：' + m.label + '（点一下切换）';
-      els.btnNavLock.setAttribute('aria-label', '模式：' + m.label + '，点一下切换');
-    }
+    els.btnNavLock.setAttribute('aria-pressed', String(viewLocked));
+    els.btnNavLock.setAttribute('aria-label', viewLocked ? '当前固界，点击切换到开放' : '当前开放，点击切换到固界');
+  }
+
+  function bindTableTools() {
+    els.btnNavLock.addEventListener('click', function () {
+      viewLocked = !viewLocked;
+      applyTableMode();
+      UI.toast(viewLocked ? '固界模式' : '开放模式');
+    });
   }
 
   /* ---------- 左边缘拉线 →「桌面」抽屉（2026-09-18，用户选定 A 款） ----------
@@ -629,39 +584,40 @@
     // 只写子元素（按钮里还有图标的话写 textContent 会把它抹掉，这个坑踩过三次了）
     e.count.innerHTML = n === 0 ? '桌上还没有牌' : '桌上 <b>' + n + '</b> 张牌';
   }
-  /* ---------- 首次提示：「往右拉这条线」（2026-09-18） ----------
-     只为了"有人真的看不见那条线"。一次就够，看完写 localStorage；
-     任何关掉方式都算看过（点知道了 / 点提示外 / 直接拉一下 / 按返回键）。 */
+  /* ---------- 主桌引导：拉线 → 牌桌手势 ---------- */
   const PULL_TUT_KEY = 'moka.tut.pull.v1';
   const showPullTut_ = showPullTut;   // 测试钩子（下划线结尾）
-  let pullTutTimer = null;
+  let onTable = false, followDrawer = false, hasNext = true, pullWriteFailed = false;
   function pullTutSeen() {
-    try { return localStorage.getItem(PULL_TUT_KEY) === '1'; } catch (e) { return true; }  // 存不了就别弹
+    try { return pullWriteFailed || localStorage.getItem(PULL_TUT_KEY) === '1'; } catch (e) { return true; }
   }
   function markPullTutSeen() {
-    try { localStorage.setItem(PULL_TUT_KEY, '1'); } catch (e) {}
+    try { localStorage.setItem(PULL_TUT_KEY, '1'); } catch (e) { pullWriteFailed = true; }
   }
-  /* ★ 2026-09-26 用户要求：提示亮着的时候先锁 5 秒 ——
-     有人下意识点「知道了」或点空白就把教程跳过了，等于没看。
-     锁着的时候点按钮 / 点遮罩 / 按返回键都无效；只有"真的把线拉出来"可以提前结束。 */
+  // 看到拉线提示后先锁 5 秒，锁内按钮、空白、返回均不翻页；实际操作优先。
   const TUT_LOCK_MS = 5000;
   let tutLockUntil = 0, tutTick = null;
   function tutRender() {
     const btn = document.getElementById('et-ok');
     if (!btn) return;
     const left = Math.ceil((tutLockUntil - Date.now()) / 1000);
-    if (left > 0) { btn.textContent = '知道了 · ' + left; btn.classList.add('is-wait'); }
-    else { btn.textContent = '知道了'; btn.classList.remove('is-wait'); }
+    const label = hasNext ? '下一步：牌桌手势' : '知道了';
+    btn.textContent = label + (left > 0 ? ' · ' + left : '');
+    btn.classList.toggle('is-wait', left > 0);
+    btn.setAttribute('aria-disabled', String(left > 0));
+    if (left <= 0) tutStopTick();
   }
   function tutStopTick() {
     if (tutTick) { clearInterval(tutTick); tutTick = null; }
     tutLockUntil = 0;
   }
-  function showPullTut() {
+  function showPullTut(next = true) {
     const l = document.getElementById('et-layer');
     if (!l) return;
     const scene = document.getElementById('scene-table');
     if (scene && !scene.classList.contains('is-active')) return;   // 人已经走了，下次再说
+    hasNext = next;
+    l.querySelector('.et-step').hidden = !hasNext;  // 第二步已读时只补拉线提示
     l.classList.remove('is-hidden');
     l.setAttribute('aria-hidden', 'false');
     const h = document.getElementById('edge-pull');
@@ -669,13 +625,9 @@
     tutStopTick();
     tutLockUntil = Date.now() + TUT_LOCK_MS;
     tutRender();
-    tutTick = setInterval(function () {
-      tutRender();
-      if (Date.now() >= tutLockUntil) tutStopTick();
-    }, 200);
+    tutTick = setInterval(tutRender, 200);
   }
-  /* force=true = "不是用户点掉的"（切场景、拉出抽屉那种），可以越过 5 秒锁。
-     ★ 锁定期间被强制收掉的（比如切到别的页），**不算看过** —— 下次进来还得再过一遍 5 秒锁。 */
+  // 仅用户主动翻页（按钮、点空白、返回）记读并立即接第二步。强收不代表完成。
   function closePullTut(mark, force) {
     const l = document.getElementById('et-layer');
     if (!l || l.classList.contains('is-hidden')) return;
@@ -683,23 +635,49 @@
     if (!force && locked) return;                         // 锁着：点按钮 / 点空白 / 按返回 一律当没点
     tutStopTick();
     l.classList.add('is-hidden');
+    if (l.contains(document.activeElement)) document.activeElement.blur();
     l.setAttribute('aria-hidden', 'true');
     const h = document.getElementById('edge-pull');
     if (h) h.classList.remove('is-demo');
-    if (mark !== false && !locked) markPullTutSeen();      // 锁没满就溜掉 → 不算看过
+    if (!force && mark !== false) {
+      markPullTutSeen();
+      if (hasNext) global.MoKa.gestureGuide?.next(guideIdle);
+    }
   }
-  function maybeShowPullTut() {
-    if (pullTutSeen()) return;
-    if (pullTutTimer) clearTimeout(pullTutTimer);
-    // 等桌面落定再弹（一进场景就糊上来太唐突），也别和开场的场景动画抢
-    pullTutTimer = setTimeout(function () { pullTutTimer = null; showPullTut(); }, 900);
+  function guideIdle() {
+    const pile = activePile();
+    return onTable && pile && pile.cardCount > 0 && !session.tableCards.length && !pdOpen && !pdDrag && !trayOpen;
+  }
+  function leaveTable() {
+    global.MoKa.viewer.cancelTap();
+    onTable = followDrawer = false;
+    global.MoKa.gestureGuide?.leave();
+    closePullTut(false, true);
+    if (pdOpen || pdDrag) {
+      pdDrag = null;
+      pdParts().handle.classList.remove('is-drag');
+      closePullDrawer();
+    }
+  }
+
+  // 抽牌、开扇也算已经上手。让出整张桌面，手势图保留未读，不在本局追弹。
+  function startedPlaying() {
+    followDrawer = false;
+    global.MoKa.gestureGuide?.cancel();
+    if (!pullTutSeen()) {
+      closePullTut(false, true);
+      markPullTutSeen();
+    }
   }
 
   function openPullDrawer() {
     const e = pdParts();
     if (!e.wrap) return;
-    closePullTut(true, true);    // 自己拉出来 = 已经学会了（越过 5 秒锁）
-    markPullTutSeen();           //   这是真学会了 → 记成看过，别再见一次
+    // 真拉开了就越过 5 秒锁；不要让手势图盖住刚打开的抽屉。
+    if (!pullTutSeen()) followDrawer = true;
+    global.MoKa.gestureGuide?.cancel();
+    closePullTut(false, true);
+    markPullTutSeen();
     pdOpen = true;
     pdRefreshCount();
     e.wrap.classList.add('is-open');
@@ -713,6 +691,10 @@
     e.wrap.classList.remove('is-open');
     e.wrap.setAttribute('aria-hidden', 'true');
     pdApply(0, true);
+    if (followDrawer && guideIdle()) {
+      global.MoKa.gestureGuide?.enter(guideIdle, { delay: PD_ANIM_MS + 60 });
+    }
+    followDrawer = false;
   }
   function togglePullDrawer() { if (pdOpen) closePullDrawer(); else openPullDrawer(); }
 
@@ -756,7 +738,7 @@
     e.handle.addEventListener('pointercancel', function (ev) { finish(ev, true); });
     // 点遮罩收回（遮罩盖住整个桌面，所以抽屉开着时桌面手势天然不会被打到）
     if (e.mask) e.mask.addEventListener('click', function () { if (pdOpen) closePullDrawer(); });
-    // 首次提示：点「知道了」或点提示外，都算看过
+    // 首次提示：点「下一步」或点提示外，都进入手势图
     const etOk = document.getElementById('et-ok');
     if (etOk) etOk.addEventListener('click', function (ev) { ev.stopPropagation(); closePullTut(true); });
     const etScrim = document.getElementById('et-scrim');
@@ -771,17 +753,6 @@
     pdApply(0, false);                           // 初始收起（不带动画）
   }
 
-  /* ---------- 选牌台按钮（2026-09-18 改回"单动作"） ----------
-     这颗按钮上先后挂过「长按 450ms」和「双击」来唤出工具扇，用户反馈手感不好；
-     而且"同一个控件上藏第二个动作"这件事**天生有歧义**：
-       · 长按：pointerleave 会把它取消（手指在 52px 的按钮上滑一点就出边界）；
-       · 双击：系统必须先等一个窗口才知道是哪一种，单击必然要延迟。
-     所以工具全部搬到右侧栏，这颗按钮只剩"进选牌台"一件事 —— 没有计时器、没有状态。 */
-  function bindTrayOrb() {
-    if (!els.btnTray) return;
-    els.btnTray.addEventListener('click', trayToggle);
-  }
-
   /* ---------- 起点不再需要用户设了（2026-09-18） ----------
      原来是：一颗「起点」按钮，点一下回到起点、长按新建起点。
      现在改成**移到哪儿、就在哪儿开张** —— 你在发牌前把屏幕移到想放牌的位置，
@@ -789,14 +760,6 @@
      于是「回到起点」和「新建起点」这两个动作都不需要存在了，按钮整颗删掉。
      顺带把桌面上的「起点十字标记」也删了：新起点永远在视野中心，
      标记就永远停在屏幕正中，等于没有信息，只是噪音。 */
-
-  function bindTableTools() {
-    els.btnNavLock.addEventListener('click', function () {
-      tableMode = (tableMode + 1) % TABLE_MODES.length;
-      applyTableMode();
-      UI.toast(TABLE_MODES[tableMode].label + '：' + TABLE_MODES[tableMode].toast.split('：')[1]);
-    });
-  }
 
   /* ---------- 尺寸 ---------- */
   function baseCardW() {
@@ -881,7 +844,24 @@
     if (animate) tc.el.classList.add('is-reloc');
   }
 
-  function dealToDesk(card, animate, sourceDeckId) {
+  function cardCenter(drop, w, h) {
+    if (drop) {
+      // 在屏幕上先给牌留半张的边距，再按当前镜头换算到世界坐标。
+      const r = measureField();
+      const dx = Math.min(r.width, w * cam.scale) / 2;
+      const dy = Math.min(r.height, h * cam.scale) / 2;
+      return screenToWorld(
+        Math.max(dx, Math.min(r.width - dx, drop.x - r.left)),
+        Math.max(dy, Math.min(r.height - dy, drop.y - r.top))
+      );
+    }
+    // 只有自动发牌才占错位格；先锚定再取计数，镜头移动时会重置计数。
+    const org = ensureOrigin();
+    const n = session.spawnCount++;
+    return { x: org.x + n * 10, y: org.y + n * 14 };
+  }
+
+  function dealToDesk(card, animate, sourceDeckId, drop) {
     if (!session) return null;
     // 牌背配置: 从来源牌组取(默认当前激活牌堆)
     const srcId = sourceDeckId || (activePile() ? activePile().deckId : null);
@@ -896,45 +876,30 @@
     const useRev = srcDeck ? !!srcDeck.useRev : false;
     const isRev = useRev && RND.bit() === 1;
     const tcard = {
-      uid: D.uid('tc'), card: card, x: 0, y: 0, w: baseCardW(), h: baseCardH(),
-      flipped: false, moved: false, rev: isRev,
+      card: card, x: 0, y: 0, w: baseCardW(), h: baseCardH(),
+      flipped: false, moved: !!drop, rev: isRev,
       paper: srcDeck && srcDeck.paper, faceEdge: srcDeck && srcDeck.faceEdge, backEdge: srcDeck && srcDeck.backEdge,
       deckId: srcId || null,        // ★ 2026-11-30：牌面徽记按"这副牌"判身份，随牌记住来源
     };
     const el = document.createElement('div');
-    el.className = 'tcard is-spawn' + (isRev ? ' rev' : '');
+    el.className = 'tcard' + (animate ? ' is-spawn' : '') + (isRev ? ' rev' : '');
     const faceOpt = { turnable: true, edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
     UI.setCardDepth(el, srcDeck || {});
     tcard.el = el;
-    el.dataset.uid = tcard.uid;
     session.tableCards.push(tcard);
-    els.canvas.appendChild(el);
 
-    // 新牌位置: 从"出生点"开始逐张向右下错位叠放, 露出左上斜角;
-    // 已发出的牌永远不动(无论手动摆放还是自动), 起点只决定新牌位置
-    // ★ 顺序要紧：ensureOrigin() 在"视野动过"时会把错位计数清零，
-    //   所以必须先问起点、再读计数。反过来的话，刚移完屏幕的那张牌会
-    //   接着上一处的错位量发（走了 60，牌只走 50）—— 自跑测试里量出来过。
-    const org = ensureOrigin();
-    const n = session.spawnCount || 0;
-    // 起点是"视野中心"这个**点**，牌的**中心**压在它上面 —— 牌才是屏幕正中，
-    // 而不是把左上角搁在正中（那样整张牌会比中间偏右下半个身位，用户看着就是"没在中心"）。
     const w = tcard.w, h = tcard.h;
-    const OFF_X = 10, OFF_Y = 14;        // 每张错位量(露出斜角)
-    const p = clampToCanvas(
-      org.x - w / 2 + n * OFF_X,
-      org.y - h / 2 + n * OFF_Y,
-      w, h
-    );
-    session.spawnCount = n + 1;
+    const center = cardCenter(drop, w, h);
+    const p = clampToCanvas(center.x - w / 2, center.y - h / 2, w, h);
     tcard.x = p.x; tcard.y = p.y;
     applyCardRect(tcard, false);
+    els.canvas.appendChild(el);
+    if (drop) global.MoKa.fan.land(el);
 
     bindCardPointer(el, tcard);
-    if (cardsLocked) el.classList.add('is-locked'); // 牌固定模式下发的新牌同样不可碰
     bringToFront(el);
-    setTimeout(function () { el.classList.remove('is-spawn'); }, 350);
+    if (animate) setTimeout(function () { el.classList.remove('is-spawn'); }, 350);
 
     els.hint.classList.add('is-hidden');
     // 不重排桌面: 保证玩家已摆好的牌不被挪动
@@ -947,44 +912,10 @@
     }
   }
 
-  /* 双击撤回：把桌面上的这张牌收回，并把它放回来源牌堆的「已抽」之外。
-     牌堆栏 / 选牌台 / 顶栏数字一起刷新，之后还能再抽到它。 */
-  function withdrawCard(tc) {
-    if (!session || !tc) return false;
-    const idx = session.tableCards.indexOf(tc);
-    if (idx < 0) return false;
-    cancelCardMeaningTimer(tc);
-    const cardId = tc.card && tc.card.id;
-    let pile = null;
-    if (session.pilesById && tc.deckId) pile = session.pilesById.get(tc.deckId) || null;
-    if (!pile && tc.deckId) {
-      pile = session.piles.find(function (p) { return p.deckId === tc.deckId; }) || null;
-    }
-    if (!tc.deckId) pile = activePile(); // 来源牌组已删除时，不能误退回当前堆里的同名 ID
-    if (pile && pile.drawn && cardId) pile.drawn.delete(cardId);
-    session.tableCards.splice(idx, 1);
-    global.MoKa.sounds?.cancelFlip(tc.el);
-    global.MoKa.sounds?.play('undo');
-    if (tc.el && tc.el.parentNode) tc.el.parentNode.removeChild(tc.el);
-    if (_pendingBackUid === tc.uid) _pendingBackUid = null;
-    renderPileStrip();
-    refreshTray();
-    showFieldTip();
-    UI.toast('已撤回「' + ((tc.card && (tc.card.name || tc.card.keyword)) || '猫卡') + '」');
-    return true;
-  }
-
   /* ---------- 抽牌: 从当前激活堆 ---------- */
   function onDraw() {
     if (!session) return;
-    /* ★ 2026-10-15 修（新装首启就中招）：**用户自己动了手 = 已经上手**，教程层让路。
-       原来这条路上没人收教程层：牌堆栏在 #playfield 之外所以点得到，
-       可抽出来的牌落在桌面后会被 .et-scrim（inset:0 / z-index:30）整个罩住 ——
-       点不翻、拖不动（真 Chromium 实测：elementFromPoint 打在牌中心返回 et-scrim），
-       而 5 秒锁里点「知道了」/点空白/按返回键又全部无效 → 用户以为 App 卡死。
-       解锁**必须在 closePullTut 之前**：它里面按 tutLockUntil 判断"是不是用户点掉的"，
-       锁没满就溜掉的那次不算看过（下次还得再弹）。这里先清零 = 这一趟算真的用过一次。 */
-    if (!pullTutSeen()) { tutLockUntil = 0; closePullTut(true, true); markPullTutSeen(); }
+    startedPlaying();  // 牌堆栏在 #playfield 之外；不能让提示罩住刚抽到的牌。
     const pile = activePile();
     if (!pile) { UI.toast('还没有牌堆'); return; }
     const remaining = pileRemainingCards(pile);
@@ -999,32 +930,27 @@
   }
 
   // 手选和随机抽牌共用一次实时计数。只替换当前堆，保留其它牌堆的牌背节点。
-  function drawCard(pile, card, tile) {
+  function drawCard(pile, card, tile, drop) {
     pile.drawn.add(card.id);
-    dealToDesk(card, true, pile.deckId);
-    global.MoKa.sounds?.play('deal', tile ? 'pick' : 'pile');
+    dealToDesk(card, !drop, pile.deckId, drop);
+    if (!drop) global.MoKa.sounds?.play('deal', tile ? 'pick' : 'pile');
     const deck = D.findDeck(pile.deckId);
     const left = remainingCount(pile, deck);
     const item = els.pileStrip.querySelector('.pile-item.is-active');
     if (item && item.dataset.id === pile.deckId) {
       item.outerHTML = pileHTML(pile, deck, left);
-      updateTrayCount(left);
     } else {
       renderPileStrip();
     }
-    if (!trayOpen || !updateTrayHeader(deck, left)) return;
-    // 选牌台打开时也可能从牌堆栏抽牌，此时按 ID 找格子，不拼 CSS 选择器。
+    if (!trayOpen) return;
     if (!tile) {
       for (const el of els.trayGrid.children) {
         if (el.dataset.id === card.id) { tile = el; break; }
       }
     }
-    if (!tile) { renderTrayGrid(); return; }
-    // 洗牌时不在固定槽里的牌（后加、先抽后撤回）只在未抽时追加到末尾。
-    if (tile.hasAttribute('data-appended')) { tile.remove(); return; }
-    const slot = document.createElement('div');
-    slot.className = 'tray-slot';
-    tile.replaceWith(slot);
+    if (tile) tile.remove();
+    if (!left) trayClose();
+    else global.MoKa.fan.layout(els.trayLayer);
   }
 
 
@@ -1034,62 +960,6 @@
      牌已经跟着手指走了（还放大 1.06），抬手却走"点按"分支 → 弹回原位 + 自己翻面。
      用户按着想微调对齐一下，看到的就是"牌不听使唤、老是乱翻"。 */
   const TAP_SLOP = 10;
-  /* 快速双击同一张牌 = 撤回它。300ms 内、落点相近，才算同一组双击；
-     单击翻牌 / 看牌义保持不变。已翻开的牌单击时先等过这个窗口再弹牌义，
-     否则"翻牌 + 看牌义"两下快按会被当成撤回。 */
-  const DOUBLE_TAP_MS = 300, DOUBLE_TAP_SLOP = 18;
-  let cardTapSeq = 0;
-  function cancelCardMeaningTimer(tc) {
-    if (tc && tc._meaningTimer) { clearTimeout(tc._meaningTimer); tc._meaningTimer = 0; }
-  }
-  // 看图方向只属于桌上这一张牌，不改抽牌结果、牌义或牌库数据。
-  function toggleViewTurn(tc) {
-    tc.viewTurned = !tc.viewTurned;
-    global.MoKa.sounds?.play('turn');
-    if (tc.el) UI.turnCard(tc.el, tc.viewTurned);
-    if (!tc.el || tc.uid === _pendingBackUid) {
-      els.meaningLayer.querySelectorAll('.mh-face .cv-card, .mv-face').forEach(function (face) {
-        face.classList.toggle('is-rev', !!tc.rev !== tc.viewTurned);
-        UI.turnCard(face, tc.viewTurned);
-      });
-    }
-  }
-
-  // 长按和原有拖动/双击共用指针。第二指按在牌外也要撤销计时。
-  function bindViewTurn(el, tc, canStart) {
-    let timer = 0, held = false, pid, x, y;
-    function cancel() {
-      if (!timer) return;
-      clearTimeout(timer);
-      timer = 0;
-      document.removeEventListener('pointerdown', cancel, true);
-      global.removeEventListener('blur', cancel);
-    }
-    function finish(e) { if (e.pointerId === pid) cancel(); }
-    el.addEventListener('pointerdown', function (e) {
-      if (e.isPrimary === false || e.button !== 0) return;
-      held = false;
-      if (!canStart(e)) return;
-      pid = e.pointerId; x = e.clientX; y = e.clientY;
-      document.addEventListener('pointerdown', cancel, true);
-      global.addEventListener('blur', cancel);
-      timer = setTimeout(function () {
-        cancel();
-        if (!el.isConnected || el.closest('.is-hidden, .is-locked')) return;
-        held = true;
-        tc._tapAt = 0;
-        toggleViewTurn(tc);
-      }, 480);
-    });
-    el.addEventListener('pointermove', function (e) {
-      if (timer && e.pointerId === pid && Math.hypot(e.clientX - x, e.clientY - y) > TAP_SLOP) cancel();
-    });
-    el.addEventListener('pointerup', finish);
-    el.addEventListener('pointercancel', finish);
-    el.addEventListener('lostpointercapture', finish);
-    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    return function () { return held; };
-  }
   function bindCardPointer(el, tc) {
     let sx = 0, sy = 0, ox = 0, oy = 0;
     let dragging = false, moved = false;
@@ -1104,7 +974,7 @@
        牌被甩到别处；随后第二根手指抬起时位移只有几像素 → 被当成"点按"→ 牌又被翻开。
        现在只接受第一个 pointerId，move/up 也只认它。 */
     let activePid = null, motion = null;
-    const wasHeld = bindViewTurn(el, tc, () => tc.flipped && activePid === null && !cardsLocked);
+    const wasHeld = global.MoKa.viewer.bindTurn(el, tc, () => tc.flipped && activePid === null).held;
     el.addEventListener('pointerdown', function (e) {
       if (activePid !== null) return;          // 已经有手指在操作这张牌了，忽略后来者
       activePid = e.pointerId;
@@ -1113,8 +983,6 @@
       e.stopPropagation();
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
       cancelSettle();
-      /* 手指再次落下：先取消还没弹出来的牌义，给"第二下是双击"留出判断机会 */
-      cancelCardMeaningTimer(tc);
       /* ★ 2026-10-15：**手指一落下就接管 transform**。
          CSS 动画（Animation origin）在级联里高于内联 style，`is-spawn` 存续的 340ms 里
          .tcard 的 transform 归 spawn 动画所有 —— 实测：发牌后立刻写内联
@@ -1159,7 +1027,7 @@
          而只要真的移动过（moved），就**一律提交拖动**，不再拿屏幕位移二次判定。 */
       if (moved) {
         dragging = false;
-        tc._tapAt = 0;              // 拖过就不算点按，也别污染下一次双击
+        global.MoKa.viewer.cancelTap();
         tc.moved = true;
         const dx = (e.clientX - sx) / cam.scale;
         const dy = (e.clientY - sy) / cam.scale;
@@ -1177,13 +1045,15 @@
         return;
       }
       el.style.transform = '';
-      if (!wasHeld()) onCardTap(tc, e.clientX, e.clientY);
+      if (wasHeld()) global.MoKa.viewer.cancelTap();
+      else onCardTap(tc, e.clientX, e.clientY);
     });
     el.addEventListener('pointercancel', cancelDrag);
     el.addEventListener('lostpointercapture', cancelDrag);
     function cancelDrag(e) {
       if (e.pointerId !== activePid) return;
       activePid = null;
+      global.MoKa.viewer.cancelTap();
       motion = null;
       el.classList.remove('is-drag');
       UI.resetLight(el);
@@ -1194,45 +1064,14 @@
 
   /* ---------- 点按翻面/牌义 ---------- */
   function onCardTap(tc, x, y) {
-    if (!tc || !session) return;
-    const now = Date.now();
-    const hasPoint = typeof x === 'number' && typeof y === 'number';
-    const hasPriorPoint = typeof tc._tapX === 'number' && typeof tc._tapY === 'number';
-    const isDouble = !!tc._tapAt && (now - tc._tapAt) <= DOUBLE_TAP_MS &&
-      (!hasPoint || !hasPriorPoint ||
-        (Math.abs(x - tc._tapX) <= DOUBLE_TAP_SLOP &&
-         Math.abs(y - tc._tapY) <= DOUBLE_TAP_SLOP));
-    tc._tapAt = now;
-    if (hasPoint) { tc._tapX = x; tc._tapY = y; }
-    if (isDouble) {
-      tc._tapAt = 0;
-      withdrawCard(tc);
-      return;
-    }
-    if (!tc.flipped) {
-      tc.flipped = true;
-      UI.flipCard(tc.el);
-      global.MoKa.sounds?.flip(tc.el, DOUBLE_TAP_MS);
-      // 先用预览立即翻牌；只有真正翻开的牌才查缓存、解码商店原图。
-      if (global.MoKa.shopMedia) global.MoKa.shopMedia.upgrade(tc.el, tc.card, false);
-    } else {
-      /* 已翻开的牌：先等过双击窗口，确认不是撤回后再弹牌义 */
-      cancelCardMeaningTimer(tc);
-      const seq = ++cardTapSeq;
-      tc._meaningTimer = setTimeout(function () {
-        tc._meaningTimer = 0;
-        if (seq !== cardTapSeq || !fieldVisible()) return;
-        if (!session || session.tableCards.indexOf(tc) < 0) return;
-        _pendingBackUid = tc.uid;
-        openMeaning(tc);
-      }, DOUBLE_TAP_MS);
-    }
+    global.MoKa.viewer.tapCard(session, tc, x, y, openMeaning, afterWithdraw);
+  }
+  function afterWithdraw(deckId) {
+    renderPileStrip();
+    if (deckId === session.activePileId) refreshTray();
+    showFieldTip();
   }
   let _meaningOpenedAt = 0;
-  // 首次插入就用正确的方向，重开查看器不会重播转牌。
-  function viewClasses(tc) {
-    return (!!tc.rev !== !!tc.viewTurned ? ' is-rev' : '') + (tc.viewTurned ? ' is-turned' : '');
-  }
   function openMeaning(tc) {
     const { card, rev, deckId } = tc;
     const layer = els.meaningLayer;
@@ -1247,7 +1086,7 @@
           // 牌面缩略图：点它（或右边那个放大镜）进全屏查看器。
           // 缩略图本身就是"这里能放大"的暗示，比只放一个图标更直白。
           '<div class="mh-face" id="mh-face" role="button" tabindex="0" aria-label="点按放大，长按旋转牌面">' +
-            '<div class="cv-card' + viewClasses(tc) + '">' + UI.faceHTML(card, { deck: dk, turnable: true }) + '</div>' +
+            '<div class="cv-card' + global.MoKa.viewer.classes(tc) + '">' + UI.faceHTML(card, { deck: dk, turnable: true }) + '</div>' +
           '</div>' +
           '<div style="flex:1;min-width:0">' +
             '<div class="mh-name">' + UI.esc(card.name || card.keyword || '猫卡') + '</div>' +
@@ -1271,285 +1110,106 @@
       '</div>';
     layer.classList.remove('is-hidden');
     layer.querySelector('.btn-close').addEventListener('click', hideMeaning);
-    const openV = function () { openViewer(card, rev, deckId, tc); };
-    const thumb = layer.querySelector('#mh-face');
-    const wasHeld = bindViewTurn(thumb, tc, function (e) {
-      try { thumb.setPointerCapture(e.pointerId); } catch (err) {}
-      return true;
-    });
-    thumb.addEventListener('click', function (e) { if (!wasHeld() || e.detail === 0) openV(); });
-    layer.querySelector('#mh-lens').addEventListener('click', openV);
+    global.MoKa.viewer.bindThumb(layer, tc, () => openViewer(card, rev, deckId, tc));
   }
 
-  /* ============================================================
-   * 牌面放大查看器（牌义弹层之上再盖一层，全屏）
-   *   · 双指缩放 / 单指拖动 / 双击复位 / 点任意处关闭
-   *   · 独立一层，以后牌库、选牌台想复用直接调 openViewer(card, rev)
-   *   · 逆位：只给 .fc-content 加 rotate(180deg)，不碰外面的 .tcard（项目硬规则）
-   * ============================================================ */
-  let _viewerOpenedAt = 0;
   function openViewer(card, rev, deckId, tc) {
-    tc = tc || { rev: rev };
-    const layer = els.meaningLayer;
-    const dk = deckId ? D.findDeck(deckId) : null;
-    if (!layer || layer.querySelector('.mv')) return;   // 已经开着
-    // ★ 放大时优先用「高清大图」——只有牌组在设定页开了「高清牌面」、
-    //   并且这张卡是开了之后新选/重裁过图，才会有 imageHi。
-    //   没有就退回原图：老卡放大到 1× 就到源分辨率上限了，糊是正常的（不是 bug）。
-    //   顺手说明为什么这里值得单独一张：查看器牌面约 258 CSS px 宽、乘 dpr 约 710 设备像素，
-    //   而台面用的 720 宽原图正好卡在这个数上 —— 所以 1× 勉强、再放大就是纯拉伸。
-    const vcard = card.imageHi ? Object.assign({}, card, { image: card.imageHi }) : card;
-    _viewerOpenedAt = Date.now();
-    const v = document.createElement('div');
-    v.className = 'mv';
-    v.innerHTML =
-      '<div class="mv-top">' +
-        '<button type="button" class="mv-x" id="mv-close" aria-label="关闭">✕</button>' +
-        '<div class="mv-title">' + UI.esc(card.name || card.keyword || '猫卡') +
-          (rev ? '<em>逆位</em>' : '') + '</div>' +
-        '<span style="width:36px;flex:none"></span>' +
-      '</div>' +
-      '<div class="mv-stage" id="mv-stage">' +
-        '<div class="mv-zoom" id="mv-zoom">' +
-          '<div class="cv-card mv-face' + viewClasses(tc) + '">' +
-            UI.faceHTML(vcard, { deck: dk, turnable: true }) +
-          '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="mv-hint">长按旋转 180° · 双指缩放 · 双击复位 · 点空白关闭</div>';
-    layer.appendChild(v);
-    if (global.MoKa.shopMedia && !card.imageHi) global.MoKa.shopMedia.upgrade(v, card, true);
-    v.querySelector('#mv-close').addEventListener('click', function () { closeViewer(); });
-    bindViewerGestures(v, tc);
+    global.MoKa.viewer.open(els.meaningLayer, tc || {card, rev}, deckId ? D.findDeck(deckId) : null);
   }
 
   // 关掉查看器；返回 true 表示"确实关了一个"（返回键靠这个决定要不要吃掉这次返回）
   function closeViewer() {
-    const v = els.meaningLayer && els.meaningLayer.querySelector('.mv');
-    if (!v) return false;
-    v.remove();
-    return true;
+    return global.MoKa.viewer.close(els.meaningLayer);
   }
 
-  function bindViewerGestures(v, tc) {
-    const stage = v.querySelector('#mv-stage');
-    const zoom = v.querySelector('#mv-zoom');
-    // 上限从 4× 收到 2.5×：1440 的大图在 2× 正好 1:1，2.5× 只超一点；
-    // 没大图的老卡也一样受这个上限保护，至少不会糊到 4× 那种程度。
-    const MAXS = 2.5;
-    let sc = 1, tx = 0, ty = 0;
-    const ptrs = Object.create(null);
-    let start = null, moved = false, lastTap = 0, noClose = false;
-
-    function apply() { zoom.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + sc + ')'; }
-    function ids() { return Object.keys(ptrs); }
-    function ptDist() {
-      const k = ids(), a = ptrs[k[0]], b = ptrs[k[1]];
-      return Math.hypot(a.x - b.x, a.y - b.y) || 1;
-    }
-    function ptMid() {
-      const k = ids(), a = ptrs[k[0]], b = ptrs[k[1]];
-      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    }
-    function clampPan() {
-      const r = stage.getBoundingClientRect();
-      const lx = (r.width || 320) * 0.6 * sc, ly = (r.height || 420) * 0.6 * sc;
-      tx = Math.max(-lx, Math.min(lx, tx));
-      ty = Math.max(-ly, Math.min(ly, ty));
-    }
-    function reset() {
-      sc = 1; tx = 0; ty = 0;
-      zoom.style.transition = 'transform .18s ease';
-      apply();
-      setTimeout(function () { zoom.style.transition = ''; }, 220);
-    }
-    // 手指是不是落在"牌面"上（用于区分"双击复位"和"点空白关闭"）。
-    // ★ 可以用 getBoundingClientRect：它已经把 translate/scale 算进去了。
-    function insideCard(x, y) {
-      const r = zoom.getBoundingClientRect();
-      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-    }
-    function rearm() {
-      const k = ids();
-      if (k.length === 1) {
-        const p = ptrs[k[0]];
-        start = { mode: 'pan', x: p.x, y: p.y, tx: tx, ty: ty };
-      } else if (k.length === 2) {
-        const m = ptMid();
-        start = { mode: 'pinch', d: ptDist(), sc: sc, mx: m.x, my: m.y, tx: tx, ty: ty };
-      } else start = null;
-    }
-
-    const wasHeld = bindViewTurn(stage, tc, function (e) {
-      return ids().length === 0 && Date.now() - _viewerOpenedAt >= 300 && insideCard(e.clientX, e.clientY);
-    });
-    stage.addEventListener('pointerdown', function (e) {
-      if (Date.now() - _viewerOpenedAt < 300) return;   // 刚打开那一下别当交互
-      ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
-      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
-      if (ids().length === 1) {
-        moved = false; noClose = false;
-        const now = Date.now();
-        const onCard = insideCard(e.clientX, e.clientY);
-        // 双击"牌面"才复位。点在空白处不该参与双击 —— 那第一下就已经把它关了。
-        if (now - lastTap < 300 && onCard) { reset(); noClose = true; lastTap = 0; }
-        else lastTap = onCard ? now : 0;
-      }
-      rearm();
-    });
-
-    stage.addEventListener('pointermove', function (e) {
-      if (!ptrs[e.pointerId] || !start) return;
-      ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
-      e.preventDefault();
-      if (start.mode === 'pan' && ids().length === 1) {
-        tx = start.tx + (e.clientX - start.x);
-        ty = start.ty + (e.clientY - start.y);
-        if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 6) moved = true;
-      } else if (start.mode === 'pinch' && ids().length >= 2) {
-        sc = Math.max(1, Math.min(MAXS, start.sc * (ptDist() / start.d)));
-        const m = ptMid();
-        tx = start.tx + (m.x - start.mx);
-        ty = start.ty + (m.y - start.my);
-        moved = true;
-      }
-      clampPan();
-      apply();
-    });
-
-    function up(e) {
-      if (!ptrs[e.pointerId]) return;
-      const wasSingle = ids().length === 1;
-      delete ptrs[e.pointerId];
-      // 没动过的单击：点在**牌面以外**（空白处）才关闭 —— 点牌面留给"双击复位"。
-      // ★ 用坐标判断，不用 e.target：setPointerCapture 之后事件一律被重定向到 stage，
-      //   e.target 已经不是手指底下那个元素了。
-      if (wasSingle && !moved && !noClose && !wasHeld()) {
-        if (!insideCard(e.clientX, e.clientY)) closeViewer();
-      } else rearm();
-    }
-    stage.addEventListener('pointerup', up);
-    stage.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; rearm(); });
-    apply();
-  }
-
-  let _pendingBackUid = null;
   function hideMeaning() {
-    ++cardTapSeq;                        // 包括切场景时仍在等双击窗口的单击
+    global.MoKa.viewer.cancelTap();
     closeViewer();                       // 收起弹层时顺手把查看器也收掉
     els.meaningLayer.classList.add('is-hidden');
-    _pendingBackUid = null;
   }
 
   /* ============================================================
-   * 选牌台 (从当前激活堆)
+   * 底部牌扇 (从当前激活堆)
    * ============================================================ */
   let trayOpen = false;
-  function trayToggle() {
-    if (trayOpen) trayClose(); else trayOpen_();
+  function openFanForPile(deckId) {
+    if (!fieldVisible() || !selectPile(deckId)) return false;
+    trayOpen_();
+    return trayOpen;
   }
   function trayOpen_() {
     if (!session) return;
     const pile = activePile();
     if (!pile) { UI.toast('还没有牌堆'); return; }
     const cards = pileRemainingCards(pile);
-    if (!cards.length) { UI.toast('当前牌堆已抽完，点「重来」或换一副'); return; }
-    // ★ 2026-10-15：同理 —— 会开选牌台就说明人已经上手了，教程层别留在下面罩着桌面（见 onDraw 的注释）
-    if (!pullTutSeen()) { tutLockUntil = 0; closePullTut(true, true); markPullTutSeen(); }
-    ++cardTapSeq;
+    if (!cards.length) {
+      if (trayOpen) trayClose();
+      UI.toast(pile.cardCount ? '当前牌堆已抽完，点「重来」或换一副' : '这个牌堆没有猫卡，去牌库添加吧');
+      return;
+    }
+    startedPlaying();
+    global.MoKa.viewer.cancelTap();
     renderTrayGrid(cards);
-    els.trayLayer.classList.remove('is-hidden');
-    trayOpen = true;
   }
   function trayClose() {
-    els.trayLayer.classList.add('is-hidden');
+    global.MoKa.fan.hide(els.trayLayer);
     els.trayGrid.style.removeProperty('--tray-back');
     trayOpen = false;
   }
-  // 设置页改「缩略牌背」时调它：选牌台开着就重画一遍
   function refreshTray() { if (trayOpen && fieldVisible()) renderTrayGrid(); }
-
-  function updateTrayHeader(deck, left) {
-    els.trayTitle.textContent = '选牌台 · ' + (deck.name || '未命名') + ' · ' +
-      (left ? '剩 ' + left + ' 张' : '已抽完');
-    if (!left) {
-      els.trayGrid.style.removeProperty('--tray-back');
-      els.trayGrid.innerHTML = '<div class="tray-empty">这副抽完啦 🎉<br>收起后点「重来」洗回，或切到其它牌堆</div>';
-    }
-    return left > 0;
-  }
 
   function renderTrayGrid(cards) {
     const pile = activePile();
-    if (!pile) return;
-    const deck = D.findDeck(pile.deckId);
-    if (!deck) return;
+    const deck = pile && D.findDeck(pile.deckId);
+    if (!deck) return trayClose();
     if (!cards) cards = pileRemainingCards(pile);
-    /* ★ 2026-10-15：标题带上**牌堆名**。选牌台是 z-index:200 的全屏层，一开就把底下
-       唯一能看出"现在哪一堆"的牌堆栏整个盖住，而标题原来只有一句"剩 N 张" ——
-       用户在满屏牌背里挑牌，压根不知道这些牌属于哪副牌组（deck 明明已经取到了）。
-       下面还有一条更暗的坑：牌堆被换掉时 activePileId 会被静默改写，标题只变了个数字。 */
-    if (!updateTrayHeader(deck, cards.length)) return;
-    autoShuffleIfNeeded(pile, cards);   // 包括选牌台开着时直接切到新堆
+    if (!cards.length) return trayClose();
+    autoShuffleIfNeeded(pile, cards);
     const edgeCls = (deck.backEdge !== false) ? ' is-edge' : '';   // 纸边跟着这副牌组的设定
-    // ★ 跟着这副牌组的牌背走：自己的图 > 内置模板 > ✦（2026-09-20 补：以前只认模板，
-    //   用户自己放的图在选牌台根本不显示）
-    // 大图只写一次；单格继续用独立图片层，避免外层 background:…!important 覆盖。
-    const url = UI.backThumbUrl(deck);
+    const url = global.MoKa.fan.backUrl(els.trayLayer,deck);
     els.trayGrid.style.setProperty('--tray-back', url);
     const backMark = (url ? '<span class="tc-img" style="background-image:var(--tray-back)"></span>'
       : UI.backThumbInner(deck, 'tc-tpl', 'tc-logo')) + (edgeCls ? UI.paperHTML(deck.paper, true) : '');
-    const slotHTML = function (card, appended) {
-      if (pile.drawn.has(card.id)) return '<div class="tray-slot"></div>';
-      return '<div class="tray-card' + edgeCls + '" data-id="' + UI.esc(card.id) + '"' +
-        (appended ? ' data-appended' : '') + '>' + backMark + '</div>';
-    };
-    if (pile.trayFill) {
-      // 洗过牌：槽位顺序**固定**为那次洗牌的结果。洗牌那一下已经把空位补齐（牌都在前排），
-      // 之后每抽一张只是把该槽位变成空槽，其余牌一律不动 —— 这就是"填充是一次性的"。
-      const byId = new Map(), cells = [];
-      deck.cards.forEach(function (c) { byId.set(c.id, c); });
-      pile.trayOrder.forEach(function (id) {
-        const card = byId.get(id);
-        if (card) { cells.push(slotHTML(card, false)); byId.delete(id); }
-      });
-      cards.forEach(function (c) { if (byId.has(c.id)) cells.push(slotHTML(c, true)); });
-      els.trayGrid.innerHTML = cells.join('');
-    } else {
-      // 未洗牌：按牌堆原始顺序铺满槽位，抽走的显示为空槽（不补位，其余牌不动）
-      els.trayGrid.innerHTML = deck.cards.map(c => slotHTML(c, false)).join('');
-    }
+    // 保持本局洗牌顺序；洗牌后新增的牌排在末尾。
+    const remaining = new Set(cards.map(c => c.id));
+    const ids = pile.trayOrder.filter(id => remaining.delete(id));
+    els.trayGrid.innerHTML = ids.concat(Array.from(remaining)).map(id =>
+      '<button type="button" class="tray-card' + edgeCls + '" data-id="' + UI.esc(id) +
+      '" aria-label="抽牌">' + backMark + '</button>').join('');
+    trayOpen = true;
+    global.MoKa.fan.show(els.trayLayer);
   }
 
-  // 洗牌：把「还没抽走」的牌洗乱并排拢到前面 —— 一次性填掉当前的空槽。
-  // 之后每抽一张只留一个空槽，不再自动重排（这就是"填充是一次性的"）。
-  // ★ 2026-09-18：不再有「洗牌」按钮，改成**自动** ——
-  //   进 App / 点「重来」之后，第一次点开选牌台时洗一次；每副牌堆每局只洗一次。
+  // 每副牌堆每局第一次展开时洗一次。
   function autoShuffleIfNeeded(pile, cards) {
     if (pile.autoShuffled) return;
     pile.trayOrder = RND.shuffle(cards.map(c => c.id));
-    pile.trayFill = true;              // 只表示"槽位顺序用这次洗牌结果"，不代表每次重排
     pile.autoShuffled = true;
   }
 
   function onTrayCardClick(e) {
-    if (!trayOpen) return;
-    const tile = e.target.closest ? e.target.closest('.tray-card') : null;
-    if (!tile || tile.parentNode !== els.trayGrid) return;
+    pickFanCard(e.target.closest('.tray-card'));
+  }
+
+  function dropFanCard(tile, clientX, clientY) {
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+    return pickFanCard(tile, { x: clientX, y: clientY });
+  }
+
+  function pickFanCard(tile, drop) {
+    // 换堆、刷新或已经取走的旧节点均不可再次取牌。
+    if (!trayOpen || !fieldVisible() || !tile || tile.parentNode !== els.trayGrid) return false;
     const pile = activePile();
-    if (!pile) return;
     const id = tile.dataset.id;
-    if (pile.drawn.has(id)) return;
+    if (!pile || pile.drawn.has(id)) return false;
     const deck = D.findDeck(pile.deckId);
     const card = deck && deck.cards.find(c => c.id === id);
-    if (card) drawCard(pile, card, tile);
+    if (!card) return false;
+    drawCard(pile, card, tile, drop);
+    return true;
   }
 
   /* ---------- UI 同步 ---------- */
-  function updateTrayCount(left) {
-    els.trayBtnCount.textContent = left;
-    els.btnTray.classList.toggle('is-hidden', left === 0);
-  }
   function showFieldTip() {
     if (!session) return;
     if (session.tableCards.length === 0 && session.piles.some(p => p.cardCount > 0)) {
@@ -1579,7 +1239,7 @@
   /* ---------- 对外接口 ---------- */
   global.MoKa = global.MoKa || {};
   global.MoKa.table = {
-    init, openTable, playDeck, resetSession, syncPiles,
+    init, openTable, leaveTable, playDeck, resetSession, syncPiles,
     showCover, hideCover, onCardTap,
     // hideMeaning / closeViewer 必须导出：index.html 的系统返回键要靠它们
     // （之前漏了 hideMeaning，返回键那句一直在抛错被 try 吞掉 → 弹层关不掉）

@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -84,8 +85,11 @@ public class MainActivity extends Activity {
        ============================================================ */
     private static final int BAR_COLOR_LIGHT = 0xFFFFFFFF;   // #FFFFFF = 浅色顶栏/底栏底色
     private static final int BAR_COLOR_DARK = 0xFF1B1F24;    // #1B1F24 = 深色 --panel
+    private static final int PAGE_COLOR_LIGHT = 0xFFFAFBFC;  // v3.css 的 --bg，不是栏色
+    private static final int PAGE_COLOR_DARK = 0xFF14171A;
 
     private WebView web;
+    private ReturnFrame returnFrame;
     private LotFileBridge bridge;
     private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> shopRequests =
         new java.util.concurrent.ConcurrentHashMap<>();
@@ -159,7 +163,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.setBackgroundColor(0xFFFAFBFC);          // 与皮肤底色一致，避免白闪
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         web.addJavascriptInterface(new WebBridge(), "CatCard");
@@ -197,6 +200,8 @@ public class MainActivity extends Activity {
      */
     private void applySystemBars(boolean dark) {
         int color = dark ? BAR_COLOR_DARK : BAR_COLOR_LIGHT;
+        // WebView 自己也有不透明底色。后台回来的合成空隙里，光改窗口颜色盖不住它。
+        if (web != null) web.setBackgroundColor(dark ? PAGE_COLOR_DARK : PAGE_COLOR_LIGHT);
         try { getWindow().setStatusBarColor(color); } catch (Exception e) {}
         try { getWindow().setNavigationBarColor(color); } catch (Exception e) {}
         /* ★ 2026-11-17（用户实机）：导航栏被系统强制 edge-to-edge 时，setNavigationBarColor
@@ -223,6 +228,58 @@ public class MainActivity extends Activity {
             int want = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             web.setSystemUiVisibility(dark ? (f & ~want) : (f | want));
         }
+    }
+
+    // 仅同一个 Activity 从 stopped 回来时生效；冷启动和只短暂失焦的对话框不走这里。
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        clearReturnFrame();
+        if (web == null || !web.isAttachedToWindow()) return;
+        returnFrame = new ReturnFrame();
+        web.getViewTreeObserver().addOnPreDrawListener(returnFrame);
+        mainHandler.postDelayed(returnFrame, 50);   // 最长约三帧（60 Hz），不是固定延时
+        web.invalidate();
+    }
+
+    // 窗口恢复时，WebView 可能还没有可合成的页面。等窗口可见才向原 WebView 请求
+    // “下一次 draw 可反映当前 DOM”的信号。只撤销尚未就绪的绘制，不阻塞主线程、不截屏。
+    private final class ReturnFrame extends WebView.VisualStateCallback
+            implements ViewTreeObserver.OnPreDrawListener, Runnable {
+        private int skipped;
+
+        @Override public boolean onPreDraw() {
+            if (returnFrame != this || web.getWindowVisibility() != View.VISIBLE) return true;
+            if (++skipped == 1) {
+                try { web.postVisualStateCallback(0, this); }
+                catch (RuntimeException unavailable) { run(); }
+            }
+            // 部分内核需要实际 draw 才推进回调；即便定时消息被延后，也不能一直拦帧。
+            if (skipped > 3) run();
+            return returnFrame != this;
+        }
+
+        @Override public void onComplete(long requestId) { run(); }
+
+        @Override public void run() {
+            if (returnFrame != this) return;   // 上一轮切换的迟到回调
+            clearReturnFrame();
+            web.invalidate();
+        }
+    }
+
+    private void clearReturnFrame() {
+        if (returnFrame == null) return;
+        mainHandler.removeCallbacks(returnFrame);
+        ViewTreeObserver tree = web.getViewTreeObserver();
+        if (tree.isAlive()) tree.removeOnPreDrawListener(returnFrame);
+        returnFrame = null;
+    }
+
+    @Override
+    protected void onStop() {
+        clearReturnFrame();
+        super.onStop();
     }
 
     /** 转发给文件桥：导入流程要等系统文件选择器的结果 */
@@ -268,6 +325,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        clearReturnFrame();
         filePathCallback = null;
         if (web != null) {
             web.removeJavascriptInterface("LotFile");
@@ -290,9 +348,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String shell() { return "catcard-standalone"; }
 
-        /* ★ 2026-11-17：网页侧每次 applyTheme() 都会调一次，告诉壳「现在深还是浅」。
-           壳只做两件事：系统栏上色 + 图标反色（见 applySystemBars）。
-           ⚠ 不能叫 setTheme —— 会跟 Context.setTheme(int) 撞名，反射挑方法时容易挑错。 */
         /* 设置页「版本」红点：确认更新后在系统浏览器打开下载页（只收 https）。 */
         @JavascriptInterface
         public void openUrl(final String url) {
@@ -305,6 +360,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
 
+        // applyTheme() 同步应用内明暗，系统栏、图标和 WebView 底色一起切换。
         @JavascriptInterface
         public void setUiTheme(String theme) {
             final boolean dark = "dark".equals(theme);

@@ -23,8 +23,7 @@
 .zy-top-btn span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.18; }
 .zy-top-btn em { font-style: normal; font-weight: 400; font-size: 9.5px; color: var(--ink-3, #7b8290); }
 
-/* ---- 桌面上的一颗骰子（点击出现→转动→停下；同时只存在一颗）----
-   位置刻意放**左下**：右下角是占卜桌自己的「选牌台」按钮，放右下会重叠（用户第 2 条）。 */
+/* ---- 桌面上的一颗骰子（点击出现→转动→停下；同时只存在一颗）---- */
 /* 用户：把骰子那个弹窗 ×0.7，并挪到**左上角**（原来在左下、154px 宽） */
 .zy-dice-box {
   --zy-dice-w: 108px;                 /* 154 × 0.7 ≈ 108 */

@@ -46,7 +46,7 @@ const shotDir = process.env.SHOT_DIR;
       await route.fulfill({path:f,headers});
     });
     await page.addInitScript(()=>{
-      ['moka.tut.pull.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset'].forEach(k=>localStorage.setItem(k,'1'));
+      ['moka.tut.pull.v1','moka.tut.gestures.v1','moka.tut.pull.zhouyi.v1','moka.tut.zhouyi.v1','moka.tut.reset'].forEach(k=>localStorage.setItem(k,'1'));
       Object.defineProperty(navigator,'onLine',{get:()=>!localStorage.simOffline});
     });
     const snap=async name=>{
@@ -81,7 +81,7 @@ const shotDir = process.env.SHOT_DIR;
       const bar=document.querySelector('.cr-bar');
       return !!bar && bar.querySelectorAll('button').length===3 &&
         bar.querySelector('.cr-shot').disabled===true &&
-        bar.querySelector('.cr-roll').textContent.trim()==='投掷';
+        bar.querySelector('.cr-roll').textContent.trim()==='收骰';
     }),'星骰底部有截图 / 投掷 / 词典；未投掷时截图不可用');
     await click('.cr-lookup');
     assert.equal(await page.isVisible('.cr-bar'),false,'词典页不显示底部操作条');
@@ -92,17 +92,23 @@ const shotDir = process.env.SHOT_DIR;
         for(let i=0;i<12;i++) {
           document.querySelector('[data-meaning="'+i+'"]').click();
           const article=document.querySelector('.cr-definition');
-          found.push([article.querySelector('h2').textContent,article.querySelectorAll('.cr-words span').length,article.querySelectorAll('p').length]);
+          const title=article.querySelector('h2').textContent;
+          const words=article.querySelectorAll('.cr-words span').length;
+          const basic=article.querySelectorAll('div:not([hidden]) > p').length;
+          article.querySelector('[data-level="1"]').click();
+          const advanced=article.querySelector('.cr-tech').offsetHeight>0 && article.querySelector('.cr-pair').offsetHeight>0;
+          article.querySelector('[data-level="0"]').click();
+          found.push([title,words,basic,advanced]);
         }
       }
       return found;
     });
     assert.equal(new Set(terms.map(t=>t[0])).size,36);
-    assert(terms.every(t=>t[1]===6 && t[2]===4));
+    assert(terms.every(t=>t[1]===10 && t[2]===3 && t[3]));
     await click('.cr-back');
     const skyBeforeRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
     await page.evaluate(()=>{window.draws=[10,8,11];MoKa.random.int=()=>window.draws.shift();});
-    await click('.cr-roll');await snap('星骰');
+    await click('.cr-roll');assert.equal(await page.textContent('.cr-roll'),'投掷');await click('.cr-roll');await snap('星骰');
     const skyAfterRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
     assert(Math.abs(skyAfterRoll-skyBeforeRoll)<=0.5,'投掷前后星骰舞台不跳动');
     assert.equal(await page.evaluate(()=>document.querySelector('.cr-shot').disabled),false,'投掷后截图可用');

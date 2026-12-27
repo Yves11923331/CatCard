@@ -277,32 +277,13 @@
     if (!el.diceWrap) return;
     if (el.diceWrap.classList.contains('is-hidden')) openDice(); else hideDice();
   }
-  /* ★ 2026-11-17（用户：「查看易经 选牌台按钮 悬浮其上」）：
-     书面板是 .zy-panel(z 41) + .zy-mask(z 40)，而右下那颗选牌台按钮 .tray-btn 在
-     main.css:817 是 z-index:80 —— 面板一开，按钮就端端正正压在卦辞/爻辞正文上（实测 393×852：
-     按钮 327..379 × 655..707，落进面板 182..811 的正文区，命中测试点的就是它自己）。
-     做法：**只在面板打开期间**给 #zy-btn-tray 挂 .is-hidden（main.css:846 早就有这条
-     display:none），既不碰 .tray-btn 的尺寸/颜色/阴影，也不会连累占卜桌的 #btn-tray。
-     口子只留这一个 helper，open/close 各调一次，别在七八处复制粘贴。
-     ★ 2026-11-17（t19）：四步引导（.zy-guide z=60）也在 z=80 的按钮**下面**，
-       首次进入第一眼的蒙层上浮着一颗亮按钮太扎眼 —— 所以「被盖住」的判据扩成两条：
-       书面板开着 **或** 引导亮着，都把 #zy-btn-tray 收起来；两者都收才恢复。
-       仍然只有这一个 helper，引导侧只在 gzShow/gzClose 各调一次。 */
-  function syncTrayBtn() {
-    var b = $('zy-btn-tray');
-    if (!b) return;
-    var bookOpen = !!(el.bookWrap && !el.bookWrap.classList.contains('is-hidden'));
-    var guideOpen = gzOpen();
-    var count = $('zy-tray-btn-count');
-    b.classList.toggle('is-hidden', bookOpen || guideOpen || !!(count && count.textContent === '0'));
-  }
   function openBook() {
     var show = function () {
+      global.MoKa.zhouyiTable?.trayClose();
       hideDice();                                  // 桌面上的骰子先收起来，别和查看器叠在一起
       el.bookWrap.classList.remove('is-hidden');
       if (el.mask) el.mask.classList.remove('is-hidden');
       renderBook();
-      syncTrayBtn();                               // ★ 书面板盖住了选牌台按钮 → 收起它
     };
     if (!HZ().length) { show(); return; }        // renderBook 会按需取数，取回来再同步
     syncToDrawn();
@@ -311,7 +292,6 @@
   function closeBook() {
     if (el.bookWrap) el.bookWrap.classList.add('is-hidden');
     if (el.mask) el.mask.classList.add('is-hidden');
-    syncTrayBtn();                                 // ★ 面板收起 → 按钮回来
   }
   function onClick(e) {
     var t = e.target, act = t.closest && t.closest('[data-act]');
@@ -347,7 +327,7 @@
      骨架不动：默想问题 → 点牌堆抽卦牌 → 点骰子取动爻 → 查看易经。 */
   var GZ_STEPS = [
     { sel: null, title: '先默想你要问的问题', desc: '想好后点「开始」继续。', ok: '开始' },
-    { sel: '#zy-pile-strip', avoid: '#zy-btn-tray', title: '点牌堆，抽卦牌', desc: '点牌堆，抽一张卦牌到桌面。', ok: '下一步' },
+    { sel: '#zy-pile-strip', title: '点牌堆，抽卦牌', desc: '轻点抽牌，长按展开牌扇。', ok: '下一步' },
     { sel: '#zy-btn-dice', title: '点骰子，取动爻', desc: '点骰子，掷出一爻定动爻。', ok: '下一步' },
     { sel: '#zy-btn-book', title: '查看易经', desc: '点「易经」，看六十四卦的卦辞爻辞。', ok: '开始用' }
   ];
@@ -406,10 +386,7 @@
     if ((r.top - sr.top) < sr.height * 0.5) {          // 目标在上半屏 → 卡片放下面
       card.style.top = (r.bottom - sr.top + 14) + 'px'; card.style.bottom = 'auto';
     } else {                                            // 目标在下半屏（牌堆条）→ 卡片放上面
-      /* avoid：右下角「选牌台」那颗浮动按钮在牌堆条上方 —— 卡片落在它上面，别压着它只露半颗 */
       var edge = r.top - sr.top;
-      var av = st.avoid ? document.querySelector(st.avoid) : null;
-      if (av) { var ar = av.getBoundingClientRect(); if (ar.height) edge = Math.min(edge, ar.top - sr.top); }
       card.style.bottom = (sr.height - edge + 14) + 'px'; card.style.top = 'auto';
     }
   }
@@ -428,7 +405,6 @@
     el.guide.classList.remove('is-hidden');
     el.guide.setAttribute('aria-hidden', 'false');
     gzRender();
-    syncTrayBtn();          // ★ 2026-11-17（t19）：引导亮着 → 选牌台按钮收起（和书面板同一口子）
   }
   function gzClose(mark) {
     if (!gzOpen()) return;
@@ -437,7 +413,6 @@
     el.guide.setAttribute('aria-hidden', 'true');
     el.guide.classList.remove('has-hole');
     if (mark) markGuideSeen();
-    syncTrayBtn();          // ★ 引导收起 → 按钮回来（书面板还开着的话由 helper 判据留在隐藏）
   }
   function gzNext() {
     if (gzStep >= GZ_STEPS.length - 1) { gzClose(true); return; }   // 走完第 4 步 = 看过了
@@ -514,7 +489,6 @@
     hookEnter();
 
     clearYao();
-    syncTrayBtn();          // ★ 进来时先归一态：面板没开就保证按钮在（别带着上次的隐藏类）
   }
   function back() {                                  // 系统返回：先收层，再交回 app.js
     if (gzOpen()) { gzClose(true); return true; }    // 引导亮着：返回键 = 跳过（和「跳过」同一语义）

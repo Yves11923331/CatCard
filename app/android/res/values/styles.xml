@@ -29,11 +29,8 @@
                statusBarColor 才会真正生效（父主题里它是 false）。 -->
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
 
-        <!-- 窗口底色：旧主题是黑的，页面还没画出来的那一两帧 + 状态栏那块都靠它。
-             取页面底色 #FAFBFC（与 MainActivity 里 web.setBackgroundColor(0xFFFAFBFC) 同值）：
-             对浅色用户毫无变化；对深色用户，这一帧的亮度和 WebView 自己的底色**完全一样**，
-             不会引入"新的"白闪（深色用户本来就会闪这一下 #FAFBFC，见 MainActivity:120 的注释），
-             而且页面的首屏内联脚本会在第一次绘制前就把 <html> 底色写成对应的深/浅色。 -->
+        <!-- 只管冷启动默认色（对应 MainActivity.PAGE_COLOR_LIGHT）。网页同步应用内主题后，
+             窗口跟系统栏同色，WebView 独立跟随页面底色；热切回不会重置为浅色。 -->
         <item name="android:windowBackground">@color/win_bg_light</item>
 
         <!-- 系统栏静态底色（浅色那套；运行时按主题覆盖，见 applySystemBars） -->

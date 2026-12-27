@@ -87,15 +87,22 @@
      → 直接离开，牌背还是旧的，下次进来只能重选重裁重摆。同 App 的编辑页是有
      dirty 确认的（editor.back()），同一件事两套规矩。
      注：同页「缩略牌背」却是一点就写盘生效的，更容易让人以为整页都即时生效。 */
+  // 老牌组两面可分别设置。只要一面启用，就按桌上已有的立体效果预览；保存时才统一两面。
+  function deckEdge(deck) {
+    return deck.backEdge !== false || deck.faceEdge !== false;
+  }
   function backIsDirty() {
     const d = D.findDeck(currentDeckId);
     if (!d || !backDraft) return false;
+    // 首次进入会自动补取牌背色；取样缓存不是用户改动。
+    const paper = D.normalizePaper(backDraft.paper), saved = D.normalizePaper(d.paper);
+    delete paper.sample;
+    delete saved.sample;
     return (backDraft.image || null) !== (d.backImage || null)
         || (backDraft.template || null) !== (d.backTemplate || null)
-        || String(backDraft.color || '') !== String(d.backColor || '')
-        || !!backDraft.edge !== (d.backEdge !== false)
-        || !!backDraft.faceEdge !== (d.faceEdge !== false)
-        || JSON.stringify(D.normalizePaper(backDraft.paper)) !== JSON.stringify(D.normalizePaper(d.paper))
+        || backDraft.color !== (d.backColor || '#8a7a3a')
+        || backDraft.edge !== deckEdge(d)
+        || JSON.stringify(paper) !== JSON.stringify(saved)
         || !!backDraft.useRev !== !!d.useRev
         || !!backDraft.hiRes !== !!d.hiRes;
   }
@@ -674,18 +681,18 @@
     const draft = backDraft = {
       image: deck.backImage || null, template: deck.backTemplate || null,
       color: deck.backColor || '#8a7a3a', paper: D.normalizePaper(deck.paper),
-      edge: deck.backEdge !== false, faceEdge: deck.faceEdge !== false,
+      edge: deckEdge(deck),
       useRev: !!deck.useRev, hiRes: !!deck.hiRes
     };
     const root = pages.back;
     root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
       '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save">保存</button></div>' +
       '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap">' +
-      '<div><div class="bk-card" id="bk-back"></div>' + switchHTML('edge','立体牌背') + '</div>' +
-      '<div><div class="bk-card" id="bk-face"></div>' + switchHTML('faceEdge','立体牌面') + '</div></div>' +
+      '<div class="bk-card" id="bk-back"></div><div class="bk-card" id="bk-face"></div></div>' +
       '<div class="bk-prefs"><div class="bk-line"><span>牌背图片</span><button type="button" id="btn-pick-img">' +
       '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>更换图片</button></div>' +
-      '<div class="bk-section ed-look"><div class="ed-row"><span class="ed-lb">材质</span>' + choices(finishes,'finish','表面材质') +
+      '<div class="bk-section ed-look">' + switchHTML('edge','立体效果','牌背与牌面同步') +
+      '<div class="ed-row"><span class="ed-lb">材质</span>' + choices(finishes,'finish','表面材质') +
       '<div class="bk-actions"><button type="button" id="bk-reverse" aria-pressed="false">逆位预览</button><small id="bk-help"></small></div></div>' +
       '<div id="bk-light">' + edgeSlider('depth','厚度') + edgeSlider('gloss','光泽') +
       '<div id="bk-colors"><div class="ed-row bk-source"><span class="ed-lb">侧边</span>' + choices(modes,'mode','侧边颜色') + '</div>' +
@@ -717,8 +724,8 @@
         UI.updateEdge(back.firstElementChild, draft.edge, paper);
       }
       if (!face.firstChild) {
-        face.innerHTML = UI.faceHTML(deck.cards[0] || {name: deck.name}, {turnable:true, edge:draft.faceEdge, deck: { ...deck, paper }});
-      } else UI.updateEdge(face.firstElementChild, draft.faceEdge, paper);
+        face.innerHTML = UI.faceHTML(deck.cards[0] || {name: deck.name}, {turnable:true, edge:draft.edge, deck: { ...deck, paper }});
+      } else UI.updateEdge(face.firstElementChild, draft.edge, paper);
     }
     const sliders = ['depth','gloss'];
     function displayValues() {
@@ -741,7 +748,7 @@
     function sync() {
       if (draft !== backDraft) return;
       root.querySelectorAll('[data-switch]').forEach(b => b.setAttribute('aria-checked', String(draft[b.dataset.switch])));
-      const active = draft.edge || draft.faceEdge;
+      const active = draft.edge;
       for (const key of ['finish','mode','tb']) {
         const v = key === 'tb' ? D.getThumbBack() : key === 'finish' && !active ? null : paper[key];
         root.querySelectorAll('[data-' + key + ']').forEach(b => {
@@ -749,7 +756,7 @@
           b.classList.toggle('is-sel', b.dataset[key] === v);
         });
       }
-      $('#bk-help').textContent = active ? '左右拖动看光泽' : '选材质开启立体牌背';
+      $('#bk-help').textContent = active ? '左右拖动看光泽' : '选材质即可开启';
       $('#bk-light').hidden = !active;
       $('#bk-custom').hidden = paper.mode !== 'custom';
       $('#bk-color').value = paper.color;
@@ -783,7 +790,7 @@
     });
     for (const key of ['finish','mode']) {
       root.querySelectorAll('[data-' + key + ']').forEach(b => b.onclick = function () {
-        if (key === 'finish' && !draft.edge && !draft.faceEdge) draft.edge = true;
+        if (key === 'finish') draft.edge = true;
         paper[key] = b.dataset[key];
         if (paper.mode === 'auto' && !sample && !sampling) sampleBack();
         else sync();
@@ -833,14 +840,13 @@
       draft.image = null;
       draft.template = entry && entry.back ? entry.back.template : deck.backTemplate;
       draft.color = entry && entry.back ? entry.back.color : '#8a7a3a';
-      draft.edge = !entry || entry.backEdge !== false;
-      draft.faceEdge = !entry || entry.faceEdge !== false;
+      draft.edge = !entry || deckEdge(entry);
       Object.assign(paper, D.normalizePaper());
       sampleBack();
     };
     $('#btn-back-save').onclick = function () {
       if (backDraft !== draft || sampling) return;
-      if (!D.setDeckBack(currentDeckId, draft)) { UI.toast('牌组已不存在'); return; }
+      if (!D.setDeckBack(currentDeckId, { ...draft, faceEdge: draft.edge })) { UI.toast('牌组已不存在'); return; }
       UI.toast('牌背已保存');
       leaveBack();
     };

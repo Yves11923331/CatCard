@@ -27,7 +27,7 @@ function note(msg) { skip++; console.log('  ↳ 跳过：' + msg); }
 
 /* 起一个装了 www/ 的 jsdom（和另两套走查同一套路：手动 eval，文件列表写死） */
 const FILES = ['js/idb.js', 'js/builtin-decks.js', 'js/random.js', 'js/data.js', 'js/ui.js', 'js/jszip.min.js', 'js/io.js',
-  'js/cropper.min.js', 'js/imagecrop.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js',
+  'js/cropper.min.js', 'js/imagecrop.js', 'js/fan.js', 'js/viewer.js', 'js/scenes/table.js', 'js/scenes/library.js', 'js/scenes/editor.js',
   'js/scenes/settings.js', 'js/scenes/lots.js'];
 function boot(storage) {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');

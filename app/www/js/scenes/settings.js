@@ -1,15 +1,15 @@
 /* ============================================================
  * 猫卡 · 设置 (settings.js)
  * ------------------------------------------------------------
- * 这一页管四件事：
+ * 设置项：
  *   1. 牌面默认大小（占卜桌）—— 精准到 1px，改完立刻生效，桌面已发的牌也一起变
  *   1b. 牌面圆角 —— 0 = 直角，调大 = 圆角（2026-09-27 用户要的：「调牌面圆角-直角」）
- *   2. 图片清晰度 —— 决定"翻开牌"的图有多清晰（同时说明内存代价）
+ *   2. 操作手势 —— 新版（默认）或经典，牌桌和引导共用
  *   3. 导出文件命名规则 —— 模板 + 占位符，实时预览
  *   4. 神签 —— 签文包/签文统计 + 「找回」（快照恢复；原版在侧栏，这里挪进设置）
  *   5. 关于（版本 / 牌组数 / 数据占用）
  *
- * 存储键：moka.cardW / moka.cardRadius / moka.imgQuality / moka.exportTpl
+ * 存储键：moka.cardW / moka.cardRadius / moka.gestures.v1 / moka.exportTpl
  * （命名规则的实际套用逻辑在 io.js 的 buildFileName 里，本页只做编辑与预览）
  * ============================================================ */
 (function (global) {
@@ -19,9 +19,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.4.3';
+  const VERSION = '3.5.12';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '398';
+  const BUILD = '411';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -281,6 +281,13 @@
     return v;
   }
 
+  /* ---------------- 操作手势 ---------------- */
+  const GESTURE_KEY = 'moka.gestures.v1';
+  function classicGestures() {
+    try { return localStorage.getItem(GESTURE_KEY) === 'classic'; }
+    catch (e) { return false; }
+  }
+
   /* ---------------- 缩略牌背（选牌台 / 占卜桌 / 牌库） ----------------
      ★ 2026-09-20 用户要的开关：这三处的**小牌背**显示「默认」还是「个性图片」。
        只影响缩略背；翻开的那张牌永远用这副牌组自己的牌背。 */
@@ -374,12 +381,18 @@
           '<input class="rng" id="cr-range" type="range" min="' + R_MIN + '" max="' + R_MAX + '" step="1" value="' + cr + '">' +
           '<div class="set-hint" id="cr-hint"></div>' +
           '<div class="set-hint"><b>0 = 直角</b>（方方正正那种），越大越圆。改完立刻生效：' +
-            '占卜桌已发出的牌、牌库、选牌台、编辑页的预览一起变。</div>' +
+            '占卜桌已发出的牌、牌库、牌扇、编辑页的预览一起变。</div>' +
           '<button type="button" class="btn btn-text" id="cr-reset">恢复默认（' + R_DEFAULT + '）</button>' +
         '</div>' +
 
-        /* ★ 2026-10-11 下架两块：「缩略牌背」搬去牌背设定页、「图片清晰度」整块取消
-           （图片统一 1080 高清输出）。设置页只剩「占卜桌显示」+「导出命名」+ 关于。 */
+        '<div class="sec">' +
+          '<div class="sec-h" id="gesture-label">操作手势</div>' +
+          '<div class="seg" id="set-gestures" role="group" aria-labelledby="gesture-label" aria-describedby="gesture-hint">' +
+            '<button type="button" class="seg-btn" data-gesture="modern">新版手势</button>' +
+            '<button type="button" class="seg-btn" data-gesture="classic">经典手势</button>' +
+          '</div>' +
+          '<div class="set-hint" id="gesture-hint" aria-live="polite"></div>' +
+        '</div>' +
 
         '<div class="sec">' +
           '<div class="sec-h">导出文件命名</div>' +
@@ -508,8 +521,34 @@
     $('cr-reset').addEventListener('click', function () { syncCardR(R_DEFAULT, true); });
     crHint(getCardR());
 
-    /* ★ 2026-10-11：缩略牌背 / 图片清晰度两块的事件随它们一起下架
-       （缩略牌背的事件搬去了 library.js 的牌背设定页）。 */
+    // 以实际读回的手势为准，不让选中态与牌桌行为分离。
+    const gestures = $('set-gestures').querySelectorAll('[data-gesture]');
+    function syncGestures() {
+      const classic = classicGestures();
+      gestures.forEach(function (btn) {
+        const selected = btn.dataset.gesture === (classic ? 'classic' : 'modern');
+        btn.classList.toggle('is-sel', selected);
+        btn.setAttribute('aria-pressed', String(selected));
+      });
+      $('gesture-hint').innerHTML = (classic
+        ? '点牌背翻开，<b>点正面查看牌义</b>，双击撤回到原牌堆。'
+        : '单击翻开或盖回，<b>双击查看牌义</b>。') +
+        '<br>长按牌堆展开牌扇，长按占卜桌上的正面牌可转向。';
+    }
+    gestures.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const mode = btn.dataset.gesture;
+        let saved = false;
+        try {
+          localStorage.setItem(GESTURE_KEY, mode);
+          saved = localStorage.getItem(GESTURE_KEY) === mode;
+        } catch (e) {}
+        syncGestures();
+        if (!saved) UI.toast('未能保存操作手势，请稍后重试');
+      });
+    });
+    syncGestures();
+
     // 命名模板
     const tplIn = $('tpl-in');
     function syncPreview() {
@@ -579,6 +618,7 @@
     render: render,
     getCardW: getCardW,
     setCardW: setCardW,
+    classicGestures: classicGestures,
     // 走查钩子（_ 结尾 = 本项目的约定）：圆角是纯函数，直接喂值验
     _clampR: clampR, _getCardR: getCardR, _applyCardR: applyCardR, _setCardR: setCardR,
     R_MIN: R_MIN, R_MAX: R_MAX, R_DEFAULT: R_DEFAULT,

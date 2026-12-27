@@ -1,9 +1,9 @@
 /* ============================================================
  * 猫卡 · 星骰截图 (dice-shot.js)
  * ------------------------------------------------------------
- * 星骰页底部相机键：把这一投画成一张 1500 宽的 PNG。
- *   · 左侧 = 星骰 + 星盘幕布（跟着当前配色重画，不截 WebView）
- *   · 右侧 = 本次三个符号的词义池（贴在侧边，用代码数组的写法）
+ * 星骰页底部相机键：把这一投画成一张 1760 宽的 PNG。
+ *   · 左侧 = 星骰 + 落点与投影（跟着当前配色重画，不截 WebView）
+ *   · 右侧 = 本次三个符号的词义池（每枚十词，五列两行）
  * 骰子本身由 dice.js 的同一套 draw 画到离屏画布，避免两套画法走样。
  * 落地走 io.saveImageFile（原生桥 → Download/猫卡/ + 分享面板），
  * 浏览器调试时退回下载。
@@ -11,353 +11,142 @@
 (function (global) {
   'use strict';
 
-  const W = 1500;
-  const PAD = 64;
-  const TOP = 72;
-  const STAGE_W = 740;
-  const STAGE_H = Math.round(STAGE_W / 1.12);
-  const GAP = 40;
-  const STAGE_R = 38;
-
-  const SIDE_X = PAD + STAGE_W + GAP;
-  const SIDE_W = W - PAD - SIDE_X;
-  const CARD_R = 28;
-  const CARD_PAD = 34;
-  const HEAD_FS = 24;
-  const HEAD_H = 32;
-  const HEAD_GAP = 18;
-  const NAME_FS = 30;
-  const LABEL_FS = 19;
-  const CUE_FS = 20;
-  const ARRAY_FS = 21;
-  const ARRAY_LH = 32;
-  const GROUP_HEAD = 42;
-  const GROUP_HEAD_GAP = 10;
-  const FOOT_GAP = 24;
-  const FOOT_FS = 18;
-  const FOOT_H = 36;
-
-  const SANS = '"MK-Hei",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif';
-  const MONO = 'ui-monospace,"SFMono-Regular",Menlo,Consolas,"Roboto Mono","MK-Hei","HarmonyOS Sans SC",monospace';
-
-  const LIGHT = {
-    page: '#f2f2f0', card: '#fffefb', ink: '#1c2026', ink2: '#4a515a',
-    dim: '#9aa1a9', line: 'rgba(20,24,30,.09)', chip: '#f1efe9',
-    shadow: 'rgba(20,24,30,.16)', cardShadow: 'rgba(20,24,30,.07)'
-  };
-  const DARK = {
-    page: '#0f1113', card: '#191b1f', ink: '#ece7dc', ink2: '#c3c8ce',
-    dim: '#848b92', line: 'rgba(255,255,255,.09)', chip: '#24272b',
-    shadow: 'rgba(0,0,0,.5)', cardShadow: 'rgba(0,0,0,.35)'
-  };
-
-  function themeOf() {
-    return global.document && document.documentElement.dataset.uiTheme === 'dark' ? DARK : LIGHT;
+  const W=1760, H=1020, DIVIDER=1020, STAGE_W=826;
+  const SANS='"MK-Hei", "PingFang SC", system-ui, sans-serif';
+  const SERIF='"MK-Song", "Songti SC", serif';
+  const pad2=n=>String(n).padStart(2,'0');
+  function fileName(dt=new Date()) {
+    return '猫卡-星骰-'+dt.getFullYear()+pad2(dt.getMonth()+1)+pad2(dt.getDate())+'-'+pad2(dt.getHours())+pad2(dt.getMinutes())+'.png';
   }
-  function pad2(n) { return String(n).padStart(2, '0'); }
-  function fileName(d) {
-    const dt = d || new Date();
-    return '猫卡-星骰-' + dt.getFullYear() + pad2(dt.getMonth() + 1) + pad2(dt.getDate()) +
-      '-' + pad2(dt.getHours()) + pad2(dt.getMinutes()) + '.png';
+  // 纸张选色与骰面分离。投影和小菱形仍保留用户原色；晕染避开黄绿、灰绿，
+  // 从蜜杏过渡到晴蓝。控制亮度使金色刻度和两种主题的文字始终可读。
+  const pigments = [
+    // 骰色角度、浅纸、深纸
+    [0,   '#ff94a5','#bc3969'], [31,  '#ffb375','#bc5d31'],
+    [67,  '#ffcd87','#c68446'], [123, '#86c9ff','#2868ba'],
+    [185, '#82c9ff','#216dc7'], [225, '#91aaff','#4654cd'],
+    [270, '#bf9cff','#7547cc'], [315, '#ff99d9','#ac3f9b'],
+    [360, '#ff94a5','#bc3969']
+  ];
+  const rgb=hex=>hex.slice(1).match(/../g).map(s=>parseInt(s,16));
+  function pigment(angle,dark){
+    const hue=(angle+360)%360, slot=dark?2:1;
+    const j=pigments.findIndex(row=>row[0]>hue);
+    const a=pigments[j-1], b=pigments[j];
+    // 黄绿区不把橙蓝直接混成灰泥，取相邻的干净冷暖色。
+    if(b[0]===123)return hue<82?a[slot]:b[slot];
+    const t=(hue-a[0])/(b[0]-a[0]), end=rgb(b[slot]);
+    return '#'+rgb(a[slot]).map((n,k)=>Math.round(n+t*(end[k]-n)).toString(16).padStart(2,'0')).join('');
   }
-  function dateText(dt) {
-    return dt.getFullYear() + '.' + pad2(dt.getMonth() + 1) + '.' + pad2(dt.getDate());
-  }
-
-  function rrect(ctx, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
-    ctx.beginPath();
-    ctx.moveTo(x + rr, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rr);
-    ctx.arcTo(x + w, y + h, x, y + h, rr);
-    ctx.arcTo(x, y + h, x, y, rr);
-    ctx.arcTo(x, y, x + w, y, rr);
-    ctx.closePath();
-  }
-  function fontHead(fs) { return '600 ' + fs + 'px ' + SANS; }
-  function fontBody(fs) { return '400 ' + fs + 'px ' + SANS; }
-  function fontName(fs) { return '600 ' + fs + 'px ' + SANS; }
-  function fontMono(fs) { return '400 ' + fs + 'px ' + MONO; }
-
-  /* 词义池的「代码数组」换行：按词整体换行，`,` 留在行尾，`]` 跟在最后一行。 */
-  function arrayRows(ctx, words, maxW, fs) {
-    ctx.font = fontMono(fs);
-    const sepW = ctx.measureText(', ').width;
-    const openW = ctx.measureText('[').width;
-    const closeW = ctx.measureText(']').width;
-    const quoteW = ctx.measureText('"').width;
-    const rows = [];
-    let row = [], width = 0;
-    const push = function (text, kind, w) { row.push({ text: text, kind: kind, w: w }); width += w; };
-    const breakRow = function () { rows.push(row); row = []; width = 0; };
-    push('[', 'dim', openW);
-    words.forEach(function (word, i) {
-      const wordW = ctx.measureText(word).width;
-      const unitW = wordW + quoteW * 2 + (i < words.length - 1 ? sepW : 0);
-      const tail = i === words.length - 1 ? closeW : 0;
-      if (width + unitW + tail > maxW && row.length) breakRow();
-      push('"', 'dim', quoteW);
-      push(word, 'word', wordW);
-      push('"', 'dim', quoteW);
-      if (i < words.length - 1) push(', ', 'dim', sepW);
+  // 在色相圆上合并主色和末色，以彩度加权；中性色和互补色不强行染色。
+  function paperTint(colors,ends,dark){
+    const hues=colors.concat(ends).map(hex=>{
+      const [r,g,b]=rgb(hex).map(n=>n/255);
+      return [r-(g+b)/2,.866*(g-b)];
     });
-    if (width + closeW > maxW && row.length) breakRow();
-    push(']', 'dim', closeW);
-    rows.push(row);
-    return rows;
+    const [x,y]=hues.reduce(([u,v],[a,b])=>[u+a,v+b],[0,0]);
+    const chroma=Math.hypot(x,y)/hues.length;
+    const strength=Math.min(1,chroma/.56);
+    const angle=Math.atan2(y,x)*180/Math.PI;
+    return {color:pigment(angle,dark),strength};
   }
-
-  /* 先量出整张图的高度（换行结果受实际字体影响，不能拍脑袋）。
-     左右两栏同高（左侧幕布高度为准）；词义池放不下时才把卡片加高。 */
-  function measure(data) {
-    const cv = global.document.createElement('canvas');
-    const ctx = cv.getContext('2d');
-    const innerW = SIDE_W - CARD_PAD * 2;
-    const groups = (data.entries || []).map(function (entry) {
-      const rows = arrayRows(ctx, entry.words || [], innerW, ARRAY_FS);
-      return { entry: entry, rows: rows, h: GROUP_HEAD + GROUP_HEAD_GAP + rows.length * ARRAY_LH };
-    });
-    const fixed = CARD_PAD * 2 + HEAD_H + HEAD_GAP + FOOT_GAP + FOOT_H;
-    const maxGroupH = groups.reduce(function (m, g) { return Math.max(m, g.h); }, 0);
-    const needed = groups.length * maxGroupH;
-    let cardH = STAGE_H;
-    if (needed > cardH - fixed) cardH = needed + fixed;
-    const blockH = groups.length ? (cardH - fixed) / groups.length : 0;
-    return {
-      groups: groups, cardH: cardH, blockH: blockH,
-      cardX: SIDE_X, cardY: TOP, stageY: TOP + (cardH - STAGE_H) / 2,
-      height: Math.ceil(TOP * 2 + cardH)
+  // 横版图鉴：左页是同一投的骰面、方位及光影，右页是完整词义池。
+  // 全部用离线矢量绘制，避免 Android file:// 画布因载入外部图片而无法导出。
+  async function render(data) {
+    if(document.fonts?.load) await Promise.all(['400 26px '+SANS,'600 49px '+SERIF].map(f=>document.fonts.load(f).catch(()=>{})));
+    const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+    const c=cv.getContext('2d'); if(!c) throw new Error('画布不可用');
+    const dark=document.documentElement.dataset.uiTheme==='dark';
+    const ink=dark?'#f8f0df':'#1e343a', body=dark?'#dadbd8':'#34484d', muted=dark?'#beb5a2':'#75654e';
+    const gold=dark?'#ddb97b':'#aa8146', paper=dark?'#151a30':'#fcf8f2';
+    const date=data.date || new Date();
+    const fill=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
+    const line=(x,y,u,v,color,width=1)=>{c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=width;c.stroke();};
+    const text=(value,x,y,font,col,align='left',maxWidth=700)=>{
+      c.textAlign=align;c.textBaseline='middle';c.fillStyle=col;c.font=font;c.fillText(value,x,y,maxWidth);
     };
-  }
-
-  /* CSS 线性渐变相同的走向（156deg 这类角度）。 */
-  function linearPaint(ctx, x, y, w, h, deg, stops) {
-    const rad = deg * Math.PI / 180;
-    const dx = Math.sin(rad), dy = -Math.cos(rad);
-    const len = Math.abs(w * dx) + Math.abs(h * dy);
-    const cx = x + w / 2, cy = y + h / 2;
-    const g = ctx.createLinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2);
-    stops.forEach(function (s) { g.addColorStop(s[0], s[1]); });
-    return g;
-  }
-  function radialPaint(ctx, cx, cy, rx, ry, rgb, alpha, stop) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(rx, ry);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, 'rgba(' + rgb + ',' + alpha + ')');
-    g.addColorStop(stop, 'rgba(' + rgb + ',0)');
-    g.addColorStop(1, 'rgba(' + rgb + ',0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function skyImage(markup, w, h) {
-    return new Promise(function (resolve) {
-      try {
-        let svg = String(markup || '')
-          .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" ')
-          .replace(/currentColor/g, '#ebc38796');
-        if (svg.indexOf('xmlns=') < 0) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-        const img = new global.Image();
-        img.onload = function () { resolve(img); };
-        img.onerror = function () { resolve(null); };
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-      } catch (e) { resolve(null); }
+    function star(x,y,r,col){
+      c.beginPath();c.moveTo(x,y-r);c.quadraticCurveTo(x+r*.1,y-r*.1,x+r*.74,y);c.quadraticCurveTo(x+r*.1,y+r*.1,x,y+r);
+      c.quadraticCurveTo(x-r*.1,y+r*.1,x-r*.74,y);c.quadraticCurveTo(x-r*.1,y-r*.1,x,y-r);c.fillStyle=col;c.fill();
+    }
+    fill(0,0,W,H,paper);
+    const cx=DIVIDER/2,cy=H/2;
+    // 彩墨晕染和铜版细线仅用于分享图，不叠在可交互的骰桌上。
+    function wash(x,y,r,color,alpha){
+      const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,color+'00');
+      c.globalAlpha=alpha;fill(x-r,y-r,r*2,r*2,g);c.globalAlpha=1;
+    }
+    // 每枚骰子在实际落点外侧各染一片纸，避免三枚互补时整体抵消。
+    // 高光轻微外移，使换色后的变化露在骰子外面，不被骰体遮住。
+    const points=data.positions.map(({x,y})=>[cx+(x-.5)*STAGE_W,cy+(y-.5)*STAGE_W]);
+    c.save();c.beginPath();c.rect(0,0,DIVIDER,H);c.clip();
+    points.forEach(([x,y],i)=>{
+      const local=paperTint([data.colors[i]],[data.ends[i]],dark);
+      const ghost=dark?'#526698':'#c1cfea';
+      const color=local.strength<.12?ghost:local.color;
+      const strength=.19+.32*local.strength;
+      wash(cx+(x-cx)*1.22,cy+(y-cy)*1.22,600,color,strength);
     });
-  }
-
-  function drawStage(ctx, stage, data) {
-    const pal = stage.pal;
-    ctx.save();
-    ctx.shadowColor = pal.shadow;
-    ctx.shadowBlur = 46;
-    ctx.shadowOffsetY = 18;
-    rrect(ctx, stage.x, stage.y, STAGE_W, STAGE_H, STAGE_R);
-    ctx.fillStyle = '#0b0e20';
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    rrect(ctx, stage.x, stage.y, STAGE_W, STAGE_H, STAGE_R);
-    ctx.clip();
-
-    ctx.fillStyle = linearPaint(ctx, stage.x, stage.y, STAGE_W, STAGE_H, 156, [[0, '#1e233f'], [.76, '#090c20'], [1, '#090c20']]);
-    ctx.fillRect(stage.x, stage.y, STAGE_W, STAGE_H);
-    radialPaint(ctx, stage.x + STAGE_W * .79, stage.y + STAGE_H * .79, STAGE_W * .62, STAGE_H * .62, '19,88,113', .39, .52);
-    radialPaint(ctx, stage.x + STAGE_W * .18, stage.y + STAGE_H * .73, STAGE_W * .56, STAGE_H * .56, '100,62,146', .4, .47);
-    radialPaint(ctx, stage.x + STAGE_W * .42, stage.y + STAGE_H * .12, STAGE_W * .55, STAGE_H * .55, '84,52,84', .52, .49);
-
-    if (stage.sky) ctx.drawImage(stage.sky, stage.x, stage.y, STAGE_W, STAGE_H);
-
-    const size = Math.round(STAGE_W * .39);
-    const positions = [
-      [stage.x + STAGE_W * .305, stage.y + STAGE_H * .04],
-      [stage.x + STAGE_W * .08, stage.y + STAGE_H - STAGE_H * .07 - size],
-      [stage.x + STAGE_W - STAGE_W * .08 - size, stage.y + STAGE_H - STAGE_H * .07 - size]
-    ];
-    positions.forEach(function (pos, i) {
-      let cv = null;
-      try { cv = data.renderDie ? data.renderDie(i, size * 2) : null; } catch (e) { cv = null; }
-      if (!cv) return;
-      ctx.save();
-      ctx.shadowColor = 'rgba(3,2,16,.4)';
-      ctx.shadowBlur = size * .04;
-      ctx.shadowOffsetY = size * .045;
-      ctx.drawImage(cv, pos[0], pos[1], size, size);
-      ctx.restore();
+    // 让晕色在分隔线前回到纸色，右侧另算低对比底色。
+    const veil=c.createLinearGradient(DIVIDER-220,0,DIVIDER,0);
+    veil.addColorStop(0,paper+'00');veil.addColorStop(1,paper);
+    fill(DIVIDER-220,0,220,H,veil);c.restore();
+    const tint=paperTint(data.colors,data.ends,dark);
+    const fade=c.createRadialGradient(W+40,-30,0,W+40,-30,735);
+    fade.addColorStop(0,tint.color);fade.addColorStop(1,paper);
+    c.globalAlpha=(dark?.14:.17)*tint.strength;fill(DIVIDER,0,W-DIVIDER,H,fade);c.globalAlpha=1;
+    const grain=c.getImageData(0,0,W,H);let seed=731;
+    for(let i=0;i<grain.data.length;i+=4){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const value=(seed/4294967296-.5)*(dark?6:9);
+      for(let j=0;j<3;j++)grain.data[i+j]+=value;
+    }
+    c.putImageData(grain,0,0);
+    c.save();c.translate(cx,cy);c.scale(1.23,1.23);
+    function orbit(a,b,color,w=1){c.beginPath();c.ellipse(0,0,a,b,0,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=w;c.stroke();}
+    orbit(322,322,gold+'96',1.5);orbit(313,313,gold+'72');orbit(286,286,gold+'63');
+    c.save();c.rotate(-.56);orbit(366,121,gold+'84',1.4);orbit(365,115,gold+'36');star(-366,0,16,gold);star(366,0,16,gold);c.restore();
+    for(let i=0;i<144;i++){
+      c.rotate(Math.PI/72);line(0,-313,0,i%12===0?-287:i%3===0?-298:-306,gold+'95',i%12===0?1.6:1);
+      if(i%12===0)star(0,-322,i%36===0?13:6,gold);
+    }
+    c.restore();
+    for(const [x,y,r] of [[123,179,12],[146,161,5],[890,225,6],[858,834,13],[876,852,5],[96,767,5]])star(x,y,r,gold);
+    const size=STAGE_W*.339;
+    points.forEach(([x,y],i)=>{
+      c.save();c.translate(x+size*.055,y+size*.13);c.scale(1,.68);
+      wash(0,0,size*.59,data.colors[i],.57);wash(-9,-7,size*.51,'#14101d',.51);c.restore();
     });
-
-    rrect(ctx, stage.x + 14, stage.y + 14, STAGE_W - 28, STAGE_H - 28, STAGE_R - 12);
-    ctx.strokeStyle = '#f8df9e44';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawWordArray(ctx, rows, x, y, pal) {
-    ctx.font = fontMono(ARRAY_FS);
-    ctx.textBaseline = 'middle';
-    rows.forEach(function (row, i) {
-      const cy = y + i * ARRAY_LH + ARRAY_LH / 2;
-      let cx = x;
-      row.forEach(function (seg) {
-        ctx.fillStyle = seg.kind === 'word' ? pal.ink : pal.dim;
-        ctx.fillText(seg.text, cx, cy);
-        cx += seg.w;
+    points.forEach(([x,y],i)=>{
+      c.save();c.shadowColor=dark?'#03040a9a':'#39241645';c.shadowBlur=14;c.shadowOffsetY=12;
+      c.drawImage(data.renderDie(i,Math.round(size*2)),x-size/2,y-size/2,size,size);c.restore();
+    });
+    // 页眉和落款不跟随骰子散落而移动。
+    text('星 骰',68,77,'600 46px '+SERIF,ink);
+    line(205,76,744,76,gold+'8c');star(761,76,8,gold);
+    text('A S T R O   D I C E',950,77,'19px Georgia, serif',muted,'right');
+    text('猫 卡',68,946,'600 27px '+SERIF,ink);
+    line(156,945,745,945,gold+'86');
+    text([date.getFullYear(),pad2(date.getMonth()+1),pad2(date.getDate())].join('  /  '),950,946,'23px Georgia, serif',muted,'right');
+    line(DIVIDER,60,DIVIDER,H-60,gold+'8c');star(DIVIDER,49,9,gold);star(DIVIDER,H-49,9,gold);
+    data.entries.forEach((entry,i)=>{
+      const y=154+i*300;
+      const start=DIVIDER+60, right=W-60;
+      const color=data.colors[i];
+      c.save();c.translate(start+12,y);c.rotate(Math.PI/4);
+      const stone=c.createLinearGradient(-12,-12,12,12);stone.addColorStop(0,color);stone.addColorStop(1,data.ends[i]);
+      fill(-11,-11,22,22,stone);c.strokeStyle=gold+'88';c.strokeRect(-15,-15,30,30);c.restore();
+      text(['行 星','星 座','宫 位'][i],start+46,y,'22px '+SANS,muted);
+      text(entry.name,start+139,y-2,'600 49px '+SERIF,ink);
+      text(entry.cue,right,y,'26px '+SERIF,muted,'right');
+      const step=(right-start)/5;
+      entry.words.forEach((word,j)=>{
+        const x=start+step*(j%5), top=y+84+Math.floor(j/5)*54;
+        text(word,x,top,'26px '+SANS,body,'left',step-10);
       });
+      if(i<2){line(start,y+219,right-26,y+219,gold+'68');star(right-8,y+219,8,gold);}
     });
-  }
-
-  function drawCard(ctx, layout, data, pal) {
-    const x = layout.cardX, y = layout.cardY, w = SIDE_W, h = layout.cardH;
-    ctx.save();
-    ctx.shadowColor = pal.cardShadow;
-    ctx.shadowBlur = 30;
-    ctx.shadowOffsetY = 12;
-    rrect(ctx, x, y, w, h, CARD_R);
-    ctx.fillStyle = pal.card;
-    ctx.fill();
-    ctx.restore();
-
-    rrect(ctx, x, y, w, h, CARD_R);
-    ctx.strokeStyle = pal.line;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    const left = x + CARD_PAD;
-    const right = x + w - CARD_PAD;
-    const headTop = y + CARD_PAD;
-
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = pal.dim;
-    ctx.font = fontHead(HEAD_FS);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-    ctx.fillText('词义池', left, headTop + HEAD_H / 2);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    ctx.strokeStyle = pal.line;
-    ctx.lineWidth = 1.5;
-    const headTextW = HEAD_FS * 3 + 12;
-    ctx.beginPath();
-    ctx.moveTo(left + headTextW + 14, headTop + HEAD_H / 2);
-    ctx.lineTo(right, headTop + HEAD_H / 2);
-    ctx.stroke();
-
-    let slotTop = headTop + HEAD_H + HEAD_GAP;
-    layout.groups.forEach(function (group, gi) {
-      const g = group.entry, color = (data.colors && data.colors[gi]) || pal.ink2;
-      const contentTop = slotTop + (layout.blockH - group.h) / 2;
-      const baseY = contentTop + GROUP_HEAD / 2;
-
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(left + 5, baseY, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = fontBody(LABEL_FS);
-      ctx.fillStyle = pal.ink2;
-      const label = ['行星', '星座', '宫位'][gi] || '';
-      const labelW = ctx.measureText(label).width;
-      ctx.fillText(label, left + 20, baseY);
-
-      ctx.font = fontName(NAME_FS);
-      ctx.fillStyle = pal.ink;
-      const nameX = left + 20 + labelW + 14;
-      const nameW = ctx.measureText(g.name || '').width;
-      ctx.fillText(g.name || '', nameX, baseY - 1);
-
-      if (g.cue) {
-        ctx.font = fontBody(CUE_FS);
-        ctx.fillStyle = pal.dim;
-        ctx.fillText(g.cue, nameX + nameW + 16, baseY);
-      }
-
-      drawWordArray(ctx, group.rows, left, contentTop + GROUP_HEAD + GROUP_HEAD_GAP, pal);
-
-      if (gi < layout.groups.length - 1) {
-        const lineY = slotTop + layout.blockH;
-        ctx.strokeStyle = pal.line;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(left, lineY);
-        ctx.lineTo(right, lineY);
-        ctx.stroke();
-      }
-      slotTop += layout.blockH;
-    });
-
-    const fy = y + h - CARD_PAD - FOOT_H;
-    const pillText = '猫卡 · 星骰';
-    ctx.font = fontBody(FOOT_FS);
-    const pillW = ctx.measureText(pillText).width + 30;
-    rrect(ctx, left, fy, pillW, FOOT_H, FOOT_H / 2);
-    ctx.fillStyle = pal.chip;
-    ctx.fill();
-    ctx.fillStyle = pal.ink2;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(pillText, left + 15, fy + FOOT_H / 2 + 1);
-    ctx.fillStyle = pal.dim;
-    ctx.font = fontBody(FOOT_FS);
-    ctx.textAlign = 'right';
-    ctx.fillText(dateText(data.date || new Date()), right, fy + FOOT_H / 2 + 1);
-    ctx.textAlign = 'left';
-  }
-
-  function fontsReady() {
-    try {
-      const F = global.document && document.fonts;
-      if (!F || !F.load) return Promise.resolve();
-      return Promise.all([
-        F.load('400 ' + NAME_FS + 'px "MK-Hei"'),
-        F.load('600 ' + NAME_FS + 'px "MK-Hei"'),
-        F.load('400 ' + ARRAY_FS + 'px "MK-Hei"')
-      ]).then(function () {}, function () {});
-    } catch (e) { return Promise.resolve(); }
-  }
-
-  function render(data) {
-    return fontsReady().then(function () {
-      return skyImage(data.sky, STAGE_W, STAGE_H).then(function (sky) {
-        const theme = themeOf();
-        const layout = measure(data);
-        const cv = global.document.createElement('canvas');
-        cv.width = W;
-        cv.height = layout.height;
-        const ctx = cv.getContext('2d');
-        if (!ctx) throw new Error('画布不可用');
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = theme.page;
-        ctx.fillRect(0, 0, W, layout.height);
-        drawStage(ctx, { x: PAD, y: layout.stageY, pal: theme, sky: sky }, data);
-        drawCard(ctx, layout, data, theme);
-        return cv;
-      });
-    });
+    return cv;
   }
 
   function save(cv, name) {
