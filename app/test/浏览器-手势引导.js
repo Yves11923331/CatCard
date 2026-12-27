@@ -59,6 +59,17 @@ const bootDone = p => p.waitForFunction(() => !document.querySelector('#splash, 
       await bootDone(p);
       return p;
     }
+    async function openEarly(upgrade = false) {
+      const p = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+      p.on('pageerror', e => errors.push(e.message));
+      await p.route(/^https?:/, r => r.abort());
+      await p.addInitScript(old => {
+        if (old) localStorage.setItem('moka.tut.pull.v1', '1');
+      }, upgrade);
+      await p.goto(url, {waitUntil: 'domcontentloaded'});
+      await p.waitForFunction(() => document.querySelector('#splash')?.classList.contains('is-out'));
+      return p;
+    }
     const keys = p => p.evaluate(() => ['pull', 'gestures'].map(k => localStorage.getItem('moka.tut.' + k + '.v1')));
     const waitGuide = p => p.waitForSelector(guide + '[open]', {timeout: 5000});
     const reenter = p => p.evaluate(() => { MoKa.app.gotoScene('settings'); MoKa.app.gotoScene('table'); });
@@ -124,11 +135,9 @@ const bootDone = p => p.waitForFunction(() => !document.querySelector('#splash, 
     await fresh.close();
     console.log('新装：拉线 → 下一步 → 手势图 → 知道了，重启不重复 OK');
 
-    // 旧用户：Android 首次获得焦点晚于脚本执行，或手指在开屏层上轻点。
+    // 旧用户：是否获焦、开屏上是否被轻点，都不影响动画结束后的补看。
     for(const mode of ['late','touch','never']) {
       const p=await open(true,mode);
-      await absent(p);
-      if (mode !== 'never') await p.evaluate(()=>{window.focused=true;window.dispatchEvent(new Event('focus'))});
       await waitGuide(p);
       assert.deepEqual(await p.evaluate(()=>shows),[false]);
       assert.deepEqual(await p.evaluate(()=>pullShows),[]);
@@ -243,13 +252,12 @@ const bootDone = p => p.waitForFunction(() => !document.querySelector('#splash, 
       console.log(`解锁后${via}接第二步，返回确认 OK`);
     }
 
-    // 离开、失焦、已有弹层、正在长按、已经摆牌都不能抢操作，也不能误记已读。
+    // 离开、已有弹层、正在长按、已经摆牌都不能抢操作，也不能误记已读。
     const busy = await open(true);
+    await waitGuide(busy);  // 新逻辑在启动层结束时直接补看；先离桌再清理观测计数。
     await busy.evaluate(() => MoKa.app.gotoScene('library'));
     await absent(busy);
-    await reenter(busy);
-    await busy.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await absent(busy);
+    await busy.evaluate(() => { window.shows = []; });
     await reenter(busy);
     await busy.evaluate(() => { MoKa.ui.confirmDialog({title: '确认？'}); });
     await absent(busy);
@@ -280,7 +288,47 @@ const bootDone = p => p.waitForFunction(() => !document.querySelector('#splash, 
     assert.equal(await busy.evaluate(() => catcardBack()), true);
     assert.deepEqual(await keys(busy), ['1', '1']);
     assert.equal(await busy.locator(guide).count(), 0);
+    // 启动时 WebView 若报告页面不可见、无焦点并先发 blur，启动层真正移除时
+    // 仍必须直接出现首步；提示和警告也不能把教程永久挡住，下一步立刻接图。
+    const hiddenStart = await openEarly();
+    await hiddenStart.evaluate(() => {
+      document.hasFocus = () => false;
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('blur'));
+    });
+    await hiddenStart.evaluate(() => {
+      MoKa.ui.toast('初始化中', 1800);
+      document.getElementById('save-warn').classList.remove('is-hidden');
+    });
+    await hiddenStart.waitForSelector('#splash', {state: 'detached'});
+    await hiddenStart.waitForSelector(first, {timeout: 1500});
+    assert.deepEqual(await keys(hiddenStart), [null, null]);
+    await hiddenStart.evaluate(() => MoKa.table._tutUnlockNow());
+    await hiddenStart.tap('#et-ok');
+    await waitGuide(hiddenStart);
+    assert.deepEqual(await keys(hiddenStart), ['1', null]);
+    await hiddenStart.close();
+    console.log('启动立即显示：WebView 隐藏/无焦/失焦、临时提示和存盘警告都不吞教程 OK');
+
+    // 第一步还没点“下一步”就去抽牌：只让路，不能自动写已读，下次空闲仍从第一步开始。
+    const played = await open();
+    await played.waitForSelector(first);
+    await played.evaluate(() => MoKa.table._tutUnlockNow());
+    await played.tap('#pile-strip .pile-item.is-active');
+    assert.equal(await played.isVisible(first), false, '抽牌先让出桌面');
+    assert.deepEqual(await keys(played), [null, null]);
+    await played.evaluate(() => MoKa.table.resetSession(false));
+    await reenter(played);
+    await played.waitForSelector(first, {timeout: 1500});
+    assert.equal(await played.locator(guide).count(), 0, '先补第一步，不能只剩第二步');
+    await played.evaluate(() => MoKa.table._tutUnlockNow());
+    await played.tap('#et-ok');
+    await waitGuide(played);
+    assert.deepEqual(await keys(played), ['1', null]);
+    await played.close();
+    console.log('未确认第一步时抽牌不写已读，空闲后会重新显示第一步 OK');
     assert.deepEqual(errors, []);
-    console.log('切页、失焦、弹层、开扇、触摸、牌局避让及原生返回 OK');
+    console.log('切页、弹层、开扇、触摸、牌局避让及原生返回 OK');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

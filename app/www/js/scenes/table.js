@@ -660,14 +660,11 @@
     }
   }
 
-  // 抽牌、开扇也算已经上手。让出整张桌面，手势图保留未读，不在本局追弹。
+  // 抽牌、开扇只让出当前桌面；不代替用户确认第一步，否则下次只剩第二步。
   function startedPlaying() {
     followDrawer = false;
     global.MoKa.gestureGuide?.cancel();
-    if (!pullTutSeen()) {
-      closePullTut(false, true);
-      markPullTutSeen();
-    }
+    if (!pullTutSeen()) closePullTut(false, true);
   }
 
   function openPullDrawer() {

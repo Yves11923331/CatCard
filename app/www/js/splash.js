@@ -164,7 +164,12 @@
     gone = true;
     el.classList.add('is-out');
     setTimeout(function () {
-      if (el.parentNode) el.parentNode.removeChild(el);
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+        /* 启动层真正离开 DOM 后通知引导：这是比焦点/可见性更确定的
+           “首屏已经结束”时刻。只作为页面事件，不碰存储和用户数据。 */
+        window.dispatchEvent(new Event('moka:splash-removed'));
+      }
     }, FADE_MS);
   }
 

@@ -5,16 +5,18 @@
   const KEY = 'moka.tut.gestures.v1';
   const id = 'cc-gesture-guide';
   let current = null, acknowledged = false;
-  let timer = null, bootObserver = null, pending = null, blurred = false;
+  let timer = null, bootObserver = null, pending = null;
 
   function seen() {
     try { return acknowledged || localStorage.getItem(KEY) === '1'; }
     catch (_) { return true; }  // 存储不可读，不打扰用户
   }
 
-  // 真正的牌桌操作优先；开屏图上的触摸不等于已经开始玩牌。
+  // 真正的牌桌操作优先；开屏图和错误提示上的点击不算开始玩牌。
   const interrupts = ['pointerdown', 'keydown', 'wheel', 'click'];
-  function interrupt(e) { if (!e.target.closest?.('#splash')) cancel(); }
+  function interrupt(e) {
+    if (!e.target.closest?.('#splash, #save-warn, #toast')) cancel();
+  }
   function pause() {
     if (timer !== null) { clearTimeout(timer); timer = null; }
   }
@@ -25,47 +27,55 @@
     pause();
     interrupts.forEach(type => global.removeEventListener(type, interrupt, true));
     global.removeEventListener('pagehide', cancel);
-    global.removeEventListener('blur', blur);
-    global.removeEventListener('focus', focus);
-    document.removeEventListener('visibilitychange', ready);
   }
 
-  function busy() {
-    return document.hidden || document.querySelector('#splash, html.booting') ||
-      !document.querySelector('#scene-table.is-active') ||
+  function booting() {
+    return !!document.querySelector('#splash, html.booting');
+  }
+  function hardBusy() {
+    return !document.querySelector('#scene-table.is-active') ||
       document.querySelector('dialog[open], #overlay-root > *, .crop-mask, #pull-drawer.is-open, ' +
         '#edge-pull.is-drag, #scene-table .tray-layer:not(.is-hidden), #et-layer:not(.is-hidden), ' +
         '#drawer:not(.is-hidden), #meaning-layer:not(.is-hidden), #table-cover:not(.is-hidden), ' +
-        '#save-warn:not(.is-hidden), input:focus, textarea:focus, [contenteditable]:focus');
+        'input:focus, textarea:focus, [contenteditable]:focus');
   }
 
-  function blur() { blurred = true; pause(); }
-  function focus() { blurred = false; ready(); }
-  function ready() {
-    if (!pending) return;
+  function schedule(delay) {
     pause();
-    if (document.hidden || blurred || document.getElementById('splash') ||
-        document.documentElement.classList.contains('booting')) return;
+    if (!pending) return;
+    if (booting()) return;
     if (bootObserver) { bootObserver.disconnect(); bootObserver = null; }
-    // WebView 首次获焦可能晚于 DOM 启动。没有焦点事件的内核在前台稳定后也有一次机会。
+    // 兜底：如果启动层在我们开始等待前已经移除，再试一次。
     timer = setTimeout(function () {
-      if (!pending || document.hidden || blurred) return;
+      timer = null;
+      if (!pending || booting()) return;
       const { idle, first } = pending;
+      if (hardBusy() || !idle()) { cancel(); return; }
       cancel();
-      if (busy() || !idle() || document.querySelector('#toast:not(.is-hidden)')) return;
       if (first) first(!seen());
       else if (!seen()) show();
-    }, document.hasFocus() ? pending.delay : 1400);
+    }, delay);
   }
+  function ready() {
+    if (!pending) return;
+    schedule(pending.delay);
+  }
+  // 首屏结束时直接接手：不依赖焦点、页面可见性标记或后续提示。
+  // 启动层移除与这一步在同一个任务里，用户没有机会先点到底下的牌桌。
+  function showAfterSplash() {
+    if (!pending) return;
+    const { idle, first } = pending;
+    if (hardBusy() || !idle()) { cancel(); return; }
+    cancel();
+    if (first) first(!seen());
+    else if (!seen()) show();
+  }
+  global.addEventListener('moka:splash-removed', showAfterSplash);
   function enter(idle, {first, delay = 250} = {}) {
     if ((!first && seen()) || current || pending) return;
     pending = {idle, first, delay};
-    blurred = false;
     interrupts.forEach(type => global.addEventListener(type, interrupt, true));
     global.addEventListener('pagehide', cancel);
-    global.addEventListener('blur', blur);
-    global.addEventListener('focus', focus);
-    document.addEventListener('visibilitychange', ready);
     bootObserver = new MutationObserver(ready);
     bootObserver.observe(document.body, {childList: true});
     bootObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
@@ -74,7 +84,9 @@
 
   // 用户主动翻页：在当前点击/返回里直接接手，不再等待获焦或被一次临时 toast 打断。
   function next(idle) {
-    if (!seen() && !busy() && idle()) show();
+    if (seen() || current || pending || hardBusy() || !idle()) return;
+    cancel();
+    if (!seen()) show();
   }
 
   function dismiss(mark) {

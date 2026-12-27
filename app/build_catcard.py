@@ -46,7 +46,7 @@ AAPT, ZIPALIGN = '/usr/bin/aapt', '/usr/bin/zipalign'
 APKSIGNER_JAR = '/usr/share/java/apksigner.jar'
 AT = '/root/at'                                             # ASCII 暂存区
 
-NAME, VER, CODE = '猫卡', '3.5.12', 411
+NAME, VER, CODE = '猫卡', '3.5.14', 413
 ALIAS = 'catcard'
 MIN_SDK, TARGET_SDK = 29, 34
 

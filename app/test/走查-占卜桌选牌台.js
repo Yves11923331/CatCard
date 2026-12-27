@@ -692,12 +692,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   eq(window.localStorage.getItem(etKey), '1', '也算看过');
   pdMask.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 
-  /* ⑤b ★ 2026-10-15：**用户自己动手抽牌 / 开选牌台**也算"上手了" —— 提示层必须让路。
+  /* ⑤b：用户自己动手抽牌 / 开选牌台 —— 提示层必须让路，但不能替用户把拉线教程标成看过。
      原来这条路上没人收它：牌堆栏在 #playfield 之外所以点得到，可牌一落到桌面就被
      .et-scrim（inset:0 / z-index:30）整个罩住，点不翻也拖不动
      （真 Chromium 实测：elementFromPoint 打在牌心，命中的是 et-scrim），
      而 5 秒锁里点「知道了」/点空白/按返回又全都无效 —— 新装首启第一次抽牌就像卡死。
-     退回旧写法（去掉 onDraw / trayOpen_ 里那两句）这两条必红。 */
+     如果此时顺手记成已读，下次桌子空闲就只剩第二步；所以这里只让路，不写已读。 */
   window.localStorage.removeItem(etKey);
   T._tutUnlockNow();
   T.closePullTut(false); T.showPullTut_();
@@ -710,14 +710,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(!!piActive, '牌堆栏有激活的牌堆（点它 = 抽一张）');
   if (piActive) piActive.click();
   ok(etEl.classList.contains('is-hidden'), '★★ 直接去抽牌 → 提示层让路（不再罩着刚发出的牌）');
-  eq(window.localStorage.getItem(etKey), '1', '★★ 抽牌也算「用过一次」，不再反复弹');
+  eq(window.localStorage.getItem(etKey), null, '★★ 抽牌只让路，不把拉线教程标成已读');
 
   window.localStorage.removeItem(etKey);
   T._tutUnlockNow();
   T.closePullTut(false); T.showPullTut_();
   T.trayOpen_();
   ok(etEl.classList.contains('is-hidden'), '★★ 直接开选牌台 → 提示层同样让路');
-  eq(window.localStorage.getItem(etKey), '1', '★★ 开选牌台也算「用过一次」');
+  eq(window.localStorage.getItem(etKey), null, '★★ 开选牌台只让路，不把拉线教程标成已读');
   T.trayClose();
 
   // 看过之后，真正离开再回占卜桌，拉线不再弹
