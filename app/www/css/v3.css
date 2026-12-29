@@ -1158,45 +1158,24 @@ html[data-ui-theme="dark"] .seg { background: #23282e !important; }
 html[data-ui-theme="dark"] .seg .seg-btn { color: var(--ink-2) !important; }
 html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !important; color: #fff !important; }
 
-/* ============================================================
-   19. 危险操作降级为"一行红字" —— 只留给牌组页的「删除整个牌组」
-   ------------------------------------------------------------
-   ★ 这里**不要**再带上 #btn-del-card（编辑猫卡的「删除」）。
-     那是给"通栏、单独一行"设计的样式（padding 左右清零 + 左对齐），
-     而编辑猫卡的「删除」是在 .row 里和「保存猫卡」并排的 flex 项，
-     套上去之后会变成"一个左对齐的红字孤零零飘在黑色按钮左边"，
-     既没有形状也不居中 —— 2026-09-15 用户对比后拍的板：
-     编辑页那个保持 .btn-danger 原本的胶囊样子（粉底红字）。
-   ============================================================ */
-#btn-del-deck {
-  /* ★ 2026-11-06（改后复检）：写死 #fdf1ef + var(--danger) —— 深色下浅粉底压 #e2685f 只有 2.98:1。
-     改走成对 token（浅 #fdf1ef+#7a2620 / 深 rgba(226,104,95,.14)+#ffd9d4）。 */
-  background: var(--danger-soft) !important;
-  border: 1px solid var(--danger-soft) !important;
-  color: var(--danger-ink) !important;
-  font-weight: 600 !important;
-  box-shadow: 0 1px 2px rgba(20,24,30,.04) !important;
-  padding: 12px 16px !important;
-  text-align: center;
-  border-radius: 12px !important;
-  display: block;
-  width: 100%;
-  margin-top: 12px;
+/* 牌组页：三个操作共用一条工具栏；不影响编辑器的单卡删除。 */
+#lib-deck .deck-actions {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  margin:16px 0 16px; padding:4px; background:var(--panel);
+  border:1px solid var(--line); border-radius:14px;
 }
-#btn-del-deck:active { opacity: .6 !important; }
-
-/* ============================================================
-   20. 牌组页顶部「导出/导入」：细描边一行（原来两个大实心块）
-   ============================================================ */
-#btn-deck-export, #btn-deck-import {
-  border: 1px solid var(--line-hard) !important;
-  background: transparent !important;
-  color: var(--ink) !important;
-  font-size: 13px !important;
-  padding: 10px 12px !important;
-  border-radius: var(--radius-sm) !important;
+.deck-actions button {
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:5px; min-height:62px; padding:6px 0; border:0; border-radius:10px;
+  background:transparent; color:var(--ink); font:inherit; font-size:12px; font-weight:600;
+  cursor:pointer; touch-action:manipulation;
 }
-#btn-deck-export:active, #btn-deck-import:active { background: var(--fill) !important; }
+.deck-actions button + button::before {
+  content:''; position:absolute; left:0; height:26px; width:1px; background:var(--line);
+}
+.deck-actions button:active {background:var(--fill)}
+.deck-actions #btn-del-deck {color:var(--danger)}
+.deck-actions #btn-del-deck:active {background:var(--danger-soft);color:var(--danger-ink)}
 
 /* ============================================================
    21. 从旧皮肤层"收编"的必要规则
@@ -3468,7 +3447,18 @@ html[data-ui-theme="dark"] #et-scrim { background: rgba(0, 0, 0, .58); }
   font-size: 8.5px; font-weight: 800;
   color: var(--ink-3); opacity: .6;
 }
-.deck-add { aspect-ratio: 1 / 1.45; min-height: 0 !important; justify-content: center !important; }
+#lib-deck .deck-add {
+  aspect-ratio:1 / 1.45; min-height:44px; min-width:0; width:100%; padding:6px !important;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  font:inherit; font-size:12px; font-weight:600; color:var(--ink-2) !important;
+  border-radius:10px !important; cursor:pointer; touch-action:manipulation;
+}
+#lib-deck .deck-add svg {width:22px;height:22px}
+/* 满三列时，不为单独的加号空出整排两格。 */
+#lib-deck .deck-add:nth-child(3n+1):last-child {
+  grid-column:1 / -1; aspect-ratio:auto; min-height:48px; flex-direction:row; gap:6px;
+}
+#lib-deck .deck-add:nth-child(3n+1):last-child svg {width:18px;height:18px}
 /* ---- 拖动 ---- */
 .deck-slot {
   border: 1.5px dashed var(--line-hard);
@@ -4853,11 +4843,23 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .ver-dot { width:6px; height:6px; border-radius:50%; background:var(--danger,#d33); display:inline-block; }
 .ver-dot[hidden] { display:none; }
 
-/* 设置 · 应用更新进度条 */
-.upd-progress { display:block; width:100%; height:8px; margin:8px 0 10px; accent-color:var(--accent,#6b5637); }
-/* 应用更新弹窗：下载中显示进度条 + 百分比，完成后出现「安装」 */
-.upd-dialog-body[hidden] { display:none !important; }
-.upd-dialog .upd-progress { margin:10px 0 4px; }
+/* 仅升级弹窗使用墨色；保留其它页面的蓝色强调和不定进度动画。 */
+#upd-dialog [hidden] {display:none!important}
+#upd-dialog .dialog-sub {margin:8px 0 12px!important}
+#upd-dialog .upd-actions {display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+#upd-dialog .upd-actions .btn {
+  flex:1 1 90px; min-height:44px; margin:0!important; padding:10px 6px!important;
+  background:var(--fill)!important; color:var(--ink)!important; box-shadow:none!important; border:0!important;
+}
+#upd-dialog .upd-actions .btn-primary, #upd-dialog .upd-actions .btn.is-primary {
+  background:var(--ink)!important; color:var(--bg)!important;
+}
+#upd-dialog .upd-actions .btn:active {opacity:.75}
+#upd-dialog .upd-progress {display:block;width:100%;height:7px;margin:14px 0 5px;accent-color:var(--ink)}
+#upd-dialog .upd-progress[value] {appearance:none;-webkit-appearance:none;border:0;background:var(--fill);border-radius:6px;overflow:hidden}
+#upd-dialog .upd-progress[value]::-webkit-progress-bar {background:var(--fill)}
+#upd-dialog .upd-progress[value]::-webkit-progress-value {background:var(--ink);border-radius:6px}
+#upd-dialog .upd-progress[value]::-moz-progress-bar {background:var(--ink);border-radius:6px}
 .upd-dialog-pct { min-height:18px; margin-bottom:10px; text-align:right; font-size:12.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 
 /* 平放时只露一线底边，牌宽 140 时默认约 0.4 / 0.6 / 0.8px。
@@ -5027,7 +5029,13 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 /* 牌背设置：复用牌组页栏高、返回键和左对齐标题。 */
 #lib-back {background:var(--panel)}
 #lib-back .lib-head .lib-title {font-size:14px!important;line-height:1.2}
-#lib-back .lib-head .btn-done {padding-inline:13px!important}
+#lib-back #btn-back-save {padding:0!important;background:transparent!important;flex:none}
+#btn-back-save span {
+  display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 12px 0 10px;
+  border-radius:10px; background:var(--ink); color:var(--bg); font-weight:600;
+}
+#btn-back-save svg {width:16px;height:16px;stroke-width:2.2}
+#btn-back-save:active span {opacity:.75}
 #lib-back .lib-scroll {padding:0 0 calc(24px + env(safe-area-inset-bottom,0px))!important;overflow-y:auto;overscroll-behavior:contain}
 #lib-back button {font-family:inherit;cursor:pointer;box-shadow:none!important;touch-action:manipulation}
 #lib-back button:disabled {opacity:.45}

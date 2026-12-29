@@ -1155,25 +1155,18 @@
     } catch (e) { bakDecks = null; }
 
     let missing = 0;
-    let skippedIdb = 0;      // 这一趟因为"图库没打开"而原样留着的引用数（见下面 idbDown 那条）
+    let skippedIdb = 0, skippedLs = 0;
     wants.forEach(function (w) {
-      // 'ls:' 标记 → 直接去 localStorage 兜底库拿（不经过 IDB）
+      // 两个图库都先读取原值；确定缺图时再共用逐字段备份恢复。
+      let val;
       if (w.marker.indexOf(MARK_LS) === 0) {
-        const lv = imgLsGet(w.marker.substr(MARK_LS.length));
-        if (typeof lv === 'string' && lv.indexOf('data:') === 0) {
-          rememberImage(w.marker, lv);
-          w.obj[w.key] = lv;
-        } else {
-          missing++;
-          w.obj[w.key] = null;     // 兜底库里也没有 → 真的没了
-        }
-        return;
+        try { val = localStorage.getItem(LS_IMG_PREFIX + w.marker.substr(MARK_LS.length)); }
+        catch (_) { skippedLs++; return; }
+      } else {
+        if (idbDown) { skippedIdb++; return; }
+        val = bucket[w.marker.substr(MARK.length)];
       }
-      // 'idb:' 标记，而图库这一趟没打开 → **一个引用都不动**，留给下次启动
-      if (idbDown) { skippedIdb++; return; }
-      const key = w.marker.substr(MARK.length);
-      const val = bucket[key];
-      if (typeof val === 'string') {
+      if (typeof val === 'string' && val.indexOf('data:') === 0) {
         rememberImage(w.marker, val);
         w.obj[w.key] = val;
         return;
@@ -1210,9 +1203,9 @@
           一张真图都没补回来，却照样被宣告"图片已补回内存" ——
           于是 persist 里 `if (imagesHydrated)` 成立，`.bak`（丢图时最后一道防线）
           被写成一串标记，把上一份含真图的备份就地覆盖掉。 */
-    imagesHydrated = (skippedIdb === 0);
-    if (skippedIdb > 0) {
-      return { skipped: true, idbDown: true, missing: missing, total: wants.length, skippedCount: skippedIdb };
+    imagesHydrated = (skippedIdb + skippedLs === 0 && missing === 0);
+    if (skippedIdb + skippedLs > 0) {
+      return { skipped: true, idbDown: skippedIdb > 0, missing: missing, total: wants.length, skippedCount: skippedIdb + skippedLs };
     }
     return { skipped: false, idbDown: false, missing: missing, total: wants.length, skippedCount: 0 };
   }
@@ -1275,11 +1268,13 @@
      键在、但读不出来 → 急救三件事：留残档 → 试 `.bak` → 都不行就进"只读态"（绝不写盘）。
      ⚠ 这就是 §2 第 1 条的老教训又犯了一次：**别拿"数据长什么样"当身份判据**。 */
   let _rescueReadonly = false;      // 数据读不出来 → 本次会话只读（persist 直接短路）
+  let recovering = false;           // 残档可能仍引用主库以外的图片，不能用旧备份反推孤儿
   let _rescueWarned = false;        // 只读警示只报一次，别每次 persist 都刷
   function rescueBrokenDecks(raw) {
+    recovering = true;
     _rescueReadonly = true;
     // ① 留证：原文另存一份（配额满就存不下，尽力而为，绝不因为它失败而中断）
-    try { localStorage.setItem(LS_DECKS + '.broken.' + Date.now(), raw); } catch (e) {}
+    if (raw != null) try { localStorage.setItem(LS_DECKS + '.broken.' + Date.now(), raw); } catch (e) {}
     // ② 试备份：`.bak` 是"全内嵌图"那一份，结构完全一致，能顶上就直接用
     let bak = null;
     try {
@@ -1290,7 +1285,7 @@
       const UI_ = global.MoKa && global.MoKa.ui;
       if (bak) {
         _rescueReadonly = false;      // 救回来了 → 允许继续写盘（等于把它迁回主键）
-        if (UI_ && UI_.toast) UI_.toast('牌组数据读不出来，已从备份恢复（原数据留了一份残档）', 4000);
+        if (UI_ && UI_.toast) UI_.toast('牌组数据读不出来，已从备份恢复，请核对牌库', 4000);
       } else if (UI_ && UI_.toast) {
         UI_.toast('牌组数据读不出来，已切到只读保护：先别改东西，请先导出取证', 6000);
       }
@@ -1300,8 +1295,23 @@
   function loadDecks() {
     if (cache) return cache;
     let raw = null;
-    try { raw = localStorage.getItem(LS_DECKS); } catch (e) { raw = null; }
+    try { raw = localStorage.getItem(LS_DECKS); }
+    catch (_) {
+      // 读取异常不是首次安装：即使备份能读，也不能拿它覆盖仍然存在的主库。
+      _rescueReadonly = true;
+      cache = [];
+      persist();
+      try { global.MoKa.ui.toast('暂时无法读取牌库，已暂停保存和清理，请重新打开猫卡', 6000); } catch (_) {}
+      return cache;
+    }
     if (raw == null) {
+      // 主键丢失但有备份时先救回，不要拿种子牌组覆盖备份。
+      let hasBackup = false;
+      try { hasBackup = localStorage.getItem(LS_DECKS + '.bak') != null; }
+      catch (_) { _rescueReadonly = true; }
+      if (hasBackup) cache = rescueBrokenDecks(null) || [];
+    }
+    if (raw == null && !cache) {
       /* 新装机：按注册表建 seed !== false 的内置牌组（顺序 = order）。
          ★ seed === false 的（星语牌组）：**新装机不再建**（用户 2026-09-20：
            "星语牌组删掉吧，本来就是试用的"），但它的身份表还留在注册表里 ——
@@ -1309,7 +1319,7 @@
       cache = BUILTIN.filter(function (e) { return e.seed !== false; })
                      .map(builtinDeck).filter(Boolean);
       persist();
-    } else {
+    } else if (raw != null) {
       /* 键在。**空数组也是合法状态**（用户把牌组删光了），不能替他"恢复"；
          读不出来才走急救（留证 → 试备份 → 只读）。 */
       let parsed = null, parseOk = true;
@@ -1429,6 +1439,40 @@
     persistErrorHandlers.forEach(function (fn) { try { fn(st); } catch (e) {} });
   }
 
+  function canSweepImages(metaTxt) {
+    if (recovering || !imagesHydrated || localStorage.getItem(LS_DECKS) !== metaTxt) return false;
+    for (let i = 0; i < localStorage.length; i++) {
+      if ((localStorage.key(i) || '').startsWith(LS_DECKS + '.broken.')) return false;
+    }
+    return true;
+  }
+
+  async function sweepImages(meta, metaTxt) {
+    if (!canSweepImages(metaTxt)) return;
+    const refs = new Set();
+    for (const deck of meta) {
+      if (!deck) continue;
+      refs.add(deck.backImage);
+      for (const card of deck.cards || []) {
+        if (!card) continue;
+        refs.add(card.image);
+        refs.add(card.imageHi);
+      }
+    }
+    if (IMG && useIdb) {
+      const keys = await IMG.keys();
+      if (!canSweepImages(metaTxt)) return; // 枚举期间另一页面可能已提交新牌库
+      await Promise.all(keys.filter(k => !refs.has(MARK + k)).map(async function (k) {
+        try { if (await IMG.remove(k)) forgetImage(MARK + k); } catch (_) {}
+      }));
+    }
+    if (!canSweepImages(metaTxt)) return;
+    for (const k of imgLsKeys()) {
+      if (refs.has(MARK_LS + k)) continue;
+      try { localStorage.removeItem(LS_IMG_PREFIX + k); forgetImage(MARK_LS + k); } catch (_) {}
+    }
+  }
+
   function persist() {
     /* ★ 2026-10-15：数据读不出来（只读急救态）→ 这一步**绝不能写盘**。
        否则 loadDecks 的急救分支一跑，损坏的原数据就被就地覆盖了 —— 那正是要防的事。
@@ -1482,7 +1526,7 @@
         let bakOk = true;
         let bakSkipped = false;
         try {
-          if (metaOk && imagesHydrated) {
+          if (metaOk && imagesHydrated && !unresolvedImgs && !recovering) {
             const inlineTxt = backupText(meta, metaTxt);
             if (inlineTxt !== null) {
               localStorage.setItem(LS_DECKS + '.bak', inlineTxt);
@@ -1494,41 +1538,9 @@
           }
         } catch (bakErr) { bakOk = false; }
         // 只按成功提交的主记录清理；写失败时，上次保存仍引用旧图。
-        if (metaOk) try {
-          const refs = {}, lsRefs = {};
-          (meta || []).forEach(function (dk) {
-            if (!dk) return;
-            const note = function (v) {
-              if (typeof v !== 'string') return;
-              if (v.indexOf(MARK) === 0) refs[v] = 1;
-              else if (v.indexOf(MARK_LS) === 0) lsRefs[v.substr(MARK_LS.length)] = 1;
-            };
-            note(dk.backImage);
-            (dk.cards || []).forEach(function (c) {
-              if (!c) return;
-              /* ★ 2026-09-18 补：**imageHi 也必须算引用**。
-                 原来这里只收 image，于是每次落盘都会把刚写进去的高清大图当"孤儿"删掉
-                 （写了 → 同一趟就被删 → 下次启动读不到 → 丢图）。
-                 谁"清孤儿"，谁就得把**所有**图片字段列全 —— 这是第二次踩"白名单漏字段"了。 */
-              note(c.image); note(c.imageHi);
-            });
-          });
-          if (IMG && useIdb) {
-            const allKeys = await IMG.keys();
-            await Promise.all(allKeys.filter(k => !refs[MARK + k]).map(async function (k) {
-              // 下一趟 persist 开始前，删除和索引失效都要结束。
-              forgetImage(MARK + k);
-              try { await IMG.remove(k); } catch (e) {}
-            }));
-          }
-          // localStorage 兜底库同样要清（它只放得下小图，更容易被塞满）
-          imgLsKeys().forEach(function (k) {
-            if (!lsRefs[k]) {
-              forgetImage(MARK_LS + k);
-              try { localStorage.removeItem(LS_IMG_PREFIX + k); } catch (e) {}
-            }
-          });
-        } catch (e3) { /* 清理失败不影响主流程 */ }
+        if (metaOk && !unresolvedImgs) {
+          try { await sweepImages(meta, metaTxt); } catch (_) { /* 无法确认时留到下次清理 */ }
+        }
 
         const ok = metaOk;
         lastSaveStatus = { v: SAVE_STATUS_V, ok: ok, metaOk: metaOk, bakOk: bakOk, bakSkipped: bakSkipped, unresolvedImgs: unresolvedImgs, err: null };

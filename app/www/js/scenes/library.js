@@ -522,6 +522,9 @@
     return true;
   }
 
+  function actionIcon(path) {
+    return '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+  }
   function renderDeckList() {
     const deck = D.findDeck(currentDeckId);
     if (!deck) { goHome(); return; }
@@ -534,8 +537,8 @@
         '<button type="button" class="btn-mini" id="btn-rename-deck">改名</button>' +
       '</div>';
 
-    const addTile = '<div class="grid-tile grid-add-tile deck-add" id="btn-add-card"><div>' +
-      '<div class="gt-symbol">＋</div>' + (deck.cards.length ? '添加猫卡' : '添加第一张猫卡') + '</div></div>';
+    const addTile = '<button type="button" class="grid-tile grid-add-tile deck-add" id="btn-add-card">' +
+      actionIcon('M12 5v14M5 12h14') + (deck.cards.length ? '添加猫卡' : '添加第一张猫卡') + '</button>';
     let grid;
     if (!deck.cards.length) {
       grid = '<div style="text-align:center;padding:30px 20px 18px;color:var(--ink-3)">' +
@@ -551,14 +554,10 @@
     }
 
     html += '<div class="lib-scroll">' + grid +
-      '<div style="height:14px"></div>' +
-      '<div class="sec-card">' +
-        '<div class="sec-card-h">管理</div>' +
-        '<div class="sec-card-actions">' +
-          '<button type="button" class="btn btn-soft" id="btn-deck-import">导入</button>' +
-          '<button type="button" class="btn btn-soft" id="btn-deck-export">导出</button>' +
-        '</div>' +
-        '<button type="button" class="btn btn-danger btn-block" id="btn-del-deck">删除整个牌组</button>' +
+      '<div class="deck-actions" role="group" aria-label="牌组管理">' +
+        '<button type="button" id="btn-deck-import">' + actionIcon('M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 3v12m-5-5 5 5 5-5') + '导入</button>' +
+        '<button type="button" id="btn-deck-export">' + actionIcon('M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 15V3M7 8l5-5 5 5') + '导出</button>' +
+        '<button type="button" id="btn-del-deck" aria-label="删除整个牌组">' + actionIcon('M3 6h18M9 6V3h6v3M5.5 6l1 13a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7') + '删除牌组</button>' +
       '</div>' +
       '</div>';
 
@@ -686,7 +685,7 @@
     };
     const root = pages.back;
     root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
-      '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save">保存</button></div>' +
+      '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save"><span>' + actionIcon('M4 12l5 5L20 6') + '保存</span></button></div>' +
       '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap">' +
       '<div class="bk-card" id="bk-back"></div><div class="bk-card" id="bk-face"></div></div>' +
       '<div class="bk-prefs"><div class="bk-line"><span>牌背图片</span><button type="button" id="btn-pick-img">' +

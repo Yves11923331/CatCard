@@ -51,29 +51,32 @@ public final class ShopDownloads {
             SharedPreferences.Editor ed = jobs.edit();
             boolean changed = false;
             for (java.util.Map.Entry<String, ?> e : all.entrySet()) {
-                if (!(e.getValue() instanceof Long)) continue;
+                if (!(e.getValue() instanceof Long) || !allowed(e.getKey())) continue;
                 String path = e.getKey();
                 long id = (Long) e.getValue();
                 boolean alive = false;
                 String localUri = null;
                 try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
-                    if (c != null && c.moveToFirst()) {
+                    if (c == null) return; // 查询异常不能当作任务已消失
+                    if (c.moveToFirst()) {
                         int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                         alive = st == DownloadManager.STATUS_PENDING || st == DownloadManager.STATUS_RUNNING
                                 || st == DownloadManager.STATUS_PAUSED || st == DownloadManager.STATUS_SUCCESSFUL;
+                        if (!alive && st != DownloadManager.STATUS_FAILED) return;
                         if (alive) {
                             try { localUri = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)); }
                             catch (Exception ignored) {}
                         }
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception unavailable) { return; }
                 if (alive) {
                     String name = jobs.getString(FILE_OF + path, null);
                     if (name == null && localUri != null) {
                         int slash = localUri.lastIndexOf('/');
                         if (slash >= 0) name = Uri.decode(localUri.substring(slash + 1));
                     }
-                    if (name != null) keepFiles.add(name);
+                    if (name == null || !shopFile(name)) return;
+                    keepFiles.add(name);
                 } else {
                     try { dm.remove(id); } catch (Exception ignored) {}
                     ed.remove(path).remove(FILE_OF + path);
@@ -85,12 +88,20 @@ public final class ShopDownloads {
             if (dir != null && dir.isDirectory()) {
                 java.io.File[] fs = dir.listFiles();
                 if (fs != null) for (java.io.File f : fs) {
-                    if (f.isFile() && f.getName().endsWith(".zip") && !keepFiles.contains(f.getName())) {
+                    if (f.isFile() && shopFile(f.getName()) && !keepFiles.contains(f.getName())) {
                         try { f.delete(); } catch (Exception ignored) {}
                     }
                 }
             }
         } catch (Exception ignored) {}
+    }
+
+    private static boolean shopFile(String name) {
+        return name != null && name.matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\.zip");
+    }
+
+    private static boolean updateFile(String name) {
+        return name != null && name.matches("CatCard-(?:latest|[0-9]+(?:\\.[0-9]+){1,3})\\.apk");
     }
 
     private static boolean allowed(String path) {
@@ -126,7 +137,7 @@ public final class ShopDownloads {
     /* 更新包的孤儿清理：
        ① 任务已失败/记录已丢 → 删掉下载记录与 apk；
        ② 任务已完成但记录的版本不比当前安装版本新（已装完/旧版本）→ 删掉；
-       ③ updates 目录里不属于当前有效任务的 .apk 一律删掉。
+       ③ 只删除符合本应用命名规范、不属于当前有效任务的更新包。
        下载中/等待网络的任务保留，回来还能继续或安装。 */
     private synchronized void sweepUpdates() {
         try {
@@ -136,10 +147,12 @@ public final class ShopDownloads {
             boolean keep = false;
             if (id >= 0) {
                 try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
-                    if (c != null && c.moveToFirst()) {
+                    if (c == null) return;
+                    if (c.moveToFirst()) {
                         int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                         boolean alive = st == DownloadManager.STATUS_PENDING || st == DownloadManager.STATUS_RUNNING
                                 || st == DownloadManager.STATUS_PAUSED || st == DownloadManager.STATUS_SUCCESSFUL;
+                        if (!alive && st != DownloadManager.STATUS_FAILED) return;
                         if (alive) {
                             if (st != DownloadManager.STATUS_SUCCESSFUL) {
                                 keep = true;   // 还在下 / 等网络，保留任务
@@ -149,8 +162,8 @@ public final class ShopDownloads {
                             }
                         }
                     }
-                } catch (Exception ignored) {}
-                if (!keep) { try { dm.remove(id); } catch (Exception ignored) {} }
+                } catch (Exception unavailable) { return; }
+                if (!keep) { try { dm.remove(id); } catch (Exception unavailable) { return; } }
             }
             if (!keep) {
                 jobs.edit().remove(UPDATE_ID).remove(UPDATE_VER).remove(UPDATE_FILE).commit();
@@ -160,7 +173,7 @@ public final class ShopDownloads {
                 String keepName = keep ? (file.isEmpty() ? updateFileName(ver) : file) : null;
                 java.io.File[] fs = dir.listFiles();
                 if (fs != null) for (java.io.File f : fs) {
-                    if (f.isFile() && f.getName().endsWith(".apk")
+                    if (f.isFile() && updateFile(f.getName())
                             && (keepName == null || !keepName.equals(f.getName()))) {
                         try { f.delete(); } catch (Exception ignored) {}
                     }
@@ -239,18 +252,19 @@ public final class ShopDownloads {
             long old = jobs.getLong(UPDATE_ID, -1);
             if (old >= 0 && ver.equals(jobs.getString(UPDATE_VER, ""))) {
                 try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(old))) {
-                    if (c != null && c.moveToFirst()) {
+                    if (c == null) return false;
+                    if (c.moveToFirst()) {
                         int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                         if (st != DownloadManager.STATUS_FAILED) return true;
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception unavailable) { return false; }
             }
-            if (old >= 0) { try { dm.remove(old); } catch (Exception ignored) {} }
+            if (old >= 0) dm.remove(old);
             java.io.File dir = app.getExternalFilesDir("updates");
             if (dir != null && dir.isDirectory()) {
                 java.io.File[] fs = dir.listFiles();
                 if (fs != null) for (java.io.File f : fs) {
-                    if (f.isFile() && f.getName().endsWith(".apk")) {
+                    if (f.isFile() && updateFile(f.getName())) {
                         try { f.delete(); } catch (Exception ignored) {}
                     }
                 }
@@ -263,7 +277,33 @@ public final class ShopDownloads {
             String fileName = updateFileName(ver);
             req.setDestinationInExternalFilesDir(app, "updates", fileName);
             long id = dm.enqueue(req);
-            jobs.edit().putLong(UPDATE_ID, id).putString(UPDATE_VER, ver).putString(UPDATE_FILE, fileName).commit();
+            if (!jobs.edit().putLong(UPDATE_ID, id).putString(UPDATE_VER, ver).putString(UPDATE_FILE, fileName).commit()) {
+                dm.remove(id);
+                return false;
+            }
+            return true;
+        } catch (Exception ignored) { return false; }
+    }
+
+    // 不接收系统任务 ID 或文件路径。下载恰好完成时保留安装包，由前端重新读状态。
+    @JavascriptInterface public synchronized boolean cancelUpdate(String version) {
+        try {
+            long id = jobs.getLong(UPDATE_ID, -1);
+            if (id < 0 || dm == null || !jobs.getString(UPDATE_VER, "").equals(version)) return false;
+            String file = jobs.getString(UPDATE_FILE, "");
+            try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+                if (c == null || !c.moveToFirst()) return false;
+                int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                if (st != DownloadManager.STATUS_PENDING && st != DownloadManager.STATUS_RUNNING
+                        && st != DownloadManager.STATUS_PAUSED) return false;
+            }
+            if (dm.remove(id) != 1) return false;
+            jobs.edit().remove(UPDATE_ID).remove(UPDATE_VER).remove(UPDATE_FILE).commit();
+            java.io.File dir = app.getExternalFilesDir("updates");
+            if (dir != null && updateFile(file) && file.equals(updateFileName(version))) {
+                java.io.File partial = new java.io.File(dir, file);
+                if (partial.isFile()) partial.delete();
+            }
             return true;
         } catch (Exception ignored) { return false; }
     }

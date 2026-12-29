@@ -592,7 +592,58 @@ async function testIncompleteZip() {
   assert.match(toasts[0],/图片/);
 }
 
+async function testGcReferences(backend) {
+  const storage=makeStorage(), idb=backend==='idb'?makeIdb():undefined;
+  const {data}=await boot(storage,idb);
+  if (idb) idb.disk.set('orphan',GIF); else storage.setItem(FALLBACK+'orphan',GIF);
+  const made=data.importDeck({name:'清理引用',backImage:PNG,cards:[{name:'双图',image:PNG,imageHi:GIF}]});
+  assert((await data.flushPersist()).ok);
+  assert.equal(idb?idb.disk.has('orphan'):storage.getItem(FALLBACK+'orphan')!==null,false);
+  storage.removeItem(BAK);
+  const live=(await boot(storage,idb)).data.findDeck(made.id);
+  assert.equal(live.backImage,PNG);assert.equal(live.cards[0].image,PNG);assert.equal(live.cards[0].imageHi,GIF);
+}
+
+async function testRescueGc() {
+  const storage=makeStorage(), idb=makeIdb();
+  const original=JSON.stringify([{id:'original',name:'原牌组',cards:[],backImage:'idb:rescue'}]);
+  storage.setItem(MAIN,original);idb.disk.set('rescue',PNG);
+  const get=storage.getItem;
+  storage.getItem=k=>{if(k===MAIN)throw new Error('暂不可读');return get(k);};
+  const first=await boot(storage,idb);
+  storage.getItem=get;
+  first.data.importDeck(deck('只读时写入'));
+  assert.equal((await first.data.flushPersist()).ok,false);
+  assert.equal(storage.getItem(MAIN),original);
+  assert.equal(idb.disk.get('rescue'),PNG);
+  const backup=JSON.stringify([{id:'bak',name:'旧备份',cards:[]}]);
+  storage.setItem(BAK,backup);storage.setItem(MAIN,original.slice(0,-1));
+  const second=await boot(storage,idb);
+  assert(second.data.findDeck('bak'));
+  second.data.importDeck(deck('恢复后继续使用'));
+  assert((await second.data.flushPersist()).ok);
+  assert.equal(storage.getItem(BAK),backup);
+  assert.equal(idb.disk.get('rescue'),PNG);
+  const next=await boot(storage,idb);
+  next.data.importDeck(deck('重启后'));
+  await next.data.flushPersist();assert.equal(idb.disk.get('rescue'),PNG);
+}
+
+async function testFallbackRescue() {
+  const storage=makeStorage();
+  const {data}=await boot(storage);
+  const d=data.importDeck(deck('兜底恢复'));
+  await data.flushPersist();
+  const marker=assertStoredImage(storage,null,d.id,PNG,'ls');
+  storage.removeItem(FALLBACK+marker.slice(3));
+  assert.equal((await boot(storage)).data.findDeck(d.id).cards[0].image,PNG);
+  storage.removeItem(MAIN);
+  assert.equal((await boot(storage)).data.findDeck(d.id).cards[0].image,PNG);
+}
+
 const cases = [
+  ['主记录读失败只读、损坏后保护残档引用',testRescueGc],
+  ['兜底图缺失或主记录丢失时恢复备份',testFallbackRescue],
   ['三种材质跨存储 JSON 和 ZIP 逐字段往返', testPortableDeck],
   ['缺图 ZIP 不写入', testIncompleteZip],
   ...['JSON','ZIP'].map(format => [format + ' 材质导入、旧包追加与整库恢复', () => testMaterialImport(format)]),
@@ -601,6 +652,7 @@ const cases = [
   ['纸边清理、旧装饰迁移、浅概览及复制/JSON/ZIP 往返', testPaper],
   ['大牌组的兜底备份超过 4MB 只跳过，不算写盘失败', testBackupSizeSkip],
   ...['idb', 'ls'].flatMap(backend => [
+    [`${backend}：仅清理无主图片，保留牌背、牌面和高清图`, () => testGcReferences(backend)],
     [`${backend}：删除后同会话重导相同图片并重开`, () => testReimport(backend)],
     [`${backend}：主元数据写失败，GC 保留旧引用`, () => testFailedMetaGc(backend)]
   ]),

@@ -19,9 +19,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.5.15';
+  const VERSION = '3.5.16';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '414';
+  const BUILD = '415';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -115,8 +115,11 @@
           '<progress class="upd-progress" id="upd-dialog-bar" max="100"></progress>' +
           '<div class="upd-dialog-pct" id="upd-dialog-pct"></div>' +
         '</div>' +
-        '<button type="button" class="btn btn-primary" id="upd-dialog-action">下载</button>' +
-        '<button type="button" class="btn btn-ghost" id="upd-dialog-close">稍后</button>' +
+        '<div class="upd-actions">' +
+          '<button type="button" class="btn btn-ghost" id="upd-dialog-cancel" hidden>取消下载</button>' +
+          '<button type="button" class="btn btn-ghost" id="upd-dialog-close">稍后</button>' +
+          '<button type="button" class="btn btn-primary" id="upd-dialog-action">下载</button>' +
+        '</div>' +
       '</div>';
     root.appendChild(mask);
     mask.querySelector('#upd-dialog-action').addEventListener('click', function () {
@@ -138,6 +141,20 @@
       });
     });
     mask.querySelector('#upd-dialog-close').addEventListener('click', closeUpdDialog);
+    mask.querySelector('#upd-dialog-cancel').addEventListener('click', function () {
+      const st = relevantStatus(updState);
+      if (!isTransferState(st)) return;
+      try {
+        if (global.CatCardDownloads.cancelUpdate(st.version || '')) {
+          updState = null;
+          closeUpdDialog();
+          UI.toast('已取消下载');
+          return;
+        }
+      } catch (_) {}
+      pollUpdate(true);
+      if (updState?.state !== 'done') UI.toast('未能确认取消，请检查下载状态');
+    });
     mask.addEventListener('click', function (e) { if (e.target === mask) closeUpdDialog(); });
     return mask;
   }
@@ -153,6 +170,9 @@
     const close = dlg.querySelector('#upd-dialog-close');
     const st = relevantStatus(updState);
     const ver = (st && st.version) || (updateInfo && updateInfo.version) || '';
+    const transferring = isTransferState(st);
+    dlg.querySelector('#upd-dialog-cancel').hidden = !transferring || typeof global.CatCardDownloads?.cancelUpdate !== 'function';
+    close.classList.toggle('is-primary', transferring);
     if (st && st.state === 'failed') {
       title.textContent = '下载失败';
       sub.textContent = '网络或存储异常，可以再试一次。';
@@ -175,7 +195,7 @@
       const total = Number(st.total) || 0, got = Number(st.got) || 0;
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.floor(100 * got / total))) : null;
       title.textContent = st.state === 'paused' ? '等待网络' : '正在下载';
-      sub.textContent = '猫卡' + (ver ? ' v' + ver : '') + ' · 可切到后台，下载不会中断。';
+      sub.textContent = '猫卡' + (ver ? ' v' + ver : '') + (st.state === 'paused' ? ' · 联网后继续下载' : ' · 支持后台下载');
       body.hidden = false;
       if (pct != null) { bar.value = pct; pctEl.textContent = pct + '%'; }
       else { bar.removeAttribute('value'); pctEl.textContent = '已下载 ' + fmtKB(got); }
