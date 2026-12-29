@@ -15,6 +15,9 @@ const shotDir = process.env.SHOT_DIR;
     page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
     let resumed=false;
     let network='ok', attempts=0, catalogs=0, release, version=demo.version;
+    const prism=catalog.decks.find(d=>d.id==='prism78');
+    const stalePack='packs/prism78/1.1.0.zip';
+    const prismRequests=[];
     page.setDefaultTimeout(10000);
     await page.route('**/*',async route=>{
       const u=new URL(route.request().url());
@@ -22,12 +25,19 @@ const shotDir = process.env.SHOT_DIR;
       if(!shop && u.hostname!=='localhost') return route.abort();
       const root=shop ? store : www;
       const f=path.resolve(root,decodeURIComponent(u.pathname.slice(shop?'/CatCard-Store/'.length:1)) || 'index.html');
+      if(shop && f.includes('/packs/prism78/') && f.endsWith('.zip')) {
+        prismRequests.push(path.relative(store,f));
+        if(network==='stale' && f===path.join(store,stalePack)) return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'},body:''});
+      }
       if(!f.startsWith(root+'/') || !fs.existsSync(f)) return route.fulfill({status:404,body:''});
       const headers={'access-control-allow-origin':'*'};
       if(shop&&f.endsWith('catalog.json')) {
         catalogs++;
         if(network==='malformed') return route.fulfill({headers,json:{format:1,decks:[{id:'broken'}]}});
         const copy=JSON.parse(JSON.stringify(catalog));
+        if(network==='stale' && !u.searchParams.has('refresh')) {
+          Object.assign(copy.decks.find(d=>d.id==='prism78'),{version:'1.1.0',pack:stalePack,sha256:'0'.repeat(64),size:123});
+        }
         copy.decks.find(d=>d.id===demo.id).version=version;
         if(network==='withdrawn') copy.decks=copy.decks.filter(d=>d.id!==demo.id);
         return route.fulfill({headers,json:copy});
@@ -205,9 +215,26 @@ const shotDir = process.env.SHOT_DIR;
     await page.setViewportSize({width:390,height:844});await theme('dark');await snap('商店深色');
     await mode(false);network='withdrawn';await click('.shop-refresh');await idle();
     assert(await page.isVisible('[data-shop-view]'));assert.equal(await page.locator(install).count(),0);
+    // 不发外网请求。模拟旧快照指向已删除的棱光塔罗包，恢复后须按新包长度和摘要验证。
+    network='stale';await click('.shop-refresh');await idle();
+    const oldCount=catalogs;
+    await click('[data-shop-filter="all"]');await click('[data-shop-toggle="prism78"]');
+    await click('[data-shop-install="prism78"]');
+    await page.waitForFunction(()=>!MoKa.shop._state.busy,null,{timeout:60000});
+    assert.deepEqual(prismRequests,[stalePack,prism.pack]);
+    assert.equal(catalogs,oldCount+1);
+    assert.deepEqual(await page.evaluate(()=>MoKa.data.listDeckSummaries().filter(d=>d.storeId==='prism78').map(d=>d.storeVersion)),[prism.version]);
+    console.log('棱光塔罗 1.1.0 失效地址自动恢复至 '+prism.version+'，仅安装一次');
+    network='withdrawn';
     // 分别模拟下载管理器停用、已经收到取消的回调迟到，以及回退到前台桥的成功安装。
     await page.addInitScript(()=>{
-      window.CatCardDownloads={enqueue(){return false;},release(){},status(){throw new Error('不应再次查询未入队的任务');}};
+      window.CatCardDownloads={
+        enqueue(){return !!window.missingOnce;},release(){},
+        status(){
+          if(!window.missingOnce)throw new Error('不应再次查询未入队的任务');
+          window.missingOnce=false;return -404;
+        }
+      };
       window.CatCard={
         shopCancel(id){window.abortedId=id;},
         shopFetch(id,url){
@@ -228,10 +255,12 @@ const shotDir = process.env.SHOT_DIR;
     await click('[data-shop-cancel]');await idle();
     assert(await page.evaluate(()=>{
       window.__catcardShopRecv(window.heldId,'1','AA==','');
-      window.allowTransfer=true;
+      window.allowTransfer=true;window.missingOnce=true;
       return window.heldId===window.abortedId&&!MoKa.shop._state.errors.mingtu && !localStorage.getItem('moka.shop.job.v1');
     }));
+    const beforeRecovery=catalogs;
     await click(installNew);await idle();
+    assert.equal(catalogs,beforeRecovery+1,'系统下载器 404 后刷新一次再由 HTTPS 桥下载');
     assert.equal(await page.evaluate(()=>MoKa.data.listDeckSummaries().filter(d=>d.storeId==='mingtu').length),1);
     console.log('模拟 Android 系统下载器停用、取消、旧回调与 HTTPS 桥重试通过');
     assert.deepEqual(errors,[]);

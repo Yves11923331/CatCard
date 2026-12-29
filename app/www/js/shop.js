@@ -179,7 +179,8 @@
     if (!cb) return;
     pending.delete(id);
     clearTimeout(cb.timer);
-    if (ok !== '1') return cb.reject(transferError(err || '下载失败', /检查网络|网络错误 (408|429|5\d\d)/.test(err)));
+    if (ok !== '1') return cb.reject(transferError(err || '下载失败', /检查网络|网络错误 (408|429|5\d\d)/.test(err),
+      /^(?:网络错误 )?404$/.test(err) ? 404 : 0));
     try { cb.resolve(b64ToBytes(b64 || '')); }
     catch (e) { cb.reject(new Error('下载数据解码失败，请重试')); }
   };
@@ -205,8 +206,8 @@
       catch (e) { clearTimeout(timer); pending.delete(id); reject(new Error('下载通道异常')); }
     });
   }
-  function transferError(message, retryable) {
-    return Object.assign(new Error(message), {retryable});
+  function transferError(message, retryable, status = 0) {
+    return Object.assign(new Error(message), {retryable, status});
   }
   async function webGet(url, size, onProgress, signal, partial) {
     const controller = new AbortController();
@@ -225,7 +226,7 @@
       if (!res || !res.ok) {
         const code = res && res.status;
         throw transferError(code === 404 ? '文件暂不可用，请刷新清单后重试' :
-          '商店暂时无法连接，请稍后重试', !code || [408,429].includes(code) || code >= 500);
+          '商店暂时无法连接，请稍后重试', !code || [408,429].includes(code) || code >= 500, code);
       }
       const limit = size || 512 * 1024;
       const tooLarge = () => transferError(size ? '安装包大小不一致，已拒绝安装' : '商店清单过大', false);
@@ -376,23 +377,32 @@
     }
     return info;
   }
+  async function requestCatalog(signal) {
+    // 旧地址已失效时也绕过 Pages 边缘节点缓存，而不只绕过 WebView 本地缓存。
+    const url = signal ? CATALOG_URL + '?refresh=' + Date.now() : CATALOG_URL;
+    const bytes = await fetchBytes(url, 0, null, signal);
+    if (bytes.length > 512 * 1024) throw new Error('商店清单过大');
+    return validCatalog(JSON.parse(bytesToText(bytes)));
+  }
+  function applyCatalog(c) {
+    state.catalog = c;
+    state.source = '已刷新';
+    state.error = '';
+    try { localStorage.setItem(cacheKey, JSON.stringify({catalog:c})); }
+    catch (_) { state.source = '仅本次可用'; }
+    refreshInstalled();
+  }
   async function loadCatalog(quiet=false) {
-    if (state.loading || state.busy || state.syncing) return;
+    if (state.loading || (state.busy && !quiet) || state.syncing) return;
     state.syncing = true;
     state.loading = !quiet;
     state.error = '';
     render();
     const start = state.revision;
     try {
-      const bytes = await fetchBytes(CATALOG_URL);
-      if (bytes.length > 512 * 1024) throw new Error('商店清单过大');
-      const c = validCatalog(JSON.parse(bytesToText(bytes)));
+      const c = await requestCatalog();
       if (start !== state.revision) return;
-      state.catalog = c;
-      state.source = '已刷新';
-      try { localStorage.setItem(cacheKey, JSON.stringify({catalog:c})); }
-      catch (_) { state.source = '仅本次可用'; }
-      refreshInstalled();
+      applyCatalog(c);
       if (!quiet) {
         state.errors = Object.create(null);
         if (state.open) UI.toast('清单已刷新，'+filterList('updates').length+' 副可更新');
@@ -518,6 +528,28 @@
     const version = global.MoKa.settings?.VERSION;
     return version && entry.minAppVersion && cmpVersion(version, entry.minAppVersion) < 0;
   }
+  // 只恢复牌组包，不把原图分片错误当成版本变化。沿用点击时的入库意图和本机指纹。
+  async function recoverEntry(entry, job) {
+    if (media && job.media) { media.finish(job.media); job.media = null; }
+    setJobProgress(job, '正在获取最新下载地址…');
+    const previous = state.catalog;
+    let catalog;
+    try { catalog = await requestCatalog(job.ac.signal); }
+    catch (_) { throw new Error('下载地址已失效，刷新清单失败，请稍后重试'); }
+    checkTask(job);
+    // 其他任务已拿到更新的清单时，不能用迟到的请求覆盖它。
+    if (state.catalog === previous) {
+      state.revision++;
+      applyCatalog(catalog);
+    } else catalog = state.catalog;
+    const next = catalog.decks.find(d => d.id === entry.id);
+    if (!next) throw new Error('这副牌已下架，本机牌组不受影响');
+    if (incompatible(next)) throw new Error('新版牌组需要猫卡 ' + next.minAppVersion + ' 或更高版本');
+    if (cmpVersion(next.version || '1.0.0', entry.version || '1.0.0') < 0) {
+      throw new Error('商店版本暂不同步，请稍后重试');
+    }
+    return next;
+  }
   async function install(entry, originals, resumeInfo) {
     if (!entry || state.jobs[entry.id] || state.loading || entry.localOnly || incompatible(entry)) return;
     state.revision++;
@@ -536,7 +568,18 @@
         UI.toast('原图已保存，重新打开大图即可查看');
         return;
       }
-      const fresh = await fetchVerifiedDeck(entry, info, job);
+      let fresh;
+      try { fresh = await fetchVerifiedDeck(entry, info, job); }
+      catch (error) {
+        if (error.status !== 404 || job.ac.signal.aborted) throw error;
+        entry = await recoverEntry(entry, job);
+        checkTask(job);
+        try { fresh = await fetchVerifiedDeck(entry, info, job); }
+        catch (retryError) {
+          if (retryError.status === 404) throw new Error('已刷新清单，安装包仍不可用，请稍后重试');
+          throw retryError;
+        }
+      }
       checkTask(job);
       setJobProgress(job, '正在保存到牌库');
       render();
@@ -850,7 +893,7 @@
     const initial = !state.catalog;
     if (initial) restoreCatalog();
     refreshInstalled();
-    if (initial && !offline() && !state.busy && !state.syncing) return loadCatalog(!!state.catalog);
+    if (!offline() && (!state.busy || state.catalog) && !state.syncing) return loadCatalog(!!state.catalog);
     render();
   }
   function close() {

@@ -233,7 +233,7 @@
     try {
       return await readNative(job, part, progress);
     } catch (e) {
-      if (job.cancelled) throw e;
+      if (job.cancelled || e.status === 404) throw e;
       try { native.release(part.path); } catch (_) {}
       progress(0);
       return fallback(part, progress);
@@ -246,6 +246,8 @@
       if (job.cancelled) throw new Error('已取消下载');
       const n = Number(native.status(part.path));
       if (n === -1) break;
+      if (n === -404 && !job.originals) throw Object.assign(new Error('下载地址已失效'), {status:404});
+      if (n === -404) throw new Error('原图分片暂不可用');
       if (n === -2 || !Number.isFinite(n) || n > part.size) throw new Error('系统下载未完成，请检查网络后重试');
       if (n !== last || n === -3) { last = n; changed = Date.now(); }
       if (Date.now() - changed > 90000) throw new Error('系统下载超时');

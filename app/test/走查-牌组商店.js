@@ -460,7 +460,11 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     w.__catcardShopRecv(rid, '1', Buffer.from(pack13).toString('base64'), '');
     await waitFor(() => !S._state.busy, '下载完成后重新核对牌组');
     ok(D.findDeck(managedId).cards[0].meaning === '下载时修改' && D.findDeck(managedId).storeVersion === '1.2.0', '下载期间的修改不被覆盖');
+    const previousRequest = rid;
     openShop();
+    ok(rid !== previousRequest && S._state.syncing && !S._state.loading, '重返商店时保留现有清单并静默刷新');
+    w.__catcardShopRecv(rid, '1', Buffer.from(responses[baseUrl+'catalog.json']).toString('base64'), '');
+    await waitFor(() => !S._state.syncing, '重返商店静默刷新完成');
     ok(/另存副本/.test(w.document.querySelector('.shop-install').textContent), '冲突后可重新选择另存副本');
     w.document.querySelector('.shop-install').click();
     w.__catcardShopRecv(rid, '1', '!!!', '');
@@ -506,6 +510,45 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     const names = D.listDecks().map(d => d.name);
     ok(names.indexOf('并发一号') >= 0 && names.indexOf('并发二号') >= 0, '两副都安装进牌库');
     ok(!S._state.errors.conca && !S._state.errors.concb, '两副都无错误');
+  }
+
+  console.log('== 12. 旧安装包 404：只恢复同一来源，重试一次，支持取消');
+  {
+    const bytes = await makePack({name:'恢复测试'});
+    const entry = { ...catalog.decks[0], id:'recover', name:'恢复测试', version:'1.0.0',
+      pack:'packs/recover/1.0.0.zip', size:bytes.length, sha256:hashOf(bytes) };
+    let current = entry, calls = [], mode = 'ok', held;
+    w.CatCard.shopFetch = (id,url) => {
+      const path = url.slice(baseUrl.length).split('?')[0]; calls.push(path);
+      const send = data => w.__catcardShopRecv(id,'1',Buffer.from(data).toString('base64'),'');
+      if (path === 'catalog.json') {
+        if (mode === 'hold') { held=id; return; }
+        return send(JSON.stringify({format:1,decks:[current]}));
+      }
+      if (mode === 'ok' && path === 'packs/recover/2.0.0.zip') return send(bytes);
+      w.__catcardShopRecv(id,'0','','网络错误 404');
+    };
+    w.document.querySelector('.shop-refresh').click();
+    await waitFor(()=>!S._state.syncing, '载入旧地址');
+    w.document.querySelector('[data-shop-toggle="recover"]').click();
+    const install = () => w.document.querySelector('[data-shop-install="recover"]').click();
+    const installed = () => D.listDeckSummaries().filter(d=>d.storeId==='recover');
+    calls=[]; mode='hold'; install();
+    await waitFor(()=>held, '等待 404 后清单');
+    w.document.querySelector('[data-shop-cancel]').click();
+    await waitFor(()=>!S._state.busy,'中断恢复');
+    ok(!installed().length && !S._state.errors.recover && calls.length===2,'取消后不再重试或写入');
+    calls=[]; mode='missing'; install();
+    await waitFor(()=>!S._state.busy,'重复 404 结束');
+    ok(calls.join(',')===[entry.pack,'catalog.json',entry.pack].join(',') && /仍不可用/.test(S._state.errors.recover),'连续 404 只重新取一次清单并重试一次');
+    current={...entry,version:'2.0.0',pack:'packs/recover/2.0.0.zip'};
+    calls=[]; mode='ok'; install();
+    await waitFor(()=>!S._state.busy,'新地址安装完成');
+    ok(calls.join(',')===[entry.pack,'catalog.json',current.pack].join(',') && installed().length===1 && installed()[0].storeVersion==='2.0.0','原生 404 仅按原 ID 取新版包并安装一次');
+    w.document.querySelector('[data-shop-toggle="recover"]').click();
+    calls=[]; mode='missing'; current={...current,id:'different'}; install();
+    await waitFor(()=>!S._state.busy,'原 ID 下架');
+    ok(calls.length===2 && /下架/.test(S._state.errors.recover) && installed().length===1,'同名异 ID 不替换，旧牌组保留');
   }
 
   console.log('\n----------------------------------------');

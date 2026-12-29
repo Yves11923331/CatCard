@@ -188,7 +188,7 @@ public final class ShopDownloads {
         return false;
     }
 
-    // 下载中返回收到的字节数；-1 完成、-2 失败或取消、-3 等待网络或系统重试。
+    // 下载中返回收到的字节数；-1 完成、-2 失败或取消、-3 等待网络或系统重试、-404 地址失效。
     @JavascriptInterface public synchronized long status(String path) {
         if (!allowed(path)) return -2;
         long id = jobs.getLong(path, -1);
@@ -198,7 +198,10 @@ public final class ShopDownloads {
             int state = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             long n = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long size = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-            if (size > MAX || n > MAX || state == DownloadManager.STATUS_FAILED) return -2;
+            if (state == DownloadManager.STATUS_FAILED) {
+                return c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)) == 404 ? -404 : -2;
+            }
+            if (size > MAX || n > MAX) return -2;
             if (state == DownloadManager.STATUS_SUCCESSFUL) return -1;
             if (state == DownloadManager.STATUS_PAUSED) return -3;
             return Math.max(0, n);
