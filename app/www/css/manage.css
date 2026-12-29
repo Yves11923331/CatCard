@@ -1,0 +1,129 @@
+/* 牌组管理：同一组牌面与序号，在清单和三列宫格之间切换。 */
+#lib-deck {
+  --mg-gutter: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+}
+#lib-deck [hidden] { display: none !important; }
+#lib-deck .mg-head, .mg-bar, .mg-tools, .mg-search {
+  display: flex; align-items: center; flex: none;
+}
+#lib-deck .mg-head {
+  padding-inline: 4px 10px !important; gap: 0;
+  background: var(--paper) !important;
+}
+#lib-deck :is(.mg-head, .mg-tools, .mg-bar, .deck-card) button {
+  display: inline-flex; justify-content: center; align-items: center;
+  background: none; border: 0; color: var(--ink-2); padding: 0; margin: 0;
+  font: inherit; font-size: 14px; font-weight: 550; cursor: pointer;
+  min-width: 44px; min-height: 44px; border-radius: 10px;
+}
+#lib-deck :is(.mg-head, .mg-tools, .mg-bar) button:active { opacity: .62; }
+#lib-deck .mg-head .lib-title {
+  flex: 1; min-width: 0; font-size: 17px !important; gap: 6px;
+  justify-content: flex-start; padding-right: 8px; color: var(--ink);
+}
+.mg-head .lib-title span, .mg-caption :is(b,span,p) {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mg-head .lib-title svg { flex: none; width: 15px; color: var(--ink-2); }
+.mg-bar { gap: 12px; padding: 14px var(--mg-gutter) 0; }
+.mg-search {
+  flex: 1; min-width: 0; height: 40px; gap: 7px;
+  padding: 0 12px; background: var(--fill); color: var(--ink-2); border-radius: 12px;
+}
+.mg-search svg { flex: none; }
+.mg-search:focus-within { box-shadow: inset 0 0 0 1px var(--ink-2); }
+#lib-deck #deck-search {
+  flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0;
+  font: inherit; font-size: 13.5px; color: var(--ink); background: transparent; outline: none;
+}
+#deck-search::placeholder { color: var(--ink-2); opacity: .85; }
+#lib-deck .mg-bar button.mg-primary {
+  min-height: 44px; padding: 0 14px; border-radius: 12px; gap: 4px;
+  background: var(--ink); color: var(--paper); white-space: nowrap;
+}
+#lib-deck .mg-primary:disabled { opacity: .4; cursor: default; }
+.mg-tools { height: 56px; padding: 0 calc(var(--mg-gutter) - 6px) 0 var(--mg-gutter); }
+.mg-tools strong { font-weight: 650; font-size: 15px; margin-right: auto; }
+.mg-tools small {
+  font-size: 11px; color: var(--ink-2); line-height: 1.5;
+  background: var(--fill); padding: 4px 7px; border-radius: 7px;
+}
+.mg-tools small:empty { display: none; }
+#lib-deck #btn-deck-select { color: var(--ink); }
+#lib-deck .mg-scroll {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none;
+  padding: 0 var(--mg-gutter) calc(110px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.mg-empty { padding: 40px 0 24px; color: var(--ink-2); text-align: center; font-size: 14px; }
+#lib-deck .deck-add { background: var(--fill) !important; }
+#lib-deck .deck-card {
+  min-width: 0; border: none !important; background: var(--paper) !important;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+/* 旧的 .grid-tile:active 会强制缩放，导致拖动时无法跟手。 */
+#lib-deck .deck-card:active { transform: none !important; }
+#lib-deck .deck-card:not(.is-lift):active .mg-open { background: var(--line); }
+.mg-face { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#lib-deck .deck-card .mg-open { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; }
+#lib-deck .mg-open:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+.mg-caption, .mg-mark, #lib-deck .deck-card .mg-handle { display: none; }
+#lib-deck .mg-selecting .mg-mark {
+  display: grid; place-items: center; position: absolute; left: 7px; top: 7px; z-index: 3;
+  width: 23px; height: 23px; border-radius: 50%; border: 1px solid var(--ink-3);
+  background: var(--paper); color: transparent;
+}
+#lib-deck .mg-selecting .mg-picked .mg-mark { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+#lib-deck .mg-picked .mg-open { box-shadow: inset 0 0 0 2px var(--ink); }
+
+/* 清单：序号不压图，长标题、关键词和摘要均不撑宽。 */
+#lib-deck .mg-list {
+  grid-template-columns: minmax(0,1fr) !important; gap: 0 !important; border-top: 1px solid var(--line);
+}
+#lib-deck .mg-list .deck-card {
+  aspect-ratio: auto; height: 94px; flex-direction: row; align-items: center; gap: 11px;
+  text-align: left; border-radius: 0 !important; box-shadow: none !important;
+  border-bottom: 1px solid var(--line) !important;
+}
+#lib-deck .mg-list .dc-no {
+  position: static; flex: none; min-width: 15px; font-size: 12px; font-weight: 450;
+  color: var(--ink-2) !important; text-shadow: none; font-variant-numeric: tabular-nums;
+}
+.mg-list .mg-face {
+  --card-w: 44px; --card-h: 66px;
+  position: relative; flex: none; width: var(--card-w); height: var(--card-h);
+  border-radius: 3px; box-shadow: 0 2px 6px #11172014;
+}
+.mg-list .mg-face .tcard-face { border-width: .5px !important; border-radius: 3px !important; }
+.mg-list .mg-caption { display: block; min-width: 0; flex: 1; }
+.mg-caption > div { display: flex; align-items: center; gap: 8px; }
+.mg-caption b { font-size: 16px; font-weight: 650; }
+.mg-caption span {
+  flex: none; max-width: 46%; color: var(--ink-2); font-size: 11.5px;
+  border-radius: 6px; padding: 2px 6px; background: var(--fill);
+}
+.mg-caption p { margin: 7px 0 0; font-size: 12.5px; color: var(--ink-2); }
+#lib-deck .mg-list:not(.mg-locked) .deck-card .mg-handle {
+  display: inline-flex; position: relative; z-index: 5; flex: none;
+  height: 72px; touch-action: none; cursor: grab; color: var(--ink-2);
+}
+.mg-handle svg { stroke-width: 3; pointer-events: none; }
+#lib-deck .mg-list.mg-selecting .mg-mark { position: static; flex: none; margin-right: 6px; }
+#lib-deck .mg-list .mg-picked { background: var(--fill) !important; }
+#lib-deck .mg-list .mg-picked .mg-open { box-shadow: none; }
+.mg-list .deck-slot { aspect-ratio: auto; }
+#lib-deck .deck-grid .deck-card.is-lift { box-shadow: 0 10px 32px #12181e38 !important; }
+@media (max-width: 360px) {
+  #lib-deck { --mg-gutter: 12px; }
+  #lib-deck .mg-head .lib-title { font-size: 15px !important; }
+  .mg-bar, .mg-search, .mg-caption > div, #lib-deck .mg-list .deck-card { gap: 6px; }
+  .mg-search { padding: 0 8px; }
+  #lib-deck #deck-search { font-size: 12px; }
+  #lib-deck .mg-bar button.mg-primary { padding-inline: 10px; }
+  .mg-tools strong { font-size: 14px; }
+  .mg-tools small { padding: 3px 5px; font-size: 10px; }
+  .mg-caption b { font-size: 15px; }
+  .mg-caption span { font-size: 11px; padding-inline: 4px; }
+}

@@ -122,18 +122,19 @@ function makeIdb() {
   return fake;
 }
 
-const sources = ['idb.js', 'random.js', 'data.js', 'io.js'].map(name => {
+const sources = ['idb.js', 'random.js', 'data.js', 'io.js', 'shop.js'].map(name => {
   const filename = path.join(__dirname, '..', 'www', 'js', name);
   return new vm.Script(fs.readFileSync(filename, 'utf8'), { filename });
 });
 
-async function boot(storage, idb, payload) {
+async function boot(storage, idb, payload, builtins) {
   const toasts = [];
   const confirms = [];
   const toastSnapshots = [];
   const w = vm.createContext({
     localStorage: storage,
     indexedDB: idb,
+    MoKaBuiltinDecks: builtins,
     // 忽略故意触发的配额错误日志；测试自身的断言会输出完整栈。
     console: { ...console, error() {} },
     crypto: webcrypto,
@@ -404,6 +405,89 @@ async function testPaper() {
   assert.equal(reopened.data.findDeck(copy.id).backImage, GIF);
 }
 
+async function testCardRadius() {
+  const storage = makeStorage(), idb = makeIdb();
+  storage.setItem('moka.cardRadius', '0');
+  storage.setItem(MAIN, JSON.stringify([
+    {id:'old', name:'旧副', cards:[]}, {id:'saved', name:'已设', cardRadius:16, cards:[]}
+  ]));
+  const {data} = await boot(storage, idb, null, [{key:'test', name:'内置', cardRadius:0, cards:[]}]);
+  assert.equal(data.findBuiltinDeck('test').cardRadius, 0);
+  assert.equal(data.cardRadiusOf(data.findDeck('old')), 0);
+  assert.equal(data.findDeck('saved').cardRadius, 16);
+  for (const [v, r] of [[undefined,8],[null,8],['',8],[false,8],[NaN,8],['5.5',6],[-4,0],[0,0],[33,20]]) {
+    assert.equal(data.normalizeCardRadius(v), r);
+  }
+  const made = data.createDeck('新副');
+  assert.equal(made.cardRadius, 8);
+  assert.equal(data.importDeck({name:'旧包', cards:[]}).cardRadius, 8);
+  data.setDeckBack(made.id, {cardRadius:'0'});
+  data.setDeckBack(made.id, {edge:false});
+  assert.equal(data.listDeckOverviews().find(d => d.id === made.id).cardRadius, 0);
+  const copy = data.cloneDeck(made.id);
+  data.setDeckBack(made.id, {cardRadius:12.7});
+  assert.equal(data.findDeck(copy.id).cardRadius, 0);
+  assert.equal((await data.flushPersist()).ok, true);
+  storage.setItem('moka.cardRadius', '17');
+  const reopened = (await boot(storage, idb)).data;
+  assert.equal(reopened.findDeck('old').cardRadius, 0, '旧副迁移落盘后不再跟随旧键');
+  assert.equal(reopened.findDeck(made.id).cardRadius, 13);
+  assert.equal(reopened.findDeck(copy.id).cardRadius, 0);
+}
+
+async function testStoreRadius() {
+  const storage = makeStorage(), idb = makeIdb();
+  const {data, w, io} = await boot(storage, idb);
+  const hash = w.MoKa.shop._deckFingerprint;
+  const entry = {id:'test', version:'1.0'};
+  const pack = {name:'商店', cards:[{name:'甲'}], cardRadius:0, backEdge:false, faceEdge:true,
+    paper:{finish:'game',mode:'custom',color:'#112233',depth:0,gloss:75}};
+  const manifest = io.buildZipManifest_(pack, () => {});
+  w.MoKa.shop._validManifest(manifest);
+  const {decks} = await io.hydrateManifest_(manifest, () => {});
+  data.saveStoreDeck(decks[0], entry, {}, hash);
+  const installed = data.listDecks()[0];
+  assert.equal(installed.cardRadius, 0);
+  assert.equal(installed.backEdge, false);
+  assert.equal(installed.faceEdge, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(installed.paper)), pack.paper);
+  assert.equal(data.storeDeckChanged(installed, hash), false);
+  assert.equal(data.storeDeckChanged({...installed, cardRadius:8}, hash), true);
+  await data.flushPersist();
+
+  // 模拟升级前：没有圆角字段的旧八位内容指纹，另有一副被用户改过名称。
+  const old = readMeta(storage)[0];
+  delete old.cardRadius;
+  old.storeHash = hash(old);
+  assert.match(old.storeHash, /^[a-f0-9]{8}$/);
+  storage.setItem(MAIN, JSON.stringify([old, {...old, id:'other', storeId:'other', name:'本机改名', cards:[]}]));
+  storage.setItem('moka.cardRadius', '15');
+  const reopened = await boot(storage, idb), D = reopened.data, fingerprint = reopened.w.MoKa.shop._deckFingerprint;
+  const live = D.findDeck(old.id);
+  assert.equal(live.cardRadius, 15);
+  assert.equal(D.storeDeckChanged(live, fingerprint), false, '迁移非默认圆角不等于改过');
+  assert.equal(D.storeDeckChanged(D.findDeck('other'), fingerprint), true, '迁移不抹除原有修改');
+  D.setUseRev(old.id, true);
+  const update = (src, version, modified = false) => D.saveStoreDeck(src, {...entry, version}, {
+    managed:true, newer:true, modified, deckId:old.id, version:live.storeVersion
+  }, fingerprint);
+  update(old, '1.1');
+  assert.equal(live.cardRadius, 15, '原地更新旧包未指定圆角，保留迁移值');
+  update({...pack, faceEdge:false, paper:{...pack.paper, gloss:0}}, '1.2');
+  assert.equal(live.cardRadius, 0);
+  assert.equal(live.faceEdge, false);
+  assert.equal(live.paper.gloss, 0);
+  assert.equal(live.useRev, true);
+  D.setDeckBack(old.id, {cardRadius:8});
+  assert.equal(D.storeDeckChanged(live, fingerprint), true);
+  assert.throws(() => update(pack, '1.3'), /下载期间牌组已修改/);
+  update(pack, '1.3', true);
+  assert.equal(live.cardRadius, 8, '另存新版不覆盖本机圆角');
+  assert.equal(live.storeId, undefined);
+  assert.equal(D.listDecks().find(d => d.storeId === entry.id).cardRadius, 0);
+  assert.equal((await D.flushPersist()).ok, true);
+}
+
 async function testImport(route, outcome) {
   const storage = makeStorage();
   const idb = makeIdb();
@@ -477,9 +561,9 @@ async function testMaterialImport(format) {
   w.Uint8Array = Uint8Array;
   const target = data.createDeck('本地');
   const own = { finish: 'game', mode: 'auto', color: '#aabbcc', sample: { color: '#112233' }, depth: 0, gloss: 99 };
-  data.setDeckBack(target.id, { template: 'lovearmour', edge: false, faceEdge: false, paper: own, useRev: true });
+  data.setDeckBack(target.id, { template: 'lovearmour', edge: false, faceEdge: false, paper: own, cardRadius:17, useRev: true });
   await data.flushPersist();
-  const source = { ...deck('玻璃'), backEdge: true, faceEdge: false, useRev: false,
+  const source = { ...deck('玻璃'), backEdge: true, faceEdge: false, useRev: false, cardRadius:0,
     paper: { finish: 'crystal', mode: 'auto', color: '#abcdef', depth: 78, gloss: 0, sample: { color: '#445566' } } };
   const importFile = async (item, id, raw = false) => {
     let bytes;
@@ -501,6 +585,10 @@ async function testMaterialImport(format) {
   assert.deepEqual(local().paper, own);
   assert.equal(local().backEdge, false, '追加旧包不能打开原先关闭的立体牌背');
   assert.equal(local().faceEdge, false);
+  assert.equal(local().cardRadius, 17);
+  await importFile({app:'moka', kind:'moka-deck-v1', deck:{name:'部分工艺', cards:[], paper:{gloss:0}}}, target.id, true);
+  assert.deepEqual(local().paper, {...own, gloss:0}, '部分工艺只覆盖文件明确指定的字段');
+  assert.equal(local().cardRadius, 17);
   let changes = 0;
   data.subscribe(() => changes++);
   await importFile(source, target.id);
@@ -508,11 +596,24 @@ async function testMaterialImport(format) {
   assert.equal(local().backEdge, true);
   assert.equal(local().faceEdge, false);
   assert.equal(local().useRev, true);
+  assert.equal(local().cardRadius, 0);
   assert.equal(changes, 1, '追加卡牌和套用材质一起提交');
   assert.match(confirms.at(-1).sub, /玻璃/);
+  assert.match(confirms.at(-1).sub, /圆角 0px/);
   source.backImage = GIF;
   await importFile(source, target.id);
   assert.deepEqual(local().paper, source.paper, '替换牌背时保留文件的取色值');
+  if (format === 'JSON') {
+    const broken = {name:'旧机占位',backImage:'idb:old',cards:[{name:'旧卡',image:'ls:lost',imageHi:'idb:hd'}]};
+    const exported = JSON.parse(io.buildSingleJson_(broken)).deck;
+    assert.equal(exported.backImage,null);assert.equal(exported.cards[0].image,null);assert.equal(exported.cards[0].imageHi,null);
+    assert.equal(broken.backImage,'idb:old');assert.equal(broken.cards[0].image,'ls:lost');
+    const before = local();
+    const raw = {app:'moka',kind:'moka-deck-v1',deck:broken};
+    w.LotFile.getImportBinaryBase64=()=>Buffer.from(JSON.stringify(raw)).toString('base64');
+    toasts.length=0;io.importTo(target.id);await waitFor(()=>toasts.length,'旧包未反馈');
+    assert.match(toasts[0],/未导入/);assert.deepEqual(local(),before);assert.equal(data.findDeck(target.id).backImage,GIF);
+  }
   await importFile({ ...source, useRev: true });
   await importFile({app:'moka',kind:'moka-decks-v1', decks:[{name:'整库',cards:[],paper:own}]}, target.id, true);
   const reopened = (await boot(storage, idb)).data.listDecks();
@@ -521,6 +622,7 @@ async function testMaterialImport(format) {
   assert.equal(reopened[1].backEdge, true);
   assert.equal(reopened[1].faceEdge, false);
   assert.equal(reopened[1].useRev, true);
+  assert.equal(reopened[1].cardRadius, 0);
   assert.equal(reopened[1].backImage, GIF);
   assert.equal(reopened[1].cards[0].image, PNG);
   assert.equal(reopened[2].backEdge, true);
@@ -540,13 +642,13 @@ async function testPortableDeck() {
     { finish:'crystal', mode:'auto', depth:32, gloss:60, color:'#ccddaa', sample:{color:'#778899'} }
   ];
   const snapshot = d => JSON.parse(JSON.stringify({
-    name:d.name, paper:d.paper, backImage:d.backImage, backTemplate:d.backTemplate, backColor:d.backColor,
+    name:d.name, paper:d.paper, cardRadius:d.cardRadius, backImage:d.backImage, backTemplate:d.backTemplate, backColor:d.backColor,
     hiRes:d.hiRes, backEdge:d.backEdge, faceEdge:d.faceEdge, useRev:d.useRev, manual:d.manual,
     cards:d.cards.map(({id,...card}) => ({ ...card, image:card.image || null, imageHi:card.imageHi || null }))
   }));
   for (const [i,paper] of cases.entries()) {
     const src = data.importDeck({
-      name:'往返 '+i, paper, manual, backImage:i === 0 ? null : GIF, backTemplate:i === 0 ? 'lovearmour' : null,
+      name:'往返 '+i, paper, manual, cardRadius:[0,8,20][i], backImage:i === 0 ? null : GIF, backTemplate:i === 0 ? 'lovearmour' : null,
       backColor:'#19352f', hiRes:true, useRev:i !== 1, backEdge:i !== 0, faceEdge:i !== 2,
       cards:[
         {name:'第一张', image:PNG, imageHi:GIF, nameFont:'kai', nameVy:82, kwVy:17, keyword:'逆位', meaning:'第一行\n第二行'},
@@ -642,6 +744,8 @@ async function testFallbackRescue() {
 }
 
 const cases = [
+  ['牌组圆角：旧全局键、内置、新建、概览、克隆与冷启动', testCardRadius],
+  ['商店圆角：安装、旧指纹迁移、原地更新和本机修改保护', testStoreRadius],
   ['主记录读失败只读、损坏后保护残档引用',testRescueGc],
   ['兜底图缺失或主记录丢失时恢复备份',testFallbackRescue],
   ['三种材质跨存储 JSON 和 ZIP 逐字段往返', testPortableDeck],

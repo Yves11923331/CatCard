@@ -378,38 +378,6 @@
       '</div>';
   }
 
-  /* 2026-09-20：又下架过一个内置牌背模板，画它的那几个函数全删了。 */
-
-
-
-
-  /* 牌背**缩略**（牌库的牌盒缩略背 / 选牌台的小牌背共用）：
-       跟着这副牌组自己的模板走 —— 盾印(aegis) / 三爻(guax) / 里程线(hero) 直接画那套图；
-       其它模板（8 个通用纹）是叠层纹，保持 ✦ + 外层 CSS 的老样子。
-     ★ 2026-09-20 修：这两处以前都**写死 ✦**，于是内置的划杠/盾印在缩略图上全丢了
-       （牌库的牌盒、选牌台的小背都变成一颗星）——用户报的"没有同步他们自己的牌背"。 */
-  // 缩略背要不要用"用户自己放的图"：看设置页那个开关（默认 own＝用）
-  function thumbOwnImg(deck) {
-    if (!deck || !deck.backImage) return null;
-    var mode = 'own';
-    try {
-      var D0 = global.MoKa && global.MoKa.data;
-      if (D0 && D0.getThumbBack) mode = D0.getThumbBack();
-    } catch (e) {}
-    return mode === 'default' ? null : deck.backImage;
-  }
-  /* ★★ 2026-10-05：内置牌背模板**只在这一张表里登记**。
-     用户报过「主页底部栏的牌背 / 牌盒的牌背没同步更新」—— 根因就是这份名单原来在**四个地方各写了一遍**
-     （缩略背分派、两个"有没有自己的设计"的判断、大背分派），加新模板漏一处就掉回兜底 ✦。
-     以后加内置牌背：① 这里加一行；② 写 xxxBackSVG/Inner；③ ui.js 末尾导出；
-     ④ library.js 的 BACK_TPL 登记（校验器会查那张表）。 */
-
-  // 这几处缩略背"有没有自己的设计"（图片或内置模板）—— 用来决定还要不要画 ✦/▶
-  function backThumbHasDesign(deck) {
-    const DD = global.MoKa && global.MoKa.data;
-    return !!(thumbOwnImg(deck) || (DD && DD.builtinBackSvg(deck && deck.backTemplate)));
-  }
-
   /* art（内置符号语言的六爻/骨架）包成一段内联 <svg> —— 牌面和**牌组页缩略卡**共用。
      属性与 faceHTML 里那个完全一致（24×24、currentColor、1.8 描边）。
      ★ 2026-09-21：牌组页原先只认 symbolImg，于是 Aegis 那副的缩略卡中间是空的（用户截图报的）。 */
@@ -419,14 +387,19 @@
                 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + a + '</svg>') : '';
   }
 
+  // 牌盒、牌堆和选牌台共用：牌组自己的图优先，其次是内置模板，最后才画 ✦/▶。
+  function thumbOwnImg(deck) { return deck?.backImage || null; }
   function backThumbHasImg(deck) { return !!thumbOwnImg(deck); }
+  function thumbTemplate(deck) { return global.MoKa.data?.builtinBackSvg(deck?.backTemplate); }
+  function backThumbHasTpl(deck) { return !thumbOwnImg(deck) && !!thumbTemplate(deck); }
+
   /* ---------- 内联 CSS 里 url('…') 的统一安全化（2026-10-15）----------
      为什么不能只 esc：url() 是**单引号**包裹的，而 esc 把 ' 变成 &#39; ——
      HTML 解析属性值时会把它**还原成裸单引号**，于是 url(' 提前闭合，
      后面的内容直接变成 CSS 声明（背景图被换成任意 url / 覆盖别的属性）。
      合法值（data:image/…;base64,… 与 blob:）里本来就不含单引号，
      所以把 ' 换成 %27 对任何正常牌背图都是**零影响**，只让恶意串失效。
-     ★ 三处调用：backThumbStyle / backThumbImg / backHTML —— 以后再加内联 url 也走这里。 */
+     ★ 三处调用：backThumbStyle / pileBackHTML / backHTML —— 以后再加内联 url 也走这里。 */
   function cssUrl(v) { return esc(String(v == null ? '' : v).replace(/'/g, '%27')); }
   // 供两张桌子的网格根节点设置 CSS 变量；不是 HTML 属性，不能二次实体转义。
   function backThumbUrl(deck, src = thumbOwnImg(deck)) {
@@ -437,29 +410,20 @@
     return img ? ("background-image:url('" + cssUrl(img) + "');background-size:cover;background-position:center") : '';
   }
 
-  function backThumbInner(deck, tplCls, markCls) {
+  function backThumbInner(deck, tplCls, markCls, active = false) {
     // ★ 有自己放的牌背图 → 只画图，不再往图上压一颗 ✦（和 backHTML 同一个规矩）
     if (thumbOwnImg(deck)) return '';
-    const t = deck && deck.backTemplate;
-    const DD = global.MoKa && global.MoKa.data;
-    const bsvg = DD && DD.builtinBackSvg(t);
+    const bsvg = thumbTemplate(deck);
     if (bsvg) return '<div class="' + (tplCls || 'dbb-tpl') + '">' + bsvg + '</div>';
-    return '<span class="' + (markCls || 'dbb-mark') + '">✦</span>';
+    return '<span class="' + (markCls || 'dbb-mark') + '">' + (active ? '▶' : '✦') + '</span>';
   }
-  /* 缩略背的"图片层"：选牌台那种外层 background 带 !important 的地方，
-     内联 background-image 会被压掉（牌盒踩过这个坑）——所以图片单独做一层子元素。 */
-  function backThumbImg(deck, cls) {
+  // 牌堆的图单独放在子元素上，不被外层背景覆盖。
+  function pileBackHTML(deck, active) {
     const img = thumbOwnImg(deck);
-    if (!img) return '';
-    return '<span class="' + (cls || 'tc-img') + '" style="background-image:url(\'' +
+    if (!img) return backThumbInner(deck, 'ps-tpl', 'ps-mark', active);
+    return '<span class="ps-img" style="background-image:url(\'' +
       cssUrl(img) + '\')"></span>';
   }
-  function backThumbHasTpl(deck) {
-    const t = deck && deck.backTemplate;
-    const DD = global.MoKa && global.MoKa.data;
-    return !!(!thumbOwnImg(deck) && DD && DD.builtinBackSvg(t));
-  }
-
   /* ============================================================
    * 牌堆栏 · 一摞牌（占卜桌 / 周易页共用；2026-10-20 重构）
    * ------------------------------------------------------------
@@ -501,6 +465,14 @@
     return '#' + f(0) + f(2) + f(4);
   }
 
+  // 圆角跟着来源牌组走。只在各自的外壳上设值，让正背面、纸边和侧壁一起继承。
+  function cardRadiusPx(deck) {
+    return global.MoKa.data.cardRadiusOf(deck) + 'px';
+  }
+  function setCardRadius(el, deck) {
+    el.style.setProperty('--card-r', cardRadiusPx(deck));
+  }
+
   function pileDepth(left) {
     const n = Math.max(0, Math.floor(Number(left) || 0));
     if (n <= 1) return 0;      // 0 / 1 张：一张牌没有厚度
@@ -529,10 +501,7 @@
         ' data-depth="' + depth + '"' + tintStyle + '>' +
       layers +
       '<div class="ps-face">' +
-        // ★ 2026-09-20 统一：桌上这一摞也跟牌背走（自己的图 > 内置模板 > ✦/▶）
-        backThumbImg(d, 'ps-img') +
-        (backThumbHasTpl(d) ? backThumbInner(d, 'ps-tpl', 'ps-mark') : '') +
-        (backThumbHasDesign(d) ? '' : '<span class="ps-mark">' + (active ? '▶' : '✦') + '</span>') +
+        pileBackHTML(d, active) +
         (d.backEdge === false ? '' : paperHTML(d.paper, true)) +
       '</div>' +
       '<span class="ps-left" aria-hidden="true">' + left + '</span>' +
@@ -1151,7 +1120,7 @@
       });
       mask.querySelector('.btn-cancel').addEventListener('click', function () { mask.remove(); resolve(null); });
       mask.addEventListener('click', function (e) { if (e.target === mask) { mask.remove(); resolve(null); } });
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit(); });
       root().appendChild(mask);
       setTimeout(function () { input.focus(); }, 60);
     });
@@ -1163,7 +1132,7 @@
     const fallback = { color: /^#[0-9a-f]{6}$/i.test(back.color) ? back.color : '#ebdfca' };
     if (!back.image) {
       const presets = {
-        lovearmour: '#2e5449', psycho: '#ebdec5', xiangchao: '#e6d8ce', guax: '#272c34'
+        lovearmour: '#2e5449', psycho: '#102e36', xiangchao: '#e6d8ce', guax: '#272c34'
       };
       const stock = Object.prototype.hasOwnProperty.call(presets, back.template) && presets[back.template];
       done(stock ? { color: stock } : fallback);
@@ -1248,10 +1217,9 @@
     effNameVy: effNameVy, wrapPosStyle: wrapPosStyle, hPct: hPct, hStyle: hStyle,
     // ★ 2026-10-11「鲸造」编辑器：样式实况预览（与台面共用 chipHTMLFor，唯一真源）
     previewChip: previewChip,
-    thumbOwnImg, backThumbInner: backThumbInner, backThumbHasTpl: backThumbHasTpl, backThumbImg: backThumbImg,
-    backThumbHasDesign: backThumbHasDesign,
+    thumbOwnImg, backThumbInner, backThumbHasTpl,
     // ★ 牌堆栏：占卜桌 + 周易页共用同一份渲染（2026-10-20）
-    pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML,
+    setCardRadius, pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML,
     mixWhite: mixWhite,
     backThumbStyle: backThumbStyle, backThumbHasImg: backThumbHasImg, artSVG: artSVG,
     // 编辑页图片滤镜的实时更新与台面共用同一份映射

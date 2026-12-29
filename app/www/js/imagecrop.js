@@ -3,6 +3,7 @@
  * ------------------------------------------------------------
  * 用法:
  *   MoKa.imagecrop.open({ onDone(dataURL|null) })   // 默认牌面 2:3；头像传 avatar: true
+ *   MoKa.imagecrop.open({ cloth: true, onDone(canvas|null) })  // 方形原稿交给绒布处理器，避免重复压缩
  *     → 弹系统选图 → 全屏裁剪(可拖拽/双指缩放, 固定比例)
  * ------------------------------------------------------------
  * 依赖: js/cropper.min.js + css/cropper.min.css (本地)
@@ -72,7 +73,8 @@
   function open(opts) {
     opts = opts || {};
     const avatar = opts.avatar === true;
-    const ratio = avatar ? 1 : (opts.ratio || CARD_RATIO);
+    const cloth = opts.cloth === true;
+    const ratio = avatar || cloth ? 1 : (opts.ratio || CARD_RATIO);
     const onDone = opts.onDone || function () {};
 
     // 1. 选图
@@ -87,7 +89,7 @@
       inp.remove();
       if (!f) { onDone(null); return; }
       const rd = new FileReader();
-      rd.onload = function () { startCrop(rd.result, ratio, onDone, avatar); };
+      rd.onload = function () { startCrop(rd.result, ratio, onDone, avatar, cloth); };
       rd.onerror = function () { UI.toast('读取图片失败'); onDone(null); };
       rd.readAsDataURL(f);
     });
@@ -97,7 +99,7 @@
   /* 当前正在开着的裁剪器（同一时刻只有一个）。系统返回键通过它"取消"这次裁剪。 */
   var activeCancel = null;
 
-  function startCrop(src, ratio, onDone, avatar) {
+  function startCrop(src, ratio, onDone, avatar, cloth) {
     const root = document.getElementById('overlay-root');
 
     // 遮罩 + 裁剪框(iframe 无需; 全屏)
@@ -116,6 +118,7 @@
       '</div>';
     root.appendChild(mask);
     if (avatar) mask.querySelector('.crop-hint').textContent = '头像 · 拖动或双指缩放';
+    if (cloth) mask.querySelector('.crop-hint').textContent = '桌布 · 拖动或双指缩放';
 
     const img = mask.querySelector('#crop-image');
     const holder = mask.querySelector('.crop-holder');
@@ -191,11 +194,11 @@
         if (!cropper) { UI.toast('裁剪器尚未就绪，请稍候'); return; }
         let out = null, hiOut = null;
         try {
-          const ow = avatar ? 256 : outWidth();
+          const ow = cloth ? 1024 : avatar ? 256 : outWidth();
           const oh = Math.round(ow / ratio);
           const canvas = getCroppedCanvas(cropper, ow, oh);
           if (!canvas) { UI.toast('生成失败：裁剪结果为空'); return; }
-          out = canvas.toDataURL('image/jpeg', 0.90);
+          out = cloth ? canvas : canvas.toDataURL('image/jpeg', 0.90);
           if (!out || out === 'data:,') { UI.toast('生成失败：输出为空'); return; }
           /* 高清大图已取消（见上面 HI_W 的说明）：output 就是最终牌面，查看器够用。 */
         } catch (e) {

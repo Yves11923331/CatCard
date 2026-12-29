@@ -1,0 +1,75 @@
+/* 顶栏两侧保留 44px 热区；长牌组名只在副标题里截断。 */
+#lib-back .lib-head { gap: 4px; }
+#lib-back .lib-head .btn-mini { width: 68px; flex: none; }
+#lib-back #btn-back-home2 { padding: 0 !important; gap: 2px; justify-content: flex-start !important; }
+#lib-back #btn-back-save { justify-content: flex-end !important; color: var(--ink) !important; }
+#lib-back .lib-head .lib-title {
+  text-align: center; font-size: 16px !important; line-height: 20px;
+}
+#lib-back .lib-title small {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  color: var(--ink-2); font-size: 11.5px; line-height: 17px; font-weight: 500;
+}
+
+/* 上下排版时预览和设置一起滚动；横屏分栏时预览留在左侧。 */
+#lib-back .bk-stage {
+  display: grid; grid-template-columns: repeat(2, var(--card-w));
+  align-content: center; row-gap: 5px; padding-block: clamp(24px,5vh,48px) 20px;
+}
+#lib-back .bk-stage > button {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin: 0; padding: 0; min-height: 44px; border: 0; background: none;
+  font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--ink-2);
+}
+#lib-back .bk-stage > button svg { width: 16px; height: 16px; }
+#lib-back #bk-reverse[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
+#lib-back #bk-reverse[aria-pressed="true"]::after {
+  content: ''; position: absolute; width: 16px; height: 2px; border-radius: 2px;
+  background: currentColor; transform: translateY(15px);
+}
+@media (max-height: 639px) {
+  #lib-back .bk-stage { row-gap: 2px; padding-block: 14px 2px; }
+}
+@media (max-height: 610px) and (min-width: 520px) {
+  #lib-back .bk-stage > button { gap: 3px; font-size: 12px; }
+}
+
+/* 缩紧数字和两侧留白，保留 44px 触区。 */
+#lib-back .bk-corners { display: flex; align-items: center; justify-content: space-between; min-height: 64px; }
+#lib-back .bk-corners .stepper {
+  gap: 0; overflow: hidden; border: 1px solid var(--line-hard); border-radius: var(--radius-sm);
+}
+#lib-back .bk-corners .stepper > * { height: 44px; border: 0; border-radius: 0; }
+#lib-back .bk-corners .st-btn { width: 44px; font-size: 18px; }
+#lib-back .bk-corners .st-in { width: 50px; font-size: 15px; font-weight: 500; appearance: textfield; }
+#lib-back .bk-corners .stepper:focus-within { border-color: var(--ink-2); }
+#lib-back .bk-corners .ed-lb,
+#lib-back .bk-prefs .bk-switch > span:first-child { color: var(--ink); font-size: 14px; font-weight: 500; }
+#lib-back .bk-prefs .ed-switch-track { flex: none; }
+
+/* 常用项留在外面，细调展开后仍与编辑器共用滑杆。 */
+#lib-back .bk-prefs { --inset: clamp(6px,3.5vw,20px); }
+#lib-back .bk-corners, #lib-back .bk-prefs .bk-switch, #bk-light summary { padding-inline: var(--inset); }
+#lib-back .bk-corners { border-top: 1px solid var(--line); padding-top: 12px; }
+#bk-light summary {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; list-style: none;
+  color: var(--ink-2); cursor: pointer; font-size: 13px;
+}
+#bk-light summary::-webkit-details-marker { display: none; }
+#bk-current { margin-left: auto; }
+#bk-light summary svg { width: 16px; height: 16px; }
+#bk-light[open] summary svg { transform: rotate(180deg); }
+#bk-light .bk-choices { flex: 1; display: flex; }
+#bk-light .bk-choices button {
+  flex: 1; position: relative; padding: 0; border: none; background: none; min-height: 44px;
+  font-size: 13px; color: var(--ink-2);
+}
+#bk-light .bk-choices .is-sel { color: var(--ink); font-weight: 600; }
+#bk-light .bk-choices .is-sel::after {
+  content: ''; position: absolute; bottom: 6px; left: calc(50% - 7px);
+  width: 14px; height: 2px; border-radius: 1px; background: currentColor;
+}
+#lib-back .bk-prefs #btn-back-default { margin-top: 24px; color: var(--ink-2); font-size: 12px; }
+#lib-back .bk-slider input[type="range"]::-webkit-slider-thumb {
+  width: 16px; height: 16px; margin-top: -6px; background: var(--panel);
+}

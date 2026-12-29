@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """精神分析牌组 · 牌面图外置
-decks/psycho/faces/*.jpg --原字节--> www/assets/deckimg/psycho/*.jpg（含 _back.jpg）
+decks/psycho/faces/ --原字节--> www/assets/deckimg/psycho/（JPG 牌面、JPG 牌背）
 注册表只写相对路径，不内嵌；--check 幂等。
 """
 import os, shutil, sys
@@ -13,7 +13,7 @@ def main(check=False):
     if not os.path.isdir(SRC):
         print('✗ 源图目录不存在：%s' % SRC); return 1
     os.makedirs(DST, exist_ok=True)
-    files = [f for f in sorted(os.listdir(SRC)) if f.lower().endswith('.jpg')]
+    files = [f for f in sorted(os.listdir(SRC)) if f.lower().endswith(('.jpg', '.png'))]
     bad = 0
     for f in files:
         s = os.path.join(SRC, f) 

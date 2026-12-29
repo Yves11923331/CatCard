@@ -115,7 +115,9 @@
       app: 'moka', kind: 'moka-deck-v1', ver: 1, exportedAt: new Date().toISOString(),
       deck: { ...portableDeck(deck), backImage: deck.backImage || null, cards: deck.cards }
     };
-    return JSON.stringify(out);
+    // 即使用户明确继续无图导出，也只在输出中去掉本机引用，不改内存里的原牌。
+    return JSON.stringify(out, (key, value) =>
+      (key === 'backImage' || key === 'image' || key === 'imageHi') && localImageRef(value) ? null : value);
   }
   // UTF-8 文本 → base64（走二进制通道要用）
   function utf8ToB64(str) {
@@ -251,14 +253,16 @@
      两种都不报错，用户以为"导出过就安全了" —— 而导出正是他最后一道保险。
      所以这里给一个明确的判据：**还有标记没补回来就说清楚，别导出一个没有图的空壳。**
      返回 null = 可以导出；返回字符串 = 原因（调用方拿去提示/确认）。 */
+  function localImageRef(value) {
+    return typeof value === 'string' && /^(idb|ls):/.test(value);
+  }
   function unhydratedImages(deck) {
     if (!deck) return 0;
-    const missing = v => typeof v === 'string' && /^(idb|ls):/.test(v);
-    let n = missing(deck.backImage) ? 1 : 0;
+    let n = localImageRef(deck.backImage) ? 1 : 0;
     for (const card of deck.cards || []) {
       if (!card) continue;
-      if (missing(card.image)) n++;
-      if (missing(card.imageHi)) n++;
+      if (localImageRef(card.image)) n++;
+      if (localImageRef(card.imageHi)) n++;
     }
     return n;
   }
@@ -290,7 +294,7 @@
     UI.confirmDialog({
       icon: '↑',
       title: '导出牌组',
-      sub: '将导出「' + deck.name + '」（' + deck.cards.length + ' 张猫卡' + (deck.backImage ? '，含牌背图' : '') + '）为 ' + fmt + '。保留材质、立体开关和正逆位设置。\n文件名：' + buildFileName(deck.name, deck.cards.length, canZip ? 'zip' : 'json'),
+      sub: '将导出「' + deck.name + '」（' + deck.cards.length + ' 张猫卡' + (deck.backImage ? '，含牌背图' : '') + '）为 ' + fmt + '。保留圆角、材质、立体开关和正逆位设置。\n文件名：' + buildFileName(deck.name, deck.cards.length, canZip ? 'zip' : 'json'),
       okText: '保存并分享'
     }).then(function (ok) {
       if (!ok) return;
@@ -457,6 +461,10 @@
   // 追加只接收文件明确给出的外观设定。正逆位规则继续使用当前牌组的设置。
   function appendSettings(cur, deck) {
     const cfg = {};
+    const radius = deck.cardRadius;
+    if (Number.isFinite(radius) || (typeof radius === 'string' && radius.trim() && Number.isFinite(Number(radius)))) {
+      cfg.cardRadius = D.normalizeCardRadius(radius);
+    }
     if (typeof deck.backEdge === 'boolean') cfg.edge = deck.backEdge;
     if (typeof deck.faceEdge === 'boolean') cfg.faceEdge = deck.faceEdge;
     if (deck.backImage) {
@@ -465,7 +473,8 @@
       cfg.color = deck.backColor || '#8a7a3a';
     }
     if (deck.paper && typeof deck.paper === 'object' && !Array.isArray(deck.paper)) {
-      cfg.paper = D.normalizePaper(deck.paper);
+      // 部分旧包只指定材质或厚度。其余选项沿用目标牌组；取色则只跟随实际牌背。
+      cfg.paper = D.normalizePaper({ ...cur.paper, ...deck.paper, sample: deck.paper.sample });
       if (!cfg.image && cfg.paper.mode === 'auto') {
         // 文件没带图片时沿用本地牌背，不能把来源牌背的取色也带过来。
         cfg.paper.sample = D.normalizePaper(cur.paper).sample;
@@ -485,6 +494,7 @@
     }
     if (cfg.edge !== undefined) parts.push('立体牌背' + (cfg.edge ? '开' : '关'));
     if (cfg.faceEdge !== undefined) parts.push('立体牌面' + (cfg.faceEdge ? '开' : '关'));
+    if (cfg.cardRadius !== undefined) parts.push('圆角 ' + cfg.cardRadius + 'px');
     return parts.length ? '整副牌将应用' + parts.join('，') + '。' : '';
   }
 
@@ -506,6 +516,11 @@
         else if (obj.kind === 'moka-deck-v1' && obj.deck && Array.isArray(obj.deck.cards)) decks = [obj.deck];
         else if (obj.kind === 'decks' && Array.isArray(obj.decks) && obj.decks.length) decks = obj.decks; // hydrateZip 输出
         if (!decks || !decks.length) { UI.toast('文件里没有牌组数据'); return; }
+        // 旧备份可能带着另一台设备的图片键；在追加或整库写入之前统一拒绝。
+        if (decks.some(unhydratedImages)) {
+          UI.toast('牌包中有未导出的图片，未导入。请在原设备加载图片后重新导出。', 4000);
+          return;
+        }
 
         // 旧版“整库备份/多组” → 逐个加入为新牌组(续写不覆盖)
         if (decks.length > 1 || obj.kind === 'moka-decks-v1' || obj.multi === true) {

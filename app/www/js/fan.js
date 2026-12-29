@@ -199,9 +199,11 @@
     if(deltas)s.visible.forEach((el,i)=>el.animate([{transform:deltas[i].toString()},{transform:'none'}],
       {composite:'add',duration:100,easing:'ease-out'}));
   }
-  function show(layer) {
+  function show(layer,deck) {
     const s=fans.get(layer), fresh=!openNow(s);
     cancelGesture(s);
+    // 收扇时会克隆 grid，连同当前牌组的圆角一起保留。
+    M.ui.setCardRadius(s.grid,deck);
     if(fresh) s.offset=0;
     s.scene.classList.add('fan-open');
     const progress=endFold(s);

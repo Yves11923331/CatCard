@@ -142,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '415'/.test(setjs), '设置页显示构建号 BUILD = 415');
+    ok(/const BUILD = '423'/.test(setjs), '设置页显示构建号 BUILD = 423');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -156,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '3\.5\.16'/.test(setjs), '版本名 3.5.16（构建号只增不减）');
+    ok(/const VERSION = '3\.6\.3'/.test(setjs), '版本名 3.6.3（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
@@ -316,17 +316,8 @@ function group(name) { console.log('\n== ' + name); }
       '★★ 老包（没有外观字段）：按默认值补齐，不是 undefined');
   })();
 
-  /* ============================================================
-     12. ★ 牌面圆角：设置页那个新开关（2026-09-27）
-     ------------------------------------------------------------
-     用户：「在底部栏那个设置界里面再丢个新功能 调牌面圆角-直角」。
-     实现是**一个变量管全部**：:root 的 --card-r，牌面外壳 + 两张纸边都读它。
-     这里钉住三件事，任何一件断了这个开关就是死的：
-       ① v3.css 的牌面圆角真的读 var(--card-r)（没有再写死 9px）
-       ② 设置页真有那个区块（stepper / 滑条 / 恢复默认 三个控件都在）
-       ③ 冷启动真的应用（app.js 调 settings.init → init 里带上 applyCardR）
-     ============================================================ */
-  group('12. 牌面圆角：设置页可调、0 = 直角');
+  // 圆角随牌组，不随全局主题；冷启动兼容旧偏好，但后续编辑不可串到其他牌组。
+  group('12. 牌背设置：按牌组调圆角、0 = 直角');
   (function () {
     const css = fs.readFileSync(path.join(ROOT, 'css/v3.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const set = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
@@ -342,30 +333,30 @@ function group(name) { console.log('\n== ' + name); }
       '★★ 牌义示意图/放大图/编辑预览的 .cv-card 也读 var(--card-r)');
     ok(/\.paper-rim\s*\{[^}]*border-radius:\s*inherit/.test(css), '正反面纸边继承外壳圆角，包括直角');
 
-    ['id="cr-val"', 'id="cr-range"', 'id="cr-reset"', "R_KEY = 'moka.cardRadius'",
-     '牌面圆角'].forEach(k =>
-      ok(set.indexOf(k) >= 0, '★ 设置页里有 ' + k));
-    ok(/init: function \(\) \{ applyCardW\(getCardW\(\)\); applyCardR\(getCardR\(\)\); \}/.test(set),
-      '★★ 冷启动就应用（settings.init 里带上 applyCardR）');
+    const library = fs.readFileSync(path.join(ROOT,'js/scenes/library.js'),'utf8');
+    for (const id of ['cr-minus','cr-val','cr-plus']) {
+      ok(library.includes('id="' + id + '"'), '牌背编辑包含 ' + id);
+      ok(!set.includes('id="' + id + '"'), '设置页不再出现全局 ' + id);
+    }
+    ok(set.includes('方形桌布'), '原全局圆角位置现在调方形桌布');
     ok(/settings\.init\(\)/.test(app), '★ app.js 启动时确实调 settings.init()');
 
     // 真跑一遍：clamp / 应用 / 落盘
     const dom = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'dangerously' });
     const w = dom.window;
     FILES.forEach(function (f) { w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n//# sourceURL=' + f); });
-    const S = w.MoKa.settings;
-    ok(S._clampR(-5) === 0 && S._clampR(99) === 20 && S._clampR('abc') === S.R_DEFAULT && S._clampR(3.6) === 4,
+    const {data:D, settings:S, ui:U} = w.MoKa;
+    const clamp = D.normalizeCardRadius;
+    ok(clamp(-5) === 0 && clamp(99) === 20 && clamp('abc') === 8 && clamp(3.6) === 4,
       '★★ 圆角取值被夹在 0–20 且取整（-5→0、99→20、abc→默认、3.6→4）');
-    ok(S.R_DEFAULT === 8 && /var\(--card-r,\s*8px\)/.test(css),
-      '★★ 默认 8px 且和 v3.css 的兜底值一致（用户实机试出来的：8 最好）—— 实际 ' + S.R_DEFAULT);
-    ok(S._applyCardR(0) === 0 && w.document.documentElement.style.getPropertyValue('--card-r') === '0px',
-      '★★ 设成 0 时 :root 上真的是 0px（直角）');
-    S._setCardR(0);
-    ok(w.localStorage.getItem('moka.cardRadius') === '0', '★★ 选择落盘（下次进来还是直角）');
-    S._applyCardR(9);
+    ok(D.cardRadiusOf({}) === 8 && /var\(--card-r,\s*8px\)/.test(css), '默认圆角 8px 与样式一致');
+    const a = D.createDeck('直角'), b = D.createDeck('柔和');
+    D.setDeckBack(a.id,{cardRadius:0}); D.setDeckBack(b.id,{cardRadius:16});
+    const surfaces = [a,b].map(d=>{const el=w.document.createElement('div');U.setCardRadius(el,D.findDeck(d.id));return el;});
     S.init();
-    ok(w.document.documentElement.style.getPropertyValue('--card-r') === '0px',
-      '★★ init() 会把存下来的 0 应用回去（冷启动不回弹成 9）');
+    ok(!w.document.documentElement.style.getPropertyValue('--card-r'), '设置启动不再写全局圆角');
+    ok(surfaces.map(el=>el.style.getPropertyValue('--card-r')).join(',') === '0px,16px', '同桌两副牌一副直角一副柔和');
+    ok(D.listDeckOverviews().find(d=>d.id===a.id).cardRadius === 0, '牌库概览保留直角值');
   })();
 
   /* ★ 2026-10-19（构建 263）：用户报「先渲染上半屏、下半屏等一会才出来」。

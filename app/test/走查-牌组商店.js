@@ -359,6 +359,11 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     ok(!D.isOnTable(id) && D.findDeck(id).useRev, '快捷切换写回本机牌组');
     w.document.querySelector('[data-shop-filter="updates"]').click();
     ok(w.document.querySelectorAll('.shop-deck').length===1, '可更新只列出托管的旧版本');
+    const head = w.document.querySelector('[data-shop-toggle="testdeck"]');
+    ok(head.querySelector('.shop-deck-title .is-update')?.textContent === '可更新' &&
+      !head.querySelector('.shop-deck-meta').textContent.includes('v1.0.0'), '可更新贴在标题旁，元信息不重复已装版本');
+    ok(head.querySelector('.shop-versions span')?.textContent === 'v1.0.0' &&
+      head.querySelector('.shop-version-new')?.textContent === 'v1.1.0', '版本行从本机版本指向新版');
     w.document.querySelector('[data-shop-toggle="testdeck"]').click();
     ok(!S._state.installed.get('testdeck').modified, '只切换正逆位不触发另存副本');
     w.document.querySelector('[data-shop-filter="all"]').click();
@@ -370,6 +375,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
       w.document.querySelector('.shop-badge') && /已安装 v1\.1\.0/.test(w.document.querySelector('.shop-badge').textContent),
       '原地更新完成并刷新标记');
     ok(D.listDecks().length === count0, '原地更新不新增牌组');
+    ok(!w.document.querySelector('.shop-versions, .shop-badge.is-update'), '更新后移除版本对比与标题提醒');
     const d1 = D.findDeck(id);
     ok(d1.useRev && !D.isOnTable(id), '原地更新保留正逆位与上桌开关');
     ok(!!d1 && d1.cards[0].meaning === '新版牌义 1.1', '牌组 id 不变，内容已换成新版');
@@ -388,6 +394,7 @@ function stripScripts(html) { return html.replace(/<script[\s\S]*?<\/script>/g, 
     w.document.querySelector('[data-shop-toggle="testdeck"]').click();
     await tick();
     ok(/安装新版（另存副本）/.test(w.document.querySelector('.shop-install').textContent), '本机改过 + 有新版本：另存副本');
+    ok(w.document.querySelector('.shop-deck-title .is-update')?.textContent === '已修改 · 可更新', '标题提醒保留本机修改状态');
     ok(/不会覆盖/.test(w.document.querySelector('.shop-hint').textContent), '提示不会覆盖本机修改');
     const countBefore = D.listDecks().length;
     w.document.querySelector('.shop-install').click();

@@ -365,7 +365,7 @@ function project(d) {
     const lib = fs.readFileSync(path.join(ROOT, 'js/scenes/library.js'), 'utf8');
     const la = B.find(e => e.key === 'lovearmour');
     ok(!!la && la.back.template === 'lovearmour' && la.back.color === '#2e5447',
-       '★ Love & Armour 的牌背指向「深墨绿玫瑰心结盘」+ #2e5447');
+       '★ Eros & Psyche 的牌背指向「深墨绿玫瑰心结盘」+ #2e5447');
     /* ★★ 2026-10-24（构建 274）：Aegis 已下架 —— 35 张防御牌合并进 Love & Armour 那副 60 张里。
        那面「一盾两色」的盾印（aegisBackSVG）不再被任何注册表牌组引用，断言改成"确实没人用了"。 */
     ok(!B.some(e => e.key === 'aegis'), '★ Aegis 已下架（合并进 Love & Armour），注册表里没有 key=aegis');
@@ -644,7 +644,7 @@ function project(d) {
     const want = { nameBgStyle: LAE.cardStyle && LAE.cardStyle.nameBgStyle,
                    kwBgStyle: LAE.cardStyle && LAE.cardStyle.kwBgStyle,
                    nameFont: LAE.cardStyle && LAE.cardStyle.nameFont };
-    ok(!!LAE.cardStyle, '★ 注册表里 Love Scripts 带出厂牌面样式 cardStyle');
+    ok(!!LAE.cardStyle, '★ 注册表里 Eros & Psyche 带出厂牌面样式 cardStyle');
     Object.keys(want).forEach(k =>
       ok(LAE.cardStyle && LAE.cardStyle[k] === want[k],
         '★ cardStyle.' + k + ' = ' + want[k] + '（实际 ' + (LAE.cardStyle && LAE.cardStyle[k]) + '）'));
@@ -714,7 +714,7 @@ function project(d) {
     ok(dirty.length === 0, '★★ 30 款自带配色：ui.js 不写行内 background/color' + (dirty.length ? '（脏了：' + dirty.join(',') + '）' : ''));
     // 出厂样式：Aegis 现在是素字
     ok(!!LAE.cardStyle && !!LAE.cardStyle.nameBgStyle && !!LAE.cardStyle.kwBgStyle,
-      '★ Love Scripts 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
+      '★ Eros & Psyche 出厂样式写了：' + (LAE.cardStyle ? LAE.cardStyle.nameBgStyle + ' / ' + LAE.cardStyle.kwBgStyle : '没写'));
     /* ★★ 条高必须统一（用户提醒的"位置会抖动"）：
        字多的牌名会被自动缩字号（实测 A字牌组：2 字 0.144 ／ 7 字 0.078，差近一倍），
        块高跟着变 —— 药丸看不出来，**条**一眼就露（每张牌的条粗细都不一样）。
@@ -734,7 +734,7 @@ function project(d) {
      'scroll','bamboo','rice','carve','ledger','label','neon','halo','spot','glass','hex','notch',
      'stripe','dotgrid','gridpaper','sidebar','double','stitch','ribbon2','sqring','twinline',
      'emboss','deboss','gold','copper','velvet','papercut','holo','leather','mist'].forEach(k => { KNOWN[k] = 1; });
-    [['Love Scripts', LAE], ['64卦', gua]].forEach(function (it) {
+    [['Eros & Psyche', LAE], ['64卦', gua]].forEach(function (it) {
       const nm = it[0], e = it[1];
       ok(!!e && !!e.cardStyle && KNOWN[e.cardStyle.nameBgStyle] && KNOWN[e.cardStyle.kwBgStyle],
         '★ ' + nm + ' 出厂样式写了、而且是合法样式 id（'
@@ -760,7 +760,7 @@ function project(d) {
     //     ★ 2026-09-21：带上一个"对不上"的指纹 —— 那正是"用户改过"的判据（见 3c5b 组）
     //   牺牲 = 留用、没改过（无指纹）→ 文案会被刷新成新牌单那一版（3c5b 钉这条）
     //   压抑 / 否认 = 已从新牌单删除（retiredNames）→ 下线
-    //   ★ 牌组名本身也要就地改名：Love & Armour → Love Scripts（oldNames 那条路）
+    //   ★ 牌组名本身也要就地改名：Love & Armour → Eros & Psyche（oldNames 那条路）
     const old = { id: 'deck-old-aegis', name: 'Love & Armour', createdAt: 1, backImage: null, backTemplate: 'lovearmour',
       backColor: '#2e5447', useRev: false, cards: [
         { id: 'c1', name: '师生', keyword: '', meaning: '用户自己改过的一句话', color: 0, nameFs: 123,
@@ -778,7 +778,7 @@ function project(d) {
     const fix = list.find(d => d.name === LAE.name) || { id: '(没找到)', cards: [] };
     const userDeck = list.find(d => d.name === '我自己的牌组') || { cards: [] };
     ok(!!fix && fix.id === 'deck-old-aegis',
-      '★ 老装机上那副（旧名 Love & Armour）被认出、原地改名 Love Scripts 并同步，id 不变');
+      '★ 老装机上那副（旧名 Love & Armour）被认出、原地改名 Eros & Psyche 并同步，id 不变');
     ok(fix.cards.length === LAE.cards.length,
       '★ 同步后张数 = 注册表全量（旧 4 张里下线 2 张、留用 2 张，补进 ' + (LAE.cards.length - 2) + ' 张）→ ' + fix.cards.length + ' 张');
     ok(fix.cards.every(c => LAE.cards.some(x => x.name === c.name)),
@@ -892,24 +892,29 @@ function project(d) {
        外框说层级（8 种）／骨架说族（15 副）／变量说具体是哪一种。
      这里钉住四件事：都有、都不一样、画得出来、不许引外部文件。
      ============================================================ */
-  group('3c6. Love Scripts 的牌面：42 张全是外置 jpg、名字走文字层');
+  group('3c6. Eros & Psyche 的牌面：42 张全是外置 jpg、名字走文字层');
   {
     const A = B.find(e => e.key === 'lovearmour');
-    ok(!!A && A.cards.length === 42, '★ Love Scripts 42 张（爱情故事 26 + 欲望结构 2 + 原型与人格 14）');
-    ok(A.name === 'Love Scripts' && A.manual.title === A.name + ' · 使用说明' &&
+    ok(!!A && A.cards.length === 42, '★ Eros & Psyche 42 张（爱情故事 26 + 欲望结构 2 + 原型与人格 14）');
+    ok(A.name === 'Eros & Psyche' && A.manual.title === A.name + ' · 使用说明' &&
        A.manual.sections.slice(1, 4).map(s => s.title).join('/') ===
        '爱情故事 · 26 张/欲望结构 · 2 张/原型与人格 · 14 张' &&
        A.cards[28].name === '夏娃' && A.cards[36].name === '外倾型',
-       '★ Love Scripts 说明与牌序一致：26 + 2 + 14（8 + 6）');
-    const prev = { id: 'love397', name: 'Story & Shadow', builtinKey: A.key,
-      createdAt: 1, cards: A.cards.map((c, i) => ({ ...c, id: 'prev-' + i })) };
-    const upgradedLove = boot({ 'moka.decks.v1': JSON.stringify([prev]) });
-    const matches = upgradedLove.MoKa.data.listDecks().filter(d =>
-      d.builtinKey === A.key || d.name === prev.name || d.name === 'Love Scripts');
-    ok(matches.length === 1 && matches[0].name === 'Love Scripts' && matches[0].id === prev.id &&
-       matches[0].cards.length === 42 && matches[0].cards.every((c, i) => c.id === prev.cards[i].id),
-       '★ 3.4.2 旧名原地升级为 Love Scripts，牌组与 42 张卡的 id 不变、不重复');
-    upgradedLove.close();
+       '★ Eros & Psyche 说明与牌序一致：26 + 2 + 14（8 + 6）');
+    for (const name of ['Story & Shadow', 'Love Scripts']) {
+      ok(A.oldNames.includes(name), '★ oldNames 保留旧名 ' + name);
+      const prev = { id: 'love397', name, builtinKey: A.key,
+        createdAt: 1, cards: A.cards.map((c, i) => ({ ...c, id: 'prev-' + i })) };
+      const upgradedLove = boot({ 'moka.decks.v1': JSON.stringify([prev]) });
+      const matches = upgradedLove.MoKa.data.listDecks(true).filter(d =>
+        d.builtinKey === A.key || d.name === name || d.name === A.name);
+      ok(matches.length === 1 && matches[0].name === A.name && matches[0].id === prev.id &&
+         matches[0].builtinKey === A.key && matches[0].cards.length === 42 &&
+         matches[0].cards.every((c, i) => c.id === prev.cards[i].id &&
+           c.name === prev.cards[i].name && c.meaning === prev.cards[i].meaning),
+         '★ ' + name + ' 原地升级为 Eros & Psyche，牌组与 42 张卡的 id、卡名、牌义不变、不重复');
+      upgradedLove.close();
+    }
     const retired21 = ['压抑','隔离','退行','抵消','投射','内摄','转向自身','反向形成','反转','升华',
       '置换','认同攻击者','利他性屈从','否认','自我约束','禁欲','躁狂防御','分裂','投射性认同',
       '自欺增强','印象管理'];
@@ -1117,10 +1122,10 @@ function project(d) {
     ok(D._applyBuiltinDeckFlags(D.listDecks(true), E.gua64) === 0,
       '★ 幂等：新装机上再跑一遍迁移 = 0 处改动');
 
-    // Love Scripts：默认关，旧存档的开/开不能在重启时被当成出厂值覆盖。
+    // Eros & Psyche：默认关，旧存档的开/开不能在重启时被当成出厂值覆盖。
     {
       const love = D.listDecks(true).find(d => d.builtinKey === 'lovearmour');
-      ok(love && love.backEdge === false && love.faceEdge === false, 'Love Scripts 新建仍默认关/关');
+      ok(love && love.backEdge === false && love.faceEdge === false, 'Eros & Psyche 新建仍默认关/关');
       const start = deck => boot({ 'moka.decks.v1': JSON.stringify([deck]) });
       const legacy = { ...love, backEdge: true, faceEdge: false };
       delete legacy.edgeStamp;
@@ -1130,10 +1135,10 @@ function project(d) {
       await old.flushPersist();
       const saved = JSON.parse(oldWindow.localStorage.getItem('moka.decks.v1')).find(d => d.id === legacy.id);
       const after = start(saved).MoKa.data.findDeck(legacy.id);
-      ok(after.backEdge && after.faceEdge, 'Love Scripts 旧存档从开/关改成开/开，重启仍为开/开');
+      ok(after.backEdge && after.faceEdge, 'Eros & Psyche 旧存档从开/关改成开/开，重启仍为开/开');
       const stamped = { ...saved, edgeStamp: JSON.stringify({ backEdge: true, faceEdge: true }) };
       const upgraded = start(stamped).MoKa.data.findDeck(legacy.id);
-      ok(upgraded.backEdge && upgraded.faceEdge, 'Love Scripts 旧指纹也不覆盖已保存的开启状态');
+      ok(upgraded.backEdge && upgraded.faceEdge, 'Eros & Psyche 旧指纹也不覆盖已保存的开启状态');
     }
 
     /* ② 老装机（这两个字段从来没有过 = 默认开）：迁移成 false/false */

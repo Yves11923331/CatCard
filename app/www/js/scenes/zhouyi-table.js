@@ -204,6 +204,7 @@
   }
 
   function refreshCardPaper(tc, deck) {
+    UI.setCardRadius(tc.el, deck);
     if (tc.paper === deck.paper && tc.faceEdge === deck.faceEdge && tc.backEdge === deck.backEdge) return;
     tc.paper = deck.paper;
     tc.faceEdge = deck.faceEdge;
@@ -720,6 +721,7 @@
     el.className = 'tcard' + (animate ? ' is-spawn' : '') + (isRev ? ' rev' : '');
     const faceOpt = { turnable: true, edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
+    UI.setCardRadius(el, srcDeck);
     UI.setCardDepth(el, srcDeck || {});
     tcard.el = el;
     session.tableCards.push(tcard);
@@ -895,6 +897,7 @@
     const { card, rev, deckId } = tc;
     const layer = els.meaningLayer;
     const dk = deckId ? D.findDeck(deckId) : null;
+    UI.setCardRadius(layer, dk);
     _meaningOpenedAt = Date.now();
     // 注意: 牌义是用户自由输入 / 可随牌组 ZIP 从外部导入的文本,
     // 必须 esc 后再入模板 —— 否则 <b> 之类会被当 HTML 解析(导入的牌组可以借此注入标签)。
@@ -995,7 +998,7 @@
       '<button type="button" class="tray-card' + edgeCls + '" data-id="' + UI.esc(id) +
       '" aria-label="抽牌">' + backMark + '</button>').join('');
     trayOpen = true;
-    global.MoKa.fan.show(els.trayLayer);
+    global.MoKa.fan.show(els.trayLayer, deck);
   }
 
   // 每副牌堆每局第一次展开时洗一次。

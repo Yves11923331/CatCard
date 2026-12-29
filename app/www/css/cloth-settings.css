@@ -1,0 +1,65 @@
+/* 固界时居中；开放时与牌共享镜头，布外仍可继续摆牌。 */
+#table-cloth { z-index:0; }
+#playfield.has-cloth:not(.wide-cloth) .world-ground { display:none; }
+#playfield.wide-cloth #table-cloth {
+  inset:var(--wide-y) auto auto var(--wide-x); width:var(--wide-side); height:var(--wide-side);
+  border-radius:6px; box-shadow:0 3px 14px #0002;
+}
+#playfield.wide-cloth #field-tip { display:none; }
+#playfield.wide-cloth #edge-pull { color:#fff; filter:drop-shadow(0 0 2px #000a); }
+
+.cloth-head { display:flex; align-items:center; min-height:20px; margin-bottom:12px; }
+#cloth-label { margin:0 auto 0 0; }
+#cloth-tools { margin:-12px -10px -12px 0; }
+#cloth-tools button { min-width:44px; min-height:44px; padding:0; border:0; background:none; font:inherit; font-size:12px; color:var(--ink-2); }
+
+/* 单幅黑白样张，复用实际桌布的绣纹。原色只在占卜桌上展示。 */
+#cloth-section { padding-bottom:14px; }
+.cloth-gallery {
+  display:flex; justify-content:center; align-items:center; gap:clamp(12px,7vw,42px);
+  max-width:400px; margin:0 0 9px; padding:6px 0 8px;
+}
+#cloth-proof {
+  position:relative; inset:auto; flex:none; width:clamp(140px,42vw,176px); aspect-ratio:1;
+  filter:grayscale(1); border-radius:3px;
+  box-shadow:inset 0 0 0 1px #0001,0 1px 3px #1112,0 5px 12px -5px #1114;
+}
+#cloth-proof .cloth-print { opacity:1; }
+#cloth-proof[data-cloth="default"] {
+  background:radial-gradient(var(--line-hard) 1px,transparent 1.2px) center / 10px 10px var(--paper);
+  outline:1px solid var(--line-hard); box-shadow:none;
+}
+#cloth-proof[data-cloth="default"]::before, #cloth-proof[data-cloth="default"]::after { content:none; }
+#cloth-proof[data-cloth="default"] .cloth-print {
+  background:url('../assets/velvet/default-proof.svg') center / 72% no-repeat;
+}
+html[data-ui-theme="dark"] #cloth-proof[data-cloth="default"] .cloth-print { filter:invert(1); }
+.cloth-step {
+  display:grid; place-items:center; padding:0; width:48px; height:56px;
+  color:var(--ink-2); background:none; border:0; cursor:pointer; touch-action:manipulation;
+}
+.cloth-step::before {
+  content:''; display:block; width:34px; height:18px; background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 18' fill='none' stroke='black' stroke-width='1.25' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M8 3 2 9l6 6M2 9h22M26 9l3-3 3 3-3 3z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.cloth-step[data-step="1"]::before { transform:scaleX(-1); }
+.cloth-step:active, .cloth-choice:active { opacity:.55; }
+#set-cloth {
+  display:flex; align-items:center; justify-content:space-between; max-width:400px;
+  margin-inline:-8px;
+}
+.cloth-choice {
+  position:relative; width:44px; min-height:44px; flex:none;
+  padding:0; border:0; background:none; color:var(--ink-2);
+  font:inherit; font-size:14px; font-weight:500; line-height:1.4;
+  touch-action:manipulation; cursor:pointer;
+}
+.cloth-choice.is-add { font-size:20px; font-weight:400; }
+.cloth-choice[aria-pressed="true"] { color:var(--ink); font-weight:700; }
+.cloth-choice[aria-pressed="true"]::after {
+  content:''; position:absolute; bottom:3px; left:50%; transform:translateX(-50%);
+  width:15px; height:2px; border-radius:2px; background:currentColor;
+}
+.cloth-choice:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+#cloth-hint { margin-top:8px; color:var(--ink-2); }
+@media (max-width:295px) { #set-cloth { flex-wrap:wrap; } }

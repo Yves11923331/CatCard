@@ -35,6 +35,85 @@
     applyTheme();
   }
   applyTheme();
+
+  /* 顶栏图标只听按钮 click，排在业务监听之后，以更新后的 ARIA 为准。
+     各笔共用一条时间轴，连按原地反向；结束/关闭动效即交还静态 SVG。 */
+  function bindIconMotion(button, state, forward, duration, draw) {
+    if (!button?.animate || !global.CSS?.supports('d', 'path("M0 0L1 1")')) return;
+    const reduced = global.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const tracks = [];
+    let previous;
+    function reset() {
+      button.classList.remove('is-icon-moving');
+      tracks.splice(0).forEach(a => a.cancel());
+    }
+    reduced?.addEventListener?.('change', reset);
+    // 另一个场景也能改主题；捕获本次点击前的状态，不能沿用上次点击的值。
+    button.addEventListener('click', () => { previous = button.getAttribute(state); }, true);
+    button.addEventListener('click', () => {
+      const value = button.getAttribute(state);
+      if (value === previous || reduced?.matches) return;
+      if (tracks.length) {
+        tracks.forEach(a => a.reverse());
+        return;
+      }
+      button.classList.add('is-icon-moving');
+      const direction = value === forward ? 'normal' : 'reverse';
+      draw((selector, frames) => {
+        tracks.push(button.querySelector(selector).animate(frames, { duration, direction, fill: 'both' }));
+      });
+      tracks[0].onfinish = e => {
+        if (e.target === tracks[0] && e.target.playState === 'finished') reset();
+      };
+    });
+  }
+
+  function drawLock(play) {
+    // 左铰点随锁身沉浮，右端先脱扣再向左上弹起。反放时扣合后才有短促的下沉。
+    const closed = 'path("M7.5 10L7.5 7C7.5 4.51 9.51 2.5 12 2.5C14.49 2.5 16.5 4.51 16.5 7L16.5 10")';
+    play('.lock-closed', [
+      { d: closed, easing: 'ease-in' },
+      { offset: .16, d: 'path("M7.5 10.8L7.5 7.8C7.5 5.31 9.51 3.3 12 3.3C14.49 3.3 16.5 5.31 16.5 7.8L16.5 10.8")' },
+      { offset: .31, d: closed, easing: 'ease-out' },
+      { offset: .58, d: 'path("M7.5 11L6.8 7.1C6.2 4.1 7.5 1.8 10 1.3C12.1 .88 14.1 1.5 15.2 3.2L15.2 3.2")', easing: 'ease-in-out' },
+      { offset: .82, d: 'path("M7.5 9.7L7.6 7C7.7 4.6 9.6 2.6 12 2.6C14.3 2.6 16.2 4.2 16.5 6.5L16.5 6.5")', easing: 'ease-out' },
+      { d: 'path("M7.5 10L7.5 7C7.5 4.51 9.51 2.55 12 2.55C14.1 2.55 15.9 3.98 16.4 6L16.4 6")' }
+    ]);
+    play('.lock-body', [
+      { transform: 'none', easing: 'ease-in' },
+      { offset: .16, transform: 'translateY(.8px) scaleY(.94)' },
+      { offset: .31, transform: 'none', easing: 'ease-out' },
+      { offset: .58, transform: 'translateY(1px) rotate(3deg) scaleY(.93)', easing: 'ease-in-out' },
+      { offset: .82, transform: 'translateY(-.3px) rotate(-1deg)', easing: 'ease-out' },
+      { transform: 'none' }
+    ]);
+  }
+
+  function drawTheme(play) {
+    // 等段贝塞尔让同一圈墨线从圆面长成月牙，而非叠放两枚半透明图标。
+    const sun = 'path("M12 7.3C9.4 7.3 7.3 9.4 7.3 12C7.3 14.6 9.4 16.7 12 16.7C14.6 16.7 16.7 14.6 16.7 12C16.7 10.75 16.2 9.56 15.32 8.68C14.44 7.8 13.25 7.3 12 7.3Z")';
+    const moon = 'path("M10 2.8C5.72 3.8 2.8 7.56 2.8 11.95C2.8 17.11 6.99 21.3 12.15 21.3C16.54 21.3 20.24 18.28 21.2 14.2C18.02 15.51 14.36 14.75 11.95 12.3C9.54 9.85 8.85 6.17 10 2.8Z")';
+    play('.moon-arc', [
+      { d: sun }, { offset: .18, d: sun, easing: 'cubic-bezier(.35,0,.2,1)' },
+      { offset: .8, d: moon }, { d: moon }
+    ]);
+    for (const [part, end] of [['.sun-ticks', .27], ['.sun-rays', .36], ['.sun-core', .43]]) {
+      play(part, [
+        { opacity: 1, transform: 'none', easing: 'ease-in' },
+        { offset: end, opacity: 0, transform: 'rotate(54deg) scale(.46)' },
+        { opacity: 0 }
+      ]);
+    }
+    for (const [part, start] of [['.moon-star', .48], ['.moon-spark', .67]]) {
+      play(part, [
+        { opacity: 0 },
+        { offset: start, opacity: 0, transform: 'rotate(-38deg) scale(.1)', easing: 'ease-out' },
+        { offset: start + .22, opacity: 1, transform: 'rotate(6deg) scale(1.26)', easing: 'ease-in-out' },
+        { opacity: 1, transform: 'none' }
+      ]);
+    }
+  }
+
   /* 写盘状态判断（3.0.6 起状态带 v=2）。
      旧版把"全内嵌备份超过 4MB、主动跳过"也记成 bakOk=false，商店大牌组装上后
      每次冷启动都弹那条红条；现在 bakOk=false 只代表备份真的写入异常。 */
@@ -169,9 +248,7 @@
      **透明状态下照常绘制**，等 init 跑完、DOM 稳定下来，再一次性亮出来。
      为什么是 opacity 而不是 visibility/display：见 v3.css §26 的注释（那两种都会在放行时
      重新产生绘制指令，等于没治）。
-     ★ 牌堆栏预热：它正好在下半屏。默认那 4 副的缩略牌背是**内联 SVG**（backThumbInner），
-       在 opacity:0 的 DOM 里会照常绘制，所以这一步对默认数据是空转；真正要它的是
-       **用户自己放了牌背图**的牌组 —— 那时缩略图是 CSS background-image，光栅排在后面，
+     ★ 牌堆栏预热：内联模板会随 DOM 绘制，图片牌背则是 CSS background-image，光栅排在后面，
        不等它，放行后那几块还会慢慢补。300ms 上限，不会拖住启动。
      ★ 双 rAF：第一帧提交布局与合成，第二帧才真正亮，给光栅化留一帧余量。
      ★ 700ms 字体兜底：只在 init 跑完之后、等 `document.fonts.ready` 时计时（猫卡首屏其实一个
@@ -324,6 +401,8 @@
     } catch (e) {}
     // 模块初始化
     global.MoKa.table.init();
+    bindIconMotion(document.getElementById('btn-nav-lock'), 'aria-pressed', 'false', 460, drawLock);
+    bindIconMotion(tb, 'aria-checked', 'true', 520, drawTheme);
     global.MoKa.library.init();
     global.MoKa.editor.init();
     if (global.MoKa.shop) global.MoKa.shop.init();   // 商店独立场景：绑定返回/刷新/安装

@@ -46,6 +46,17 @@
     return out;
   }
 
+  const DEFAULT_CARD_RADIUS = 8;
+  function normalizeCardRadius(v) {
+    if (typeof v === 'string' && v.trim()) v = Number(v);
+    return Number.isFinite(v) ? Math.max(0, Math.min(20, Math.round(v))) : DEFAULT_CARD_RADIUS;
+  }
+  function cardRadiusOf(deck) { return normalizeCardRadius(deck?.cardRadius); }
+  function legacyCardRadius() {
+    try { return normalizeCardRadius(localStorage.getItem('moka.cardRadius')); }
+    catch (_) { return DEFAULT_CARD_RADIUS; }
+  }
+
   // 保留 paper 存档入口。旧纸边统一用哑光效果，保留取色结果和两面各自的开关。
   function normalizePaper(value) {
     const p = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -322,6 +333,7 @@
          老装机（牌组早就在 localStorage 里）不靠这里，靠 applyBuiltinDeckFlags 迁移。 */
       backEdge: entry.backEdge !== false,
       faceEdge: entry.faceEdge !== false,
+      cardRadius: cardRadiusOf(entry),
       paper: normalizePaper(entry.paper),
       cards: (entry.cards || []).map(function (c) { return builtinCard(c, entry.cardStyle); })
     };
@@ -334,7 +346,7 @@
   // 注册表坏掉时的兜底：给一副空牌组，别让 App 起不来（走查会立刻红）
   function emptyBuiltin(name) {
     return { id: uid('deck'), name: name, createdAt: Date.now(), backImage: null,
-             backTemplate: null, backColor: '#8a7a3a', paper: normalizePaper(), useRev: false, cards: [] };
+             backTemplate: null, backColor: '#8a7a3a', cardRadius: DEFAULT_CARD_RADIUS, paper: normalizePaper(), useRev: false, cards: [] };
   }
   /* 内置「星语牌组」（原来的"示例牌组"）：12 张，符号走 ui.js 的 SYM_PATH */
   function defaultDeck() { return builtinDeck(STAR_ENTRY) || emptyBuiltin(STAR_DECK_NAME); }
@@ -1103,20 +1115,6 @@
   }
   function ready() { return readyPromise || initImages(); }
 
-  /* 缩略牌背：选牌台 / 占卜桌 / 牌库 三处**小牌背**用「默认」还是「个性图片」
-     （2026-09-20 用户要的开关）。own = 有自己放的牌背图就显示它（默认）；default = 一律默认样子。
-     ★ 只影响这三处的缩略背；**翻开的那张牌**永远用这副牌组自己的牌背。 */
-  var THUMB_BACK_KEY = 'moka.thumbBack';
-  function getThumbBack() {
-    try { return localStorage.getItem(THUMB_BACK_KEY) === 'default' ? 'default' : 'own'; }
-    catch (e) { return 'own'; }
-  }
-  function setThumbBack(v) {
-    v = (v === 'default') ? 'default' : 'own';
-    try { localStorage.setItem(THUMB_BACK_KEY, v); } catch (e) {}
-    return v;
-  }
-
   /* 遍历所有牌组把 idb: 标记换成真实图片（一次全量拉取, 大量图片也快）;
      个别缺失时用 .bak 内嵌备份"逐字段"恢复, 不整份回滚。
      ★★ 2026-09-18 修的大坑（用户报"经常丢图"）：**读不到 ≠ 图没了**。
@@ -1254,7 +1252,17 @@
   function normalizeDeckBacks(decks) {
     const changed = migrateDroppedBacks(decks);
     // 缺字段的老库只在内存补默认值；不为此额外重写整库。
-    decks.forEach(function (d) { if (d) d.paper = normalizePaper(d.paper); });
+    let legacy;
+    decks.forEach(function (d) {
+      if (!d) return;
+      d.paper = normalizePaper(d.paper);
+      if (d.cardRadius == null) {
+        if (legacy === undefined) legacy = legacyCardRadius();
+        d.cardRadius = legacy;
+        // 只给旧基线补上当时的圆角，不重新计算内容指纹，避免把用户修改误认成出厂内容。
+        if (d.storeId && /^[a-f0-9]{8}$/.test(d.storeHash)) d.storeHash = storeHashWithRadius(d.storeHash, d);
+      } else d.cardRadius = cardRadiusOf(d);
+    });
     return changed;
   }
 
@@ -1594,7 +1602,7 @@
       id: d.id, name: d.name, cardCount: (d.cards || []).length,
       backImage: d.backImage || null, backTemplate: normalizeBackTemplate(d.backTemplate),
       backColor: d.backColor || '#8a7a3a', backEdge: d.backEdge !== false,
-      faceEdge: d.faceEdge !== false, paper: normalizePaper(d.paper)
+      faceEdge: d.faceEdge !== false, paper: normalizePaper(d.paper), cardRadius: cardRadiusOf(d)
     }));
   }
   function findDeck(id) { return loadDecks().find(d => d.id === id); }
@@ -1652,7 +1660,7 @@
   function removeFromTable(id) { writeOnTable(tableDeckIds().filter(function (x) { return x !== id; })); }
 
   function createDeck(name) {
-    const d = { id: uid('deck'), name: name || '未命名牌组', createdAt: Date.now(), backImage: null, backTemplate: null, backColor: '#8a7a3a', paper: normalizePaper(), useRev: false, hiRes: false, cards: [] };
+    const d = { id: uid('deck'), name: name || '未命名牌组', createdAt: Date.now(), backImage: null, backTemplate: null, backColor: '#8a7a3a', cardRadius: DEFAULT_CARD_RADIUS, paper: normalizePaper(), useRev: false, hiRes: false, cards: [] };
     loadDecks().push(d); persist(); addToTable(d.id); emit(); return clone(d);   // 新建默认上桌
   }
 
@@ -1800,6 +1808,7 @@
       backTemplate: normalizeBackTemplate(d.backTemplate),
       backColor: d.backColor || '#8a7a3a',
       paper: normalizePaper(d.paper),
+      cardRadius: cardRadiusOf(d),
       backEdge: d.backEdge !== false,
       faceEdge: d.faceEdge !== false,
       useRev: !!d.useRev,
@@ -1844,6 +1853,11 @@
    * storeHash = 安装/上次更新时整副牌（内容+样式+图）的指纹；
    *   与当前指纹不一致就当作“用户改过”，商店更新绝不直接覆盖。
    * ============================================================ */
+  // 旧指纹是八位内容哈希。非默认圆角作独立后缀，旧库迁移不需要先读完图片。
+  function storeHashWithRadius(hash, deck) {
+    const r = cardRadiusOf(deck);
+    return r === DEFAULT_CARD_RADIUS ? hash : hash + ':' + r;
+  }
   // 历史指纹包含正逆位。允许仅此开关不同，旧记录无需重写，其他字段仍逐一核对。
   function storeDeckChanged(deck, fingerprint) {
     return !deck || !deck.storeHash || (deck.storeHash !== fingerprint(deck) &&
@@ -1865,6 +1879,8 @@
       const name = deckObj.name.trim();
       const clash = decks.some(d => d !== owner && d.name === name);
       next = importedContent(deckObj, name && !clash ? name : owner.name);
+      // 老格式的更新包没有圆角声明，保留原副从旧全局设置继承的值。
+      if (deckObj.cardRadius == null) next.cardRadius = cardRadiusOf(owner);
     } else {
       next = newImportedDeck(deckObj);
     }
@@ -2049,11 +2065,12 @@
     return clone(card);
   }
 
-  // 一次保存牌背、纸边和正逆位，省略的字段保持不变。
+  // 一次保存牌背、圆角、纸边和正逆位，省略的字段保持不变。
   function applyDeckBack(d, cfg) {
     if (cfg.image !== undefined) d.backImage = cfg.image || null;
     if (cfg.template !== undefined) d.backTemplate = normalizeBackTemplate(cfg.template);
     if (cfg.paper !== undefined) d.paper = normalizePaper(cfg.paper);
+    if (cfg.cardRadius !== undefined) d.cardRadius = normalizeCardRadius(cfg.cardRadius);
     if (cfg.useRev !== undefined) d.useRev = !!cfg.useRev;
     if (cfg.color !== undefined) d.backColor = cfg.color || '#8a7a3a';
     // 纸边（2026-09-18）：每副牌组两个独立开关，都默认开
@@ -2095,15 +2112,14 @@
 
   global.MoKa = global.MoKa || {};
   global.MoKa.data = {
-    uid, clone, cleanManual, normalizePaper, normalizeBackTemplate, deckSettings,
+    uid, clone, cleanManual, normalizePaper, normalizeCardRadius, cardRadiusOf, normalizeBackTemplate, deckSettings,
     initImages, ready, flushPersist,
     imageStoreMode: function () { return useIdb ? 'idb' : 'inline'; },   // 'idb'=IndexedDB 无容量限制；'inline'=内嵌 localStorage(约 5MB 上限)
     listDecks, listDeckSummaries, listDeckOverviews, findDeck, findBuiltinDeck, createDeck, renameDeck, deleteDeck, cloneDeck, setDeckBack,
-    getThumbBack, setThumbBack,
     tableDeckIds, isOnTable, setOnTable, setAllOnTable, tableDecks,
     exportDecks, replaceDecks,
     appendCardsToDeck, uniqueDeckName, importDeck, withCardStyle, cardStyleDefaults, setUseRev, setDeckHiRes,
-    saveStoreDeck, storeDeckChanged, imgHash,
+    saveStoreDeck, storeDeckChanged, storeHashWithRadius, imgHash,
     addCard, updateCard, deleteCard, cloneCard, moveCard, applyCardStyleToDeck, applyStyleToDeck, applyStylePatchToDeck, takeDeckStyles, restoreDeckStyles,
     // 自跑测试用：默认牌组的原件 + 符号图迁移（纯函数）
     _defaultDeck: defaultDeck, _migrateSymbolImgs: migrateSymbolImgs,

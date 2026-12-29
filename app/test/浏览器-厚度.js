@@ -98,6 +98,7 @@ const { pathToFileURL } = require('node:url');
     await page.mouse.up();
     await stage.evaluate(root => Promise.all(root.getAnimations({subtree:true}).map(a => a.finished)));
     assert.deepEqual(await xShift(),[0,0]);
+    await page.click('#bk-light summary');
     await page.fill('#bk-depth','0');
     await page.mouse.move(start,y); await page.mouse.down(); await page.mouse.move(start+90,y);
     await page.waitForFunction(() => +document.querySelector('#back-pv-wrap').style.getPropertyValue('--tilt') > .5);

@@ -18,6 +18,8 @@
   python3 tools/验证.py 编辑器               # 改了 www/js/scenes/editor.js
   python3 tools/验证.py 界面 门禁            # 可以叠：改了 CSS + 工具
   python3 tools/验证.py 图                   # 改了 www/assets/deckimg|fonts|tex
+  python3 tools/验证.py 双模式               # 专测编辑；牌组管理用「双视图」；需 Playwright
+  python3 tools/验证.py 创作验收 全部        # 上述两组 + 关联专项 + 全量；串行去重，需本地商店仓库
   python3 tools/验证.py --改了 www/js/scenes/editor.js www/css/v3.css
   python3 tools/验证.py 全部                 # 心里没底 / 收尾 / 出包前
   python3 tools/验证.py --清单               # 看"范围 ↔ 跑什么"
@@ -32,6 +34,7 @@ import re
 import subprocess
 import sys
 import time
+from functools import lru_cache
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # app/
 ROOT = os.path.dirname(BASE)                                          # 工作区根
@@ -43,6 +46,7 @@ RED, GRN, YEL, DIM, RST = '\033[31m', '\033[32m', '\033[33m', '\033[2m', '\033[0
 
 # ---------------------------------------------------------------- 范围 → 命令
 
+@lru_cache(maxsize=1)
 def external_keys():
     """自动找出"牌面图外置"的牌组（image 以 assets/deckimg/ 开头）—— 不写死名字，不加新牌组时也不用改这里。"""
     keys = []
@@ -72,8 +76,12 @@ def scope_cmds(scope):
         '数据': [('牌组校验', [PY, tool('内置牌组.py'), '校验'], BASE),
                  T('内置牌组走查', '走查-内置牌组.js')],
         '图':   [('构建门禁', [PY, tool('门禁.py')], BASE),
-                 T('内置牌组走查', '走查-内置牌组.js')]
-                + [('外置图验证 ' + k, ['node', '验证-外置资源图.js', '', k], TEST) for k in external_keys()],
+                 T('内置牌组走查', '走查-内置牌组.js')],
+        '双模式': [T('双模式编辑', '浏览器-双模式编辑.js'), T('编辑器局部更新', '回归-编辑器局部更新.js'),
+                   T('编辑排版', '浏览器-编辑排版.js')],
+        '双视图': [T('双视图管理', '浏览器-双视图管理.js'), T('管理与更新', '浏览器-管理与更新.js'),
+                   T('牌库勾选', '浏览器-牌库勾选.js')],
+        '顶栏': [T('顶栏微动效', '浏览器-顶栏微动效.js')],
         '编辑器': [T('编辑与抽牌回归', '回归-编辑与抽牌.js'), T('占卜桌走查', '走查-占卜桌选牌台.js')],
         '界面': [T('编辑与抽牌回归', '回归-编辑与抽牌.js'), T('占卜桌走查', '走查-占卜桌选牌台.js'), T('壳层与丢图走查', '走查-壳层与丢图.js'), T('牌组商店走查', '走查-牌组商店.js')],
         '核心': [('构建门禁', [PY, tool('门禁.py')], BASE),
@@ -84,10 +92,16 @@ def scope_cmds(scope):
                  T('占卜桌走查', '走查-占卜桌选牌台.js'),
                  T('牌组商店走查', '走查-牌组商店.js')],
     }
+    # 浏览器走查按需启用，复用下面的串行、按标题去重逻辑；不改变「全部」的依赖。
+    out['创作验收'] = out['双模式'] + out['双视图'] + [
+        T('纸边与隐藏刷新', '浏览器-纸边与隐藏刷新.js'), T('商店与词典', '浏览器-商店与词典.js'),
+        ('离线商店清单', [PY, tool('同步商店.py'), '--check'], BASE)]
+    if scope in ('图', '全部'):
+        out['图'] += [('外置图验证 ' + k, ['node', '验证-外置资源图.js', '', k], TEST) for k in external_keys()]
     out['全部'] = out['核心'] + [('牌组校验', [PY, tool('内置牌组.py'), '校验'], BASE)] + out['图'][2:]
     return out.get(scope, [])          # ★ 只回这一个范围的命令（原来整个字典都返回了 —— 迭代字典拿到的是"键"）
 
-ALL_SCOPES = ['文档', '门禁', '数据', '图', '编辑器', '界面', '核心', '全部']
+ALL_SCOPES = ['文档', '门禁', '数据', '图', '编辑器', '界面', '核心', '双模式', '双视图', '创作验收', '顶栏', '全部']
 
 # 改了哪些文件 → 该跑哪个范围（没有 git，靠人给路径；拿不准就往上选一级）
 FILE_RULES = [
@@ -152,9 +166,11 @@ def digest(out, ok):
     if ok:
         for l in reversed(lines):
             s = l.strip()
-            if any(k in s for k in ('全部通过', '通过 ', '校验通过', '门禁全过', '过网', '已是最新')):
+            if s.startswith('↳ 跳过：') or any(k in s for k in ('全部通过', '通过 ', '校验通过', '门禁全过', '过网', '已是最新')):
                 return s
         return lines[-1].strip() if lines else '（无输出）'
+    if 'AssertionError' in out or 'TimeoutError' in out:
+        return '\n'.join(lines[:22])
     bad = [l.strip() for l in lines if any(k in l for k in KEEP_FAIL)]
     return '\n'.join(bad[:10]) if bad else ('\n'.join(lines[-6:]) if lines else '（无输出）')
 

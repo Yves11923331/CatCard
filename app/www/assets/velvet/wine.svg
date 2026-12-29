@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="100%" fill="none" stroke="#f4c284" stroke-linecap="round" stroke-linejoin="round">
+  <title>酒红 · 玫瑰花窗</title>
+  <defs>
+    <linearGradient id="amber" gradientUnits="userSpaceOnUse" x1="10" y1="4" x2="58" y2="71" spreadMethod="reflect">
+      <stop stop-color="#c38a5f"/><stop offset=".29" stop-color="#ffdf9e"/><stop offset=".64" stop-color="#cf905c"/><stop offset="1" stop-color="#ffe8bc"/>
+    </linearGradient>
+    <path id="petal" d="M0-4C-4-7-14-13-9-21Q-5-28 0-34Q5-28 9-21C14-13 4-7 0-4ZM0-7Q-7-16 0-24Q7-16 0-7Z" fill="url(#amber)" fill-rule="evenodd" fill-opacity=".26"/>
+    <g id="pair"><use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(180)"/></g>
+    <g id="window">
+      <circle r="39"/><circle r="36" stroke-dasharray=".5 3.25" stroke-width="2"/>
+      <use xlink:href="#pair"/><use xlink:href="#pair" transform="rotate(45)"/><use xlink:href="#pair" transform="rotate(90)"/><use xlink:href="#pair" transform="rotate(135)"/>
+      <circle r="7" fill="#781f35"/><circle r="3.6" fill="#ffe2a3"/>
+    </g>
+    <g id="lancet" stroke="url(#amber)">
+      <path d="M0 0H128M6 7H108L118 0M8 12H75Q105 12 113 32Q86 42 74 14M92 10Q112 9 123 20Q115 24 109 23"/>
+      <path d="M110 32Q88 31 83 20Q97 18 110 32ZM123 20Q122 14 133 18Q127 25 123 20ZM109 1L99 7L90 1" fill="url(#amber)" fill-opacity=".68"/>
+      <path d="M74 16Q78 37 97 41C117 45 102 63 96 53Q93 46 101 48M82 40L87 47L93 41"/>
+      <path d="M81 2L83 5L85 2M9 3H70" stroke-dasharray="1 3" stroke-width="1.6"/>
+    </g>
+    <g id="corner" stroke="url(#amber)" stroke-width="1.1">
+      <use xlink:href="#lancet"/><use xlink:href="#lancet" transform="matrix(0 1 1 0 0 0)"/>
+      <path d="M12 69V12H69M16 49A33 33 0 0 1 49 16M12 26L26 12M12 38L38 12"/>
+      <use xlink:href="#window" transform="translate(50 50) scale(.91)"/>
+      <path d="M45 91C68 90 83 111 91 117C87 93 100 85 117 91C111 83 90 68 91 45M49 90Q61 88 65 100Q54 102 49 90Z"/>
+      <path d="M65 84Q90 95 84 65Q89 87 104 88Q85 92 88 104Q87 91 65 84Z" fill="url(#amber)"/>
+      <path d="M93 93Q97 101 105 105Q100 96 93 93ZM94 113L99 120L95 127L91 120ZM113 94L120 99L127 95L120 91Z" fill="#f4c188" fill-opacity=".7"/>
+    </g>
+    <g id="arch" stroke="url(#amber)" stroke-width="1.2">
+      <path d="M2 3H55Q85 3 90 59Q65 18 29 20Q15 20 12 12M27 7Q62 10 80 37M42 24Q63 21 70 38C77 54 54 57 55 44Q56 37 63 42"/>
+      <path d="M8 9Q14 4 23 10Q16 16 8 9ZM48 29Q42 42 27 37Q33 25 48 29ZM51 35Q53 49 41 51Q39 42 51 35Z" fill="url(#amber)" fill-opacity=".74"/>
+    </g>
+    <g id="crest">
+      <use xlink:href="#arch"/><use xlink:href="#arch" transform="translate(180 0) scale(-1 1)"/>
+      <use xlink:href="#window" transform="translate(90 19) scale(.42)" stroke-width="2"/>
+      <path d="M90 53L96 65L90 81L84 65ZM90 57V76" fill="#ffb770" fill-opacity=".38"/>
+    </g>
+  </defs>
+  <rect width="100%" height="100%" stroke-dasharray="5 3 1 3" stroke-width="2" opacity=".75"/>
+  <svg width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMinYMin meet"><use xlink:href="#corner"/></svg>
+  <svg x="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMaxYMin meet"><use xlink:href="#corner" transform="translate(140 0) scale(-1 1)"/></svg>
+  <svg y="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMinYMax meet"><use xlink:href="#corner" transform="translate(0 140) scale(1 -1)"/></svg>
+  <svg x="68%" y="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMaxYMax meet"><use xlink:href="#corner" transform="translate(140 140) rotate(180)"/></svg>
+  <svg x="32%" width="36%" height="18%" viewBox="0 0 180 90" preserveAspectRatio="xMidYMin meet"><use xlink:href="#crest"/></svg>
+  <svg x="32%" y="82%" width="36%" height="18%" viewBox="0 0 180 90" preserveAspectRatio="xMidYMax meet"><use xlink:href="#crest" transform="translate(0 90) scale(1 -1)"/></svg>
+  <svg y="38%" width="12%" height="24%" viewBox="0 0 90 180" preserveAspectRatio="xMinYMid meet"><use xlink:href="#crest" transform="translate(0 180) rotate(-90)"/></svg>
+  <svg x="88%" y="38%" width="12%" height="24%" viewBox="0 0 90 180" preserveAspectRatio="xMaxYMid meet"><use xlink:href="#crest" transform="translate(90 0) rotate(90)"/></svg>
+</svg>

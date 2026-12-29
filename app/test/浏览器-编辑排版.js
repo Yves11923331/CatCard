@@ -1,12 +1,12 @@
 /* 可选真排版回归：NODE_PATH 指向已安装 Playwright 的 node_modules，使用独立 Chromium 配置。 */
 'use strict';
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.CHROMIUM ? 'playwright-core' : 'playwright');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 (async function main() {
-  const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--disable-gpu'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--disable-dev-shm-usage', '--disable-gpu'] });
   try {
     const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
     page.setDefaultTimeout(8000);
@@ -31,7 +31,7 @@ const path = require('node:path');
     await name.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'ed-keyword');
     await page.locator('#ed-keyword').press('Enter');
-    await page.click('#ed-proof-open');
+    await page.click('#ec-preview');
     assert.equal(await page.textContent('#ed-proof .fc-name'), '力比多·投注');
     await page.click('#ed-proof-original');
     assert.equal(await page.textContent('#ed-proof .fc-name'), '原卡');
@@ -77,6 +77,7 @@ const path = require('node:path');
     await page.fill('#ed-meaning', '短');
     await page.click('#ed-mz-toggle');
     await page.click('#ed-scene-next');
+    await page.click('#ec-detail');
     await page.click('#ed-tabs [data-pane="text"]');
     await page.click('#ed-size-target');
     assert.equal(await page.isVisible('#ed-wrap-two'), false);
@@ -174,6 +175,7 @@ const path = require('node:path');
       assert.ok(fits, `${width}×${height} 工具栏应可见`);
     }
     assert.deepEqual(errors, []);
+    await page.close();
 
     /* ============================================================
        2026-12-16 · 宽屏写作区 / 横屏 / 320 小屏 / 键盘模拟
@@ -227,6 +229,7 @@ const path = require('node:path');
     assert.equal(land.isWide, true, '横屏写作区仍可使用');
 
     await p2.click('#ed-scene-next');
+    await p2.click('#ec-detail');
     await p2.evaluate(() => new Promise(r => setTimeout(r, 300)));
     const landLook = await p2.evaluate(() => {
       const rect = s => { const r = document.querySelector(s).getBoundingClientRect(); return { y: r.y, w: r.width, h: r.height, bottom: r.bottom }; };
@@ -340,6 +343,8 @@ const path = require('node:path');
     await p2.setViewportSize({ width: 390, height: 844 });
     await p2.evaluate(() => new Promise(r => setTimeout(r, 250)));
     await p2.click('#ed-scene-next');
+    await p2.waitForSelector('#ec-proof .tcard-face');
+    await p2.click('[data-scene="write"]');
     await p2.evaluate(() => new Promise(r => setTimeout(r, 200)));
     await p2.focus('#ed-name');
     await p2.setViewportSize({ width: 390, height: 420 });
@@ -412,5 +417,6 @@ const path = require('node:path');
     assert.deepEqual(await p2.evaluate(() => window.exportCheck), { img: true, tex: true, hidden: true });
     assert.deepEqual(errors2, [], '宽屏 / 横屏 / 小屏检查无 JS 报错');
     await p2.close();
+    console.log('通过 ' + result.checked + ' 项排版样例、宽窄屏、拖字、键盘、草稿恢复及导出');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -99,9 +99,32 @@
   function esc(t) { return global.MoKa.ui.esc(t == null ? '' : String(t)); }
   // 每一方只保存一份 256px 方图，消息只引用样式，不复制图片到聊天记录。
   const avatarKey = 'moka.chat.avatar.v1.';
+  const nameKey = 'moka.chat.name.v1.them';
+  const defaultName = '签签';
+  function validName(value) {
+    return String(value || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,24).replace(/[\ud800-\udbff]$/, '');
+  }
+  let partner = defaultName;
+  try { partner = validName(localStorage.getItem(nameKey)) || defaultName; } catch (_) {}
+  async function renamePartner() {
+    const ui = global.MoKa.ui;
+    const input = await ui.promptDialog({title:'对方昵称', value:partner, maxlength:24,
+      placeholder:defaultName, okText:'保存', extraText:partner === defaultName ? '' : '恢复默认', extraValue:''});
+    if (input == null) return;
+    const next = validName(input) || defaultName;
+    if (next === partner) return;
+    try {
+      if (next === defaultName) localStorage.removeItem(nameKey);
+      else localStorage.setItem(nameKey,next);
+    } catch (_) { ui.toast('昵称未能保存，原昵称已保留'); return; }
+    partner = next;
+    // 不重建消息列表：保留输入内容、滚动位置和正在进行的回复。
+    page.querySelectorAll('[data-partner-name]').forEach(el => { el.textContent = partner; });
+    page.querySelectorAll('.ch-face-them').forEach(el => el.setAttribute('aria-label',partner));
+  }
   function avatar(mine) {
     return '<span class="ch-face ch-face-' + (mine ? 'me' : 'them') + '" role="img" aria-label="' +
-      (mine ? '我' : '签签') + '"></span>';
+      (mine ? '我' : esc(partner)) + '"></span>';
   }
   function syncAvatar(side) {
     let url;
@@ -336,7 +359,8 @@
     var card = (dk.cards || []).filter(function (c) { return c && c.id === ref.cardId; })[0];
     if (!card) return '';
     var st = global.MoKa.data.withCardStyle ? global.MoKa.data.withCardStyle(card) : card;
-    return '<div class="ch-card" style="--card-w:104px">' + global.MoKa.ui.faceHTML(st, { deck: dk }) + '</div>';
+    return '<div class="ch-card" style="--card-w:104px;--card-r:' + global.MoKa.data.cardRadiusOf(dk) + 'px">' +
+      global.MoKa.ui.faceHTML(st, { deck: dk }) + '</div>';
   }
   function bodyHTML(m) {
     var t = m.text, ti = m.title;
@@ -410,7 +434,7 @@
   function listHTML() {
     if (!msgs.length) {
       return '<div class="ch-empty">' + avatar(false) + '<div class="t">今天想聊点什么？</div>' +
-        '<div class="d">发句话，签签会为你抽签或抽牌。</div></div>';
+        '<div class="d">发句话，<bdi data-partner-name>' + esc(partner) + '</bdi>会为你抽签或抽牌。</div></div>';
     }
     return msgs.map(bubble).join('') +
       '<div class="ch-row them is-typing" id="ch-typing" aria-hidden="true"' + (typingOn ? '' : ' hidden') + '>' + avatar(false) +
@@ -420,7 +444,7 @@
     return '<div class="lib-head ch-head">' +
       '<button class="btn-mini" type="button" data-act="' + (settings ? 'back2' : 'back') + '" aria-label="返回' + (settings ? '对话' : '占卜桌') + '">‹ 返回</button>' +
       (settings ? '<div class="lib-title">对话设置</div>' :
-        '<div class="lib-title">签签<span class="ch-st" role="status">' + esc(statusNow()) + '</span></div>' +
+        '<div class="lib-title"><button type="button" class="ch-name" data-act="rename" title="修改对方昵称" data-partner-name dir="auto">' + esc(partner) + '</button><span class="ch-st" role="status">' + esc(statusNow()) + '</span></div>' +
         '<button class="btn-mini ch-cfg" type="button" data-act="settings" aria-label="对话设置">' +
           '<svg width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg></button>') +
       '</div>';
@@ -616,9 +640,11 @@
         g.rows.map(cfgRow).join('') + '</div>';
     }).join('');
     return headHTML(true) +
-      '<div class="lib-scroll ch-set"><div class="ch-gt">头像</div><div class="ch-card">' +
-        avatarRow('me', '我的头像') + avatarRow('them', '签签的头像') + '</div>' +
-        '<div class="ch-note">签签从「神签」和「牌库」随机抽取回复。头像和最近 200 条消息仅保存在本机。</div>' + body + defsHTML() +
+      '<div class="lib-scroll ch-set"><div class="ch-gt">头像与昵称</div><div class="ch-card">' +
+        avatarRow('me', '我的头像') + avatarRow('them', '对方头像') +
+        '<button type="button" class="ch-row" data-act="rename"><span class="ch-nm">对方昵称</span><span class="sp"></span>' +
+          '<b class="ch-v" data-partner-name dir="auto">' + esc(partner) + '</b><span class="ch-chev" aria-hidden="true">›</span></button></div>' +
+        '<div class="ch-note">回复从「神签」和「牌库」随机抽取。头像、昵称和最近 200 条消息仅保存在本机。</div>' + body + defsHTML() +
         '<div class="set-foot"><button type="button" data-act="resetcfg">恢复默认设置</button>' +
           (msgs.length ? '<button type="button" data-act="clear">清空聊天记录</button>' : '') + '</div>' +
       '</div>' + sheetHTML();
@@ -776,6 +802,7 @@
     var el = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el) return;
     var a = el.dataset.act;
+    if (a === 'rename') { renamePartner(); return; }
     if (a === 'avatar' || a === 'restore-avatar') {
       const side = el.dataset.side;
       if (side !== 'me' && side !== 'them') return;

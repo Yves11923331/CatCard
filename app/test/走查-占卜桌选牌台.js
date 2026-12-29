@@ -734,9 +734,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(30);
   const gridEl = doc.querySelector('#lib-deck .deck-grid');
   ok(!!gridEl, '牌组页用的是 .deck-grid');
+  ok(gridEl.classList.contains('mg-list') && gridEl.querySelector('.mg-caption') && gridEl.querySelector('.mg-handle'), '默认清单含摘要和排序手柄');
+  doc.querySelector('#btn-deck-view').click();
+  ok(!gridEl.classList.contains('mg-list'), '一键切换为三列宫格');
   const dcCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const dc = dcCss.match(/\.deck-card \{([^}]*)\}/);
-  ok(!!dc && /aspect-ratio:\s*1 \/ 1\.45/.test(dc[1]), '★ B：小牌是 1:1.45 的牌面比例（不是方瓷砖）');
+  ok(!!dc && /aspect-ratio:\s*2 \/ 3/.test(dc[1]), '小牌使用与原图相同的 2:3 比例');
   ok(!!dc && /min-height:\s*0/.test(dc[1]), '压掉了 main.css 的 min-height，别把牌撑方');
   const tiles0 = gridEl.querySelectorAll('.deck-card');
   eq(tiles0.length, deck0.cards.length, '每张牌一个格子');
@@ -748,7 +751,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // （原先这里有一条 `… || true` 的占位断言，永远为真、什么都没验 —— 2026-10-13 清掉；
   //   符号/符号语言的真实验证在下面 12f0b 与 15d 两组里。）
   ok(!!gridEl.style.getPropertyValue('--card-w'), '整栏设了 --card-w（牌面按它算尺寸）');
-  ok(!!gridEl.querySelector('.deck-add'), '末尾那颗「＋ 添加猫卡」还在（同一格比例，虚线）');
+  ok(!!doc.querySelector('#lib-deck .mg-bar #btn-add-card'), '管理页将添加入口固定在搜索框旁');
 
   // G：落点索引是纯函数 —— 直接喂一个 3×2 的假网格
   const fake = [];
@@ -1187,8 +1190,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   doc.getElementById('btn-deck-settings').click();
   ok(backPage.classList.contains('is-active'), '进入了牌背设定页');
   ok(backPage.querySelector('.lib-head #btn-back-save') && backPage.querySelectorAll('.bk-card').length===2 && !backPage.querySelector('#tpl-row'), '顶栏保存、双预览、装饰边框退役');
-  ok(!!backPage.querySelector('#tb-seg'), '★ 缩略牌背开关在牌背页（设置页不再有第二处"牌背"）');
-  ok(!doc.querySelector('#set-page #tb-seg'), '\u2605 \u8bbe\u7f6e\u9875\u91cc\u6ca1\u6709\u7f29\u7565\u724c\u80cc\u5f00\u5173\uff08\u4e0d\u518d\u6709\u4e24\u5904\u724c\u80cc\uff09');
+  MoKa.settings.render();
+  for (const page of [backPage, doc.getElementById('set-page')]) {
+    ok(!page.querySelector('#tb-seg, [data-tb]') && !page.textContent.includes('缩略牌背'),
+       page.id + ' 不再提供缩略牌背开关');
+  }
   ok(backPage.querySelector('#bk-back .cb-tpl') && backPage.querySelectorAll('[data-finish]').length===3,'内置背图保留，只有三种立体风格');
   const plainId = MoKa.data.createDeck('走查-普通牌组').id;
   MoKa.library.goDeck(plainId);
@@ -1359,8 +1365,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   //   现在两处共用 UI.backThumbInner()。
   (function () {
     const D3 = window.MoKa.data, LIB3 = window.MoKa.library;
-    // ★ 前面【14】组把第一副上桌牌（现为 Love Scripts）的牌背点成了「无边框」，这里恢复成它的内置牌背
-    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Love Scripts'; })[0];
+    // ★ 前面【14】组把第一副上桌牌（现为 Eros & Psyche）的牌背点成了「无边框」，这里恢复成它的内置牌背
+    const _la0 = D3.listDecks().filter(function (d) { return d.name === 'Eros & Psyche'; })[0];
     if (_la0) { D3.setDeckBack(_la0.id, { image: null, template: 'lovearmour', color: '#2e5447' }); }
     LIB3.renderHome();
     const boxOf = function (nm) {
@@ -1369,27 +1375,27 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       })[0];
       return b ? b.querySelector('.deck-box-back') : null;
     };
-    const ag = boxOf('Love Scripts');
+    const ag = boxOf('Eros & Psyche');
     ok(!!ag && ag.className.indexOf('has-tpl') >= 0 && ag.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-       '★ 牌库：Love Scripts 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
+       '★ 牌库：Eros & Psyche 的牌盒缩略背画的是玫瑰心结盘（外置图，不再是 ✦）');
     const mine = D3.createDeck('走查-我的牌');
     LIB3.renderHome();
     const mb = boxOf('走查-我的牌');
     ok(!!mb && mb.innerHTML.indexOf('dbb-mark') >= 0 && mb.className.indexOf('has-tpl') < 0,
        '★ 用户自己的牌组仍然是一颗 ✦（内置模板只属于那两副）');
     D3.deleteDeck(mine.id);
-    // 选牌台：点 Aegis 那堆 → 小背也得是盾印
-    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Love Scripts'; })[0];
+    // 选牌台：点 Eros & Psyche 那堆 → 小背也得是玫瑰心结盘
+    const agDeck = D3.listDecks().filter(function (d) { return d.name === 'Eros & Psyche'; })[0];
     const pileEl = [].slice.call(doc.querySelectorAll('#pile-strip .pile-item')).filter(function (x) {
       return x.dataset.id === agDeck.id;
     })[0];
-    ok(!!pileEl, '（占卜桌上有 Love Scripts 那一堆，才验得到小背）');
+    ok(!!pileEl, '（占卜桌上有 Eros & Psyche 那一堆，才验得到小背）');
     if (pileEl) {
       pileEl.click();
       T.trayOpen_();
       const car = doc.querySelector('#tray-grid .tray-card');
       ok(!!car && car.innerHTML.indexOf('deckimg/lovearmour/_back.jpg') >= 0,
-         '★ 选牌台：Love Scripts 那一堆的小牌背画的是玫瑰心结盘');
+         '★ 选牌台：Eros & Psyche 那一堆的小牌背画的是玫瑰心结盘');
       T.trayClose();
     }
     // ★ 用户自己放的牌背图：选牌台也要显示（2026-09-20 用户报：「我自己用图片做的牌背
@@ -1428,79 +1434,68 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ .dbb-tpl/.tc-tpl 有定位样式（绝对铺满缩略盒），且牌盒是 position:relative');
   })();
 
-  console.log('\n【15c】缩略牌背开关：选牌台 / 占卜桌 / 牌库 三处统一，默认/个性图片两档');
-  // ★ 2026-09-20 用户要的：三处小牌背统一跟牌背走，并加一个设置项决定「默认」还是「个性图片」。
+  console.log('\n【15c】旧设置不改变选牌台、占卜桌和牌库的牌背：图片 > 内置模板 > 标记');
   (function () {
-    const D4 = window.MoKa.data, UI4 = window.MoKa.ui, T4 = window.MoKa.table;
-    const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
-    ok(D4.getThumbBack && D4.setThumbBack, '★ 有 getThumbBack/setThumbBack 这个设置项');
-    eq(D4.getThumbBack(), 'own', '★ 默认值是「个性图片」（own）—— 用户报的就是图不显示');
-    const agD = D4.listDecks().filter(function (d) { return d.name === 'Love Scripts'; })[0];
-    const cl = D4.cloneDeck(agD.id);
-    D4.setDeckBack(cl.id, { image: IMG, template: 'lovearmour', color: '#2e5447' });
-    const mine2 = D4.createDeck('走查-素背');   // 既没图也没模板 → 应该一直是 ✦
+    window.localStorage.setItem('moka.thumbBack', 'default');
+    ok(!('getThumbBack' in D) && !('setThumbBack' in D), '不再暴露旧设置的读写接口');
+    const IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const id = D.createDeck('走查-牌背同步').id;
+    D.addCard(id, { name: '牌背探针' });
+    const pile = () => doc.querySelector('#pile-strip .pile-item[data-id="' + id + '"]');
+    function probe(image, template) {
+      D.setDeckBack(id, { image, template });
+      T.openTable();
+      // 切堆会重绘整个牌堆栏；当前堆不能再点，否则会抽走唯一一张牌。
+      if (!pile().classList.contains('is-active')) pile().click();
+      T.trayOpen_();
+      const tray = visibleCards()[0];
+      const src = fanGrid.style.getPropertyValue('--tray-back');
+      T.trayClose();
+      lib.renderHome();
+      const box = doc.querySelector('#lib-home .btn-deck-back[data-id="' + id + '"]')
+        .closest('.deck-box').querySelector('.deck-box-back');
+      return { stack: pile(), tray, src, box };
+    }
 
-    const probe = function () {
-      T4.openTable();
-      const pi = [].slice.call(doc.querySelectorAll('#pile-strip .pile-item')).filter(function (x) { return x.dataset.id === cl.id; })[0];
-      pi.click();
-      T4.trayOpen_();
-      const tray = doc.querySelector('#tray-grid .tray-card');
-      window.MoKa.library.renderHome();
-      const box = [].slice.call(doc.querySelectorAll('.deck-box')).filter(function (b) {
-        return ((b.querySelector('.deck-box-name') || {}).textContent || '') === cl.name;
-      })[0].querySelector('.deck-box-back');
-      const stack = pi.querySelector('.pile-stack');
-    const src = doc.querySelector('#tray-grid').style.getPropertyValue('--tray-back');
-      T4.trayClose();
-      return { src, tray: tray ? tray.innerHTML : '', stack: stack ? stack.innerHTML : '',
-               box: box, boxStyle: box ? (box.getAttribute('style') || '') : '', boxHTML: box ? box.innerHTML : '' };
-    };
+    let r = probe(IMG, 'lovearmour');
+    ok(r.stack.querySelector('.ps-img')?.style.backgroundImage.includes(IMG), '旧值 default：牌堆显示本副牌的图片');
+    ok(r.tray.querySelector('.tc-img') && !r.tray.innerHTML.includes(IMG) && r.src.includes(IMG),
+       '旧值 default：选牌台共享本副牌的图片');
+    ok(r.box.classList.contains('has-img') && r.box.style.backgroundImage.includes(IMG),
+       '旧值 default：牌盒显示本副牌的图片');
+    ok(!r.stack.querySelector('.ps-tpl, .ps-mark') && !r.tray.querySelector('.tc-tpl, .tc-logo') &&
+       !r.box.querySelector('.dbb-tpl, .dbb-mark'), '图片优先，三处都不叠模板或标记');
 
-    D4.setThumbBack('own');
-    let r = probe();
-    ok(r.stack.indexOf('ps-img') >= 0, '★ 占卜桌那一摞：显示自己放的图（ps-img 层）');
-    ok(r.tray.includes('tc-img') && !r.tray.includes(IMG) && r.src.includes(IMG), '选牌台小背共享自定义图');
-    ok(r.boxStyle.indexOf('background-image') >= 0, '★ 牌库牌盒：显示自己放的图');
+    r = probe(null, 'lovearmour');
+    ok([r.stack.querySelector('.ps-tpl'), r.tray.querySelector('.tc-tpl'), r.box.querySelector('.dbb-tpl')]
+       .every(el => el?.innerHTML.includes('deckimg/lovearmour/_back.jpg')), '撤掉图片后三处都显示指定的内置模板');
+    ok(!r.stack.querySelector('.ps-img, .ps-mark') && !r.tray.querySelector('.tc-img, .tc-logo') && !r.src &&
+       !r.box.style.backgroundImage && !r.box.classList.contains('has-img') && !r.box.querySelector('.dbb-mark'),
+       '有模板时不残留图片或标记');
 
-    D4.setThumbBack('default');
-    r = probe();
-    ok(r.stack.indexOf('ps-img') < 0 && r.tray.indexOf('tc-img') < 0 && r.boxStyle.indexOf('background-image') < 0,
-       '★ 选「默认」→ 三处都不再显示自己的图');
-    ok(r.stack.indexOf('ps-tpl') >= 0 && r.tray.indexOf('tc-tpl') >= 0 && r.boxHTML.indexOf('dbb-tpl') >= 0,
-       '★ 选「默认」时内置模板顶上来（一盾两色），三处都不空');
-    ok(r.stack.indexOf('ps-mark') < 0 && r.tray.indexOf('tc-logo') < 0 && r.boxHTML.indexOf('dbb-mark') < 0,
-       '★ 有模板时不再叠 ✦/▶（大背也是这个规矩）');
-    D4.setThumbBack('own');
+    r = probe(null, null);
+    eq(r.stack.querySelector('.ps-mark')?.textContent, '▶', '无图无模板：当前牌堆显示 ▶');
+    eq(r.tray.querySelector('.tc-logo')?.textContent, '✦', '无图无模板：选牌台显示 ✦');
+    eq(r.box.querySelector('.dbb-mark')?.textContent, '✦', '无图无模板：牌盒显示 ✦');
+    ok(!r.stack.querySelector('.ps-img, .ps-tpl') && !r.tray.querySelector('.tc-img, .tc-tpl') && !r.src &&
+       !r.box.style.backgroundImage && !r.box.querySelector('.dbb-tpl'), '无图无模板：三处都没有残留的图片或模板');
+    doc.querySelector('#pile-strip .pile-item:not(.is-active)').click();
+    eq(pile().querySelector('.ps-mark')?.textContent, '✦', '无图无模板：非当前牌堆显示 ✦');
+    D.deleteDeck(id);
+    eq(window.localStorage.getItem('moka.thumbBack'), 'default', '保留旧存储值，不覆盖也不删除');
 
-    // 素背（没图没模板）：两档都应该还是 ✦
-    T4.openTable();
-    const ps2 = [].slice.call(doc.querySelectorAll('#pile-strip .pile-item')).filter(function (x) { return x.dataset.id === mine2.id; })[0];
-    ok(!!ps2 && ps2.querySelector('.pile-stack').innerHTML.indexOf('ps-mark') >= 0,
-       '★ 既没图也没模板的牌组：牌堆仍然是 ✦/▶');
-
-    // 设置页那一节真的画出来了
-    window.MoKa.settings.render(); window.MoKa.library.goBack(agD.id,'home');
-    const seg = doc.querySelector('#tb-seg');
-    ok(!!seg && seg.querySelectorAll('button').length === 2 &&
-       seg.querySelector('[data-tb="own"]').className.indexOf('is-sel') >= 0,
-       '★ 设置页有「缩略牌背」这一节，默认选中「个性图片」');
     const v3t2 = require('fs').readFileSync(require('path').join(WWW, 'css/v3.css'), 'utf8');
     ok(cssRuleHas(v3t2, '.ps-img', 'position:\\s*absolute') &&
        cssRuleHas(v3t2, '.ps-tpl', 'position:\\s*absolute') &&
        /\.pile-stack \{[^}]*position:\s*relative/.test(v3t2),
        '★ 牌堆里的图/模板层有定位样式（绝对铺满 .pile-stack）');
-    // ★ 2026-09-21 用户报「切到默认时数字角标跑偏」：根因是我给 .ps-mark/.ps-left 写了 position:relative，
-    //   把 main.css 里的绝对定位顶掉了（角标掉进正常流）。这条钉住：v3 里只许抬 z-index。
+    // 标记和数字角标都不能掉进正常流，v3 里只许抬 z-index。
     const base = require('fs').readFileSync(require('path').join(WWW, 'css/main.css'), 'utf8');
     ok(/\.pile-stack \.ps-left \{[^}]*position:\s*absolute/.test(base) &&
        /\.pile-stack \.ps-mark \{[^}]*position:\s*absolute/.test(base),
        '★ main.css 里 .ps-mark/.ps-left 仍是绝对定位（底层规矩）');
     ok(!/\.pile-stack \.ps-(mark|left)[^{]*\{[^}]*position:\s*(relative|static)/.test(v3t2),
        '★★ v3.css 里**不许**再给 .ps-mark/.ps-left 改 position（只能加 z-index）');
-    D4.deleteDeck(cl.id);
-    D4.deleteDeck(mine2.id);
-    D4.setThumbBack('own');
   })();
 
   console.log('\n【15d】牌组页的缩略卡＝缩小的牌面（一次渲染，不再两套）');
@@ -1517,11 +1512,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(!/\.deck-card \.dc-(bar|band|emblem|img|name|kw|sym)\b/.test(v3s),
        '★★ v3.css 里那套自拼的 .dc-* 规则已删干净（不留第二个真源）');
 
-    // ② Love Scripts：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
-    const ag = D5.listDecks().filter(function (d) { return d.name === 'Love Scripts'; })[0];
+    // ② Eros & Psyche：牌面里设计的东西自动全在（外置牌面图 + 文字层牌名）
+    const ag = D5.listDecks().filter(function (d) { return d.name === 'Eros & Psyche'; })[0];
     LIB5.goDeck(ag.id);
     const agTiles = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
-    ok(agTiles.length === 42, '（Love Scripts 42 格：爱情故事 26 + 欲望结构 2 + 原型与人格 14）');
+    ok(agTiles.length === 42, '（Eros & Psyche 42 格：爱情故事 26 + 欲望结构 2 + 原型与人格 14）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.tcard-side.tcard-face'); }),
        '★ 每格都是牌面（.tcard-face）');
     ok(agTiles.every(function (t) { return !!t.querySelector('.fc-img'); }),
@@ -1542,11 +1537,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
     // ③ 缩放：量一次格子宽度设给整栏（jsdom 量不到 → 兜底 104px）
     const grid = doc.querySelector('.deck-grid');
-    ok(grid.style.getPropertyValue('--card-w') === '104px' && grid.style.getPropertyValue('--card-h') === '151px',
+    ok(grid.style.getPropertyValue('--card-w') === '104px' && grid.style.getPropertyValue('--card-h') === '156px',
        '★ 整栏设了 --card-w/--card-h（量不到时兜底 104；真机上按实际格子宽度）');
 
     // ④ 整面牌面图：插画在、没有层级条
-    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Love Scripts'; })[0];
+    const agDeck5 = D5.listDecks().filter(function (d) { return d.name === 'Eros & Psyche'; })[0];
     LIB5.goDeck(agDeck5.id);
     const agTiles5 = [].slice.call(doc.querySelectorAll('.deck-card.dc-face-tile'));
     ok(agTiles5.length > 0 && agTiles5[0].querySelector('.fc-img') && !agTiles5[0].querySelector('.fc-band'),
@@ -1641,7 +1636,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       // 先正常起一次，拿一份真注册表 + 真实内置牌组数据
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();                 // 装机时建内置牌组（会异步落盘，这里只要内存那份）
-      const builtinName = 'Love Scripts';
+      const builtinName = 'Eros & Psyche';
       const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === builtinName; });
       ok(!!inner, '（拿内置「' + builtinName + '」当对照，' + (inner ? inner.cards.length : 0) + ' 张）');
       // 造一副"用户自己写的、恰好同名"的牌组：没有身份标记、只有自己两张卡
@@ -1671,7 +1666,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     (function () {
       const w0 = boot2(null);
       w0.MoKa.data.listDecks();
-      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Love Scripts'; });
+      const inner = w0.MoKa.data.listDecks().find(function (d) { return d.name === 'Eros & Psyche'; });
       const old = JSON.parse(JSON.stringify(inner));
       delete old.builtinKey;                    // 老装机：那时候还没有这个字段
       const storage = {};
@@ -2294,8 +2289,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
        '★ 坞顶改字区不在滚动区里（打开任何折叠组都不影响它）');
     ok(!!doc.querySelector('#ed-quick #ed-keyword') && !doc.querySelector('#ed-quick #ed-keyword').closest('details'),
        '★ 关键词输入框也不在折叠组里');
-    ok(doc.querySelector('#ed-quick').nextElementSibling === doc.querySelector('.ed-scroll'),
-       '★ 坞顶改字区紧挨在滚动区之前（首屏可见的结构保证；jsdom 无布局，用结构钉）');
+    ok(doc.querySelector('#ed-quick + .ec-layout + .ed-scroll') && doc.querySelectorAll('[data-placement]').length===5,
+       '编辑坞依次承载文字表单、五种排版与高级工具');
 
     /* —— t11：软键盘 / 焦点跟随 / aria（jsdom 没有真实键盘，改用可视高 mock + 事件） —— */
     const pageEl = doc.getElementById('lib-editor');
@@ -2373,14 +2368,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     while (ED._undo() > 0 && _g++ < 40) doc.querySelector('#ed-undo').click();
     await wait(20);
 
-    /* —— 方案 A（2026-11-28 用户定）：顶部两页签 → 两条线；工具抽屉的抓手拆掉 ——
-       这一段原来测「三个页签 / 上下拉抽屉 / --dock-h 档位 / --dock-scale」，
-       那些控件已经整批下线（#ed-grab 节点都没了），保留断言等于每天红一片。
-       现在钉的是替代它们的**现状**：两条线、五组、固定坞高、切场景不重建 DOM。 */
-    eq(doc.querySelectorAll('#ed-scenes .ed-scene').length, 2, '★ 顶部正好两条场景线');
-    eq(doc.querySelector('#ed-scenes .ed-scene').textContent.trim(), '', '★ 场景线里没有文字（极简：只有线）');
-    ok(!!doc.querySelector('#ed-scenes .ed-scene[data-scene="write"]') &&
-       !!doc.querySelector('#ed-scenes .ed-scene[data-scene="look"]'), '★ 两条线 = 文字 / 外观');
+    eq([...doc.querySelectorAll('#ed-scenes .ed-scene')].map(b=>b.dataset.scene).join(','), 'write,look,review','分步制作：内容、外观、校对');
+    const sameInput=doc.querySelector('#ed-name'), sameDraft=ED._draft();
+    doc.querySelector('#ed-mode').click();
+    ok(!doc.querySelector('#ed-save').hidden && doc.querySelector('#ed-scene-next').hidden,'快速表单允许直接保存');
+    doc.querySelector('#ed-mode').click();
+    ok(sameDraft===ED._draft() && sameInput===doc.querySelector('#ed-name'),'两种模式共享草稿与输入节点');
     ok(!doc.querySelector('#ed-grab'), '★ 工具抽屉的抓手已拆（不再上下拉）');
     eq(doc.querySelectorAll('#ed-tabs .ed-group').length, 5, '★ 工具五组：底子 / 字 / 样式 / 牌面 / 图片');
     ['theme', 'text', 'style', 'face', 'img'].forEach(function (pane) {

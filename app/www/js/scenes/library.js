@@ -21,6 +21,8 @@
     pages.deck = document.getElementById('lib-deck');
     pages.editor = document.getElementById('lib-editor');
     pages.back = document.getElementById('lib-back');
+    guardSwipe(pages.home);
+    guardSwipe(pages.deck);
 
     // 仅勾选上桌不改变牌盒内容；由下方更新勾选和计数，不重建整页。
     D.subscribe(function () {
@@ -34,6 +36,7 @@
 
   /* ---------- 页面栈导航 ---------- */
   function go(name) {
+    if (name !== 'deck') manager?.dispose?.();
     if (name !== 'back' && backDraft) { backDraft = null; pages.back.textContent = ''; }
     /* 离开编辑页：收掉它的观察器/定时器，并把底栏交还给普通牌库页。
        编辑页自己占满整屏所以隐藏底栏；以前只在进编辑页时隐藏、没有任何出口恢复，
@@ -47,6 +50,8 @@
   }
   /* 系统返回键：编辑页 → 牌组页 → 首页；已在首页返回 false（交给 app 回占卜桌） */
   function back() {
+    const more = document.getElementById('deck-more');
+    if (more) { more.click(); return true; }
     if (hideManual()) return true;   // 说明弹层开着 → 返回键先关它（不是关整个牌库）
     if (pages.editor.classList.contains('is-active') && global.MoKa.editor) { global.MoKa.editor.back(); return true; }
     if (pages.back.classList.contains('is-active')) { leaveBackGuarded(); return true; }   // 回它进来的地方（有改动先问）
@@ -54,11 +59,12 @@
     return false;
   }
   function leaveDeck() {
+    if (manager?.dismiss?.()) return;
     const fromShop = shopDeckId && shopDeckId === currentDeckId;
     goHome();
     if (fromShop) global.MoKa.app.gotoScene('shop');
   }
-  function goHome() { shopDeckId = null; currentDeckId = null; go('home'); renderHome(); }
+  function goHome() { shopDeckId = null; currentDeckId = null; go('home'); manager = null; renderHome(); }
   function goDeck(deckId) { currentDeckId = deckId; go('deck'); renderDeckList(); }
   /* ★ 2026-10-11「鲸造」重构：编辑猫卡整页移交给 scenes/editor.js（单屏编辑器）。
      这里只做转发，牌组页点卡 / 添加猫卡都走这个入口。 */
@@ -85,8 +91,7 @@
      而「‹ 返回」和系统返回键都直接走 leaveBack()，一句都不问。
      于是：牌库 → 牌背 → 选择图片 → 裁剪完成（大预览都换新图、主色也取好了）→ 点返回
      → 直接离开，牌背还是旧的，下次进来只能重选重裁重摆。同 App 的编辑页是有
-     dirty 确认的（editor.back()），同一件事两套规矩。
-     注：同页「缩略牌背」却是一点就写盘生效的，更容易让人以为整页都即时生效。 */
+     dirty 确认的（editor.back()），同一件事两套规矩。 */
   // 老牌组两面可分别设置。只要一面启用，就按桌上已有的立体效果预览；保存时才统一两面。
   function deckEdge(deck) {
     return deck.backEdge !== false || deck.faceEdge !== false;
@@ -101,6 +106,7 @@
     return (backDraft.image || null) !== (d.backImage || null)
         || (backDraft.template || null) !== (d.backTemplate || null)
         || backDraft.color !== (d.backColor || '#8a7a3a')
+        || backDraft.cardRadius !== D.cardRadiusOf(d)
         || backDraft.edge !== deckEdge(d)
         || JSON.stringify(paper) !== JSON.stringify(saved)
         || !!backDraft.useRev !== !!d.useRev
@@ -109,11 +115,12 @@
   /* 「‹ 返回」和系统返回键都走这里：有没保存的改动先问一句（「保存牌背」不经过它）。 */
   function leaveBackGuarded() {
     if (!backIsDirty()) { leaveBack(); return true; }
+    const pending = backDraft;
     UI.confirmDialog({
       icon: '⚠', title: '牌背还没保存',
-      sub: '图片、立体效果或正逆位的修改还没保存。',
+      sub: '离开会丢弃这副牌尚未保存的修改。',
       okText: '不保存', cancelText: '留下'
-    }).then(function (ok) { if (ok) leaveBack(); });
+    }).then(function (ok) { if (ok && pending === backDraft) leaveBack(); });
     return true;
   }
   function leaveBack() {                       // 「返回」/「保存」/ 系统返回键 共用
@@ -130,9 +137,73 @@
    * home: 牌组列表
    * ============================================================ */
   let changingSelection = false;
+  // 滑动后 WebView 偶尔仍派发 click。捕获阶段统一拦在勾选、按钮和牌盒之前；
+  // 不抢触摸、不阻断滚动。下一次按下立即重置，键盘点击不受影响。
+  function guardSwipe(root) {
+    let start = null, swiped = false;
+    const listen = (type, fn) => root.addEventListener(type, fn, {capture:true, passive:true});
+    listen('pointerdown', e => {
+      if (e.isPrimary === false) { swiped = true; return; }
+      start = { id:e.pointerId, x:e.clientX, y:e.clientY };
+      swiped = false;
+    });
+    function track(e) {
+      if (!start || e.pointerId !== start.id) return;
+      if (e.type === 'pointercancel' || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) swiped = true;
+      if (e.type !== 'pointermove') start = null;
+    }
+    listen('pointermove', track);
+    listen('pointerup', track);
+    listen('pointercancel', track);
+    root.addEventListener('click', e => {
+      if (!swiped || !e.detail) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+  function boxIcon(path) {
+    return '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+  }
+  const boxIcons = {
+    back: boxIcon('M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z M12 8l3 4-3 4-3-4z'),
+    edit: boxIcon('M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'),
+    more: boxIcon('M5 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2 M12 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2 M19 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2')
+  };
+  // 已上桌按勾选先后排，未上桌保持牌库原序。只移动牌盒，不调整占卜桌的顺序。
+  const boxMoves = new WeakMap();
+  function moveBoxes(list, boxes, move, focusBox) {
+    const reduce = global.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !list.animate) { move(); return; }
+    const view = pages.home.getBoundingClientRect();
+    const before = boxes.map(box => box.getBoundingClientRect());
+    boxes.forEach(box => boxMoves.get(box)?.cancel());
+    move();
+    const after = boxes.map(box => box.getBoundingClientRect());
+    const visible = r => r.bottom > view.top && r.top < view.bottom;
+    boxes.forEach((box,i) => {
+      const delta = before[i].top - after[i].top;
+      if (!visible(before[i]) && !visible(after[i])) return;
+      const picked = box === focusBox;
+      if (!picked && Math.abs(delta) < 1) return;
+      const start = Math.max(-view.height, Math.min(view.height, delta));
+      const anim = box.animate([
+        {transform:'translateY('+start+'px) scale('+(picked ? '.98' : '1')+')'},
+        {transform:'translateY(0) scale(1)'}
+      ], {duration: picked ? 255 : 215, easing:'cubic-bezier(.2,.75,.25,1)'});
+      boxMoves.set(box,anim);
+      if (picked) box.classList.add('is-moving');
+      anim.onfinish = anim.oncancel = function () {
+        if (boxMoves.get(box) === anim) {
+          boxMoves.delete(box); box.classList.remove('is-moving');
+        }
+      };
+    });
+  }
   function renderHome() {
     const decks = D.listDeckOverviews();
-    const selected = new Set(D.tableDecks().map(d => d.id));
+    const byId = new Map(decks.map(d => [d.id,d]));
+    const selected = new Set(D.tableDeckIds().filter(id => byId.has(id)));
+    const ordered = () => [...Array.from(selected, id => byId.get(id)), ...decks.filter(d => !selected.has(d.id))];
     const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7"/></svg>';
     let html = '';
     if (!decks.length) {
@@ -141,12 +212,10 @@
              '还没有牌组，点右上角「新建」开始吧' +
              '</div>';
     } else {
-      html = decks.map(function (deck) {
-        // 牌盒缩略背(默认蓝背 / 有 backImage 用图)
-        // ★ 走 UI.backThumbStyle()：它认设置页那个「缩略牌背」开关（默认/个性图片）
+      html = ordered().map(function (deck) {
         const backStyle = UI.backThumbStyle(deck);
         const on = selected.has(deck.id);
-        return '<div class="deck-box' + (on ? '' : ' is-off') + '">' +
+        return '<div class="deck-box' + (on ? '' : ' is-off') + '" style="--card-r:' + D.cardRadiusOf(deck) + 'px">' +
           '<div class="deck-box-back' + (UI.backThumbHasImg(deck) ? ' has-img' : '') +
               (UI.backThumbHasTpl(deck) ? ' has-tpl' : '') + '" style="' + backStyle + '">' +
             UI.backThumbInner(deck, 'dbb-tpl', 'dbb-mark') +
@@ -156,14 +225,14 @@
             '<div class="deck-box-top">' +
               '<div class="deck-box-name">' + UI.esc(deck.name) + '</div>' +
               '<button type="button" class="deck-check' + (on ? ' is-on' : '') + '" data-check="' + UI.esc(deck.id) + '"' +
-                ' role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" title="勾上才会出现在占卜桌" aria-label="上占卜桌">' +
+                ' role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" title="勾选上桌" aria-label="' + UI.esc(deck.name) + '上桌">' +
                 (on ? tick : '') + '</button>' +
             '</div>' +
-            '<div class="deck-box-meta">' + deck.cardCount + ' 张猫卡</div>' +
+            '<div class="deck-box-meta">' + deck.cardCount + ' 张</div>' +
             '<div class="deck-box-actions">' +
-              '<button type="button" class="btn btn-soft btn-deck-back" data-id="' + UI.esc(deck.id) + '">牌背</button>' +
-              '<button type="button" class="btn btn-soft btn-edit" data-id="' + UI.esc(deck.id) + '">管理</button>' +
-              '<button type="button" class="btn btn-soft btn-clone" data-id="' + UI.esc(deck.id) + '">克隆</button>' +
+              '<button type="button" class="btn btn-soft btn-deck-back" data-id="' + UI.esc(deck.id) + '">' + boxIcons.back + '牌背</button>' +
+              '<button type="button" class="btn btn-soft btn-edit" data-id="' + UI.esc(deck.id) + '">' + boxIcons.edit + '管理</button>' +
+              '<button type="button" class="btn btn-soft btn-deck-more" aria-label="更多" title="更多" aria-haspopup="dialog" data-id="' + UI.esc(deck.id) + '">' + boxIcons.more + '</button>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -184,23 +253,49 @@
 
     pages.home.querySelector('#btn-new-deck').addEventListener('click', onCreateDeck);
     // 勾选「上占卜桌」：只切换状态，点别处照旧进牌组页
+    const list = pages.home.querySelector('.lib-scroll');
+    const nodes = new Map();
     pages.home.querySelectorAll('[data-check]').forEach(function (btn) {
+      const box = btn.closest('.deck-box');
+      nodes.set(btn.dataset.check,box);
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         const id = btn.dataset.check;
         changingSelection = true;
-        try { updateTick(btn, D.setOnTable(id, !D.isOnTable(id))); }
+        let now;
+        try { now = D.setOnTable(id, !selected.has(id)); }
         finally { changingSelection = false; }
+        if (now === selected.has(id)) { UI.toast('未能保存上桌设置'); return; }
+        if (now) selected.add(id); else selected.delete(id);
+        const order = ordered();
+        const index = now ? selected.size - 1 : order.findIndex(d => d.id === id);
+        const next = order[index+1];
+        const anchor = next ? nodes.get(next.id) : null;
+        moveBoxes(list,Array.from(nodes.values()),function () {
+          updateTick(btn,now);
+          if (box.nextElementSibling !== anchor) list.insertBefore(box,anchor);
+        },box);
+        if (e.detail === 0) btn.focus({preventScroll:true});
         refreshOnTableHead();
       });
     });
     const allBtn = pages.home.querySelector('#btn-check-all');
     if (allBtn) allBtn.addEventListener('click', function () {
-      const allOn = D.tableDecks().length === decks.length && decks.length > 0;
+      const allOn = selected.size === decks.length && decks.length > 0;
       changingSelection = true;
       try { D.setAllOnTable(!allOn); }
       finally { changingSelection = false; }
-      pages.home.querySelectorAll('[data-check]').forEach(btn => updateTick(btn, !allOn));
+      selected.clear();
+      D.tableDeckIds().forEach(id => { if (byId.has(id)) selected.add(id); });
+      moveBoxes(list,Array.from(nodes.values()),function () {
+        let cursor = list.firstElementChild;
+        for (const deck of ordered()) {
+          const box = nodes.get(deck.id);
+          updateTick(box.querySelector('[data-check]'), selected.has(deck.id));
+          if (cursor !== box) list.insertBefore(box,cursor);
+          else cursor = cursor.nextElementSibling;
+        }
+      });
       refreshOnTableHead();
     });
     function updateTick(btn, now) {
@@ -211,23 +306,17 @@
     }
     // 点牌组盒子本体（牌背缩略图/名字那块"牌面"）也进牌组页：以前只有里面那三个小按钮能点，
     // 点盒子本身完全没反应（真机上传来的"点击牌面没反应"）。
-    // 点在小按钮上时不抢（那是 设定/管理/克隆 各自的活）。
+    // 点在小按钮上时不抢（那是牌背、管理、更多各自的活）。
     function refreshOnTableHead() {
       const el = pages.home.querySelector('#on-table-count');
       if (!el) return;
-      const t = decks.length, p = D.tableDecks().length;
+      const t = decks.length, p = selected.size;
       el.textContent = p + '/' + t + ' 上桌';
       const b = pages.home.querySelector('#btn-check-all');
       if (b) b.textContent = (p === t && t) ? '全不选' : '全选';
     }
-    /* ★ 2026-10-15：牌组的 id 先取一次 —— 原来 `D.listDecks()[i]` 写在 forEach 回调里，
-       而 listDecks() 每次都是**整份牌组数组的 JSON 深拷贝**（data.js: clone = JSON.parse(JSON.stringify)），
-       运行时每张卡的 image 又是完整 base64 dataURL：N 副牌组就白拷 N 遍全库，
-       再叠上 renderHome/refreshOnTableHead 里另外那两三次，勾一下"上占卜桌"要拷 3 遍以上，
-       牌一多就掉帧。这里只按顺序取 id 数组，语义与原来完全一致。 */
-    const homeIds = decks.map(function (d) { return d.id; });
-    pages.home.querySelectorAll('.deck-box').forEach(function (box, i) {
-      const id = homeIds[i];
+    // 用稳定的 id 绑定，重排后不按位置找牌组，也不深拷贝整库。
+    nodes.forEach(function (box, id) {
       if (!id) return;
       box.addEventListener('click', function (e) {
         if (e.target.closest && (e.target.closest('.deck-box-actions') || e.target.closest('.deck-check'))) return;
@@ -240,12 +329,72 @@
     pages.home.querySelectorAll('.btn-edit').forEach(function (b) {
       b.addEventListener('click', function () { goDeck(b.dataset.id); });
     });
-    pages.home.querySelectorAll('.btn-clone').forEach(function (b) {
-      b.addEventListener('click', function () {
-        const deck = D.cloneDeck(b.dataset.id);
-        if (deck) UI.toast('已克隆：' + deck.name);
-      });
+    pages.home.querySelectorAll('.btn-deck-more').forEach(function (b) {
+      b.addEventListener('click', showDeckMore);
     });
+  }
+
+  // 首页和管理页共用；所有动作只认打开时的牌组 ID，不借用管理页的 currentDeckId。
+  function showDeckMore(e) {
+    const trigger = e.currentTarget, id = trigger.dataset.id;
+    const deck = D.findDeck(id);
+    if (!deck || document.getElementById('deck-more')) return;
+    const mask = document.createElement('div');
+    mask.id = 'deck-more';
+    mask.className = 'modal-mask';
+    const back = UI.backHTML('猫卡', { image:deck.backImage, template:deck.backTemplate,
+      color:deck.backColor, edge:deck.backEdge, paper:deck.paper });
+    function row(key, title, note, path) {
+      return `<button type="button" id="${key}" class="dm-row">
+        <span class="dm-icon">${actionIcon(path)}</span>
+        <span><b>${title}</b><small>${note}</small></span>
+        ${actionIcon('M9 6l6 6-6 6')}</button>`;
+    }
+    mask.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dm-name">
+      <div class="dm-head">
+        <div class="dm-back" aria-hidden="true" style="--card-r:${D.cardRadiusOf(deck)}px">${back}</div>
+        <div class="dm-title"><div class="dialog-title" id="dm-name">${UI.esc(deck.name)}</div><small>${deck.cards.length} 张猫卡</small></div>
+      </div>
+      <div class="dm-scroll">
+        <div class="dm-group" role="group" aria-label="复制与文件">
+          ${row('btn-deck-clone','克隆牌组','创建一副独立的副本','M9 9Q9 7 11 7H19Q21 7 21 9V19Q21 21 19 21H11Q9 21 9 19Z M5 17Q3 17 3 15V5Q3 3 5 3H14Q16 3 16 4')}
+          ${row('btn-deck-import','导入','从文件追加猫卡到本组','M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 3v12m-5-5 5 5 5-5')}
+          ${row('btn-deck-export','导出','保存或分享整副牌组','M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 15V3M7 8l5-5 5 5')}
+        </div>
+        ${row('btn-del-deck','删除牌组','删除后无法恢复','M3 6h18M9 6V3h6v3M5.5 6l1 13a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7')}
+      </div>
+      <button type="button" class="btn btn-ghost btn-cancel">取消</button>
+    </div>`;
+    function close() {
+      mask.remove();
+      if (trigger.isConnected) trigger.focus({preventScroll:true});
+    }
+    guardSwipe(mask);
+    mask.addEventListener('click', ev => {
+      if (ev.target === mask) { close(); return; }
+      const button = ev.target.closest('button');
+      if (!button) return;
+      close();
+      if (!D.findDeck(id)) return;
+      switch (button.id) {
+        case 'btn-deck-clone': {
+          const copy = D.cloneDeck(id);
+          if (copy) UI.toast('已克隆：' + copy.name);
+          break;
+        }
+        case 'btn-deck-import': global.MoKa.io?.importTo(id); break;
+        case 'btn-deck-export': global.MoKa.io?.exportDeck(id); break;
+        case 'btn-del-deck': onDeleteDeck(id); break;
+      }
+    });
+    const first = mask.querySelector('#btn-deck-clone'), cancel = mask.querySelector('.btn-cancel');
+    mask.addEventListener('keydown', ev => {
+      if (ev.key !== 'Tab' || ev.target !== (ev.shiftKey ? first : cancel)) return;
+      ev.preventDefault();
+      (ev.shiftKey ? cancel : first).focus();
+    });
+    document.getElementById('overlay-root').appendChild(mask);
+    cancel.focus({preventScroll:true});
   }
 
   async function onCreateDeck() {
@@ -269,31 +418,29 @@
   /* ============================================================
    * deck: 某个牌组的猫卡列表
    * ============================================================ */
-  /* ============================================================
-     牌组页：牌面缩略网格 + 长按拖动排序（2026-09-18，用户选 B+G）
-     ------------------------------------------------------------
-     B：白瓷砖 → **1:1.45 的牌面比例**小牌（顶上一道卡色条 + 名字 + symbol + 关键词）。
-        原来白底里再套一层白卡，两层白框挤在一起，一堵"名字墙"；现在一眼是"一副牌"。
-     G：长按 360ms 抬起 → 拖动换位（虚线槽位占位）→ 松手写回牌库顺序（D.moveCard）。
-     ★ 几何全靠 getBoundingClientRect 现取；量不到就**只抬起、不重排** —— 宁可不动也别乱动。
-     ============================================================ */
+  const MANAGE_VIEW = 'moka.library.cardView.v1';
+  let manager = null, gridMode = false;
+  try { gridMode = localStorage.getItem(MANAGE_VIEW) === 'grid'; } catch (_) {}
   const REORDER_HOLD = 360;          // 长按多久算"要拖动"（ms）
   const REORDER_SLOP = 10;           // 提前动了这么多 = 用户在滚列表，放弃长按
-  let deckLastDragAt = 0;            // 刚拖完的时间戳：用来吃掉尾随的那次 click
 
-  function deckCardHTML(card, i) {
+  function deckCardHTML(card, i, dk) {
     // ★ 2026-09-21（用户选的方案 B）：牌盒＝**缩小的牌面**，调的就是占卜桌那张牌同一个渲染器
     //   UI.faceHTML(card)。以前这里另拼一套小布局（色条/名字/徽记/关键词各写一遍），于是每加一种
     //   图案都得在这套里再补一行 —— 牌背、自定义牌面图、层级条都是这么补出来的，还漏过。
     //   现在牌面里设计的东西一律自动出现。尺寸由外层 .deck-grid 上的 --card-w 控制（见 renderDeckList）。
     /* ★ 2026-11-29：立体牌面只剩牌组级开关 → 缩略图也按 deck.faceEdge 画，
        否则牌背设定页关了纸边，牌组页的小牌还留着白框。 */
-    const dk = D.findDeck(currentDeckId);
-    return '<div class="grid-tile deck-card dc-face-tile" data-id="' + UI.esc(card.id) + '">' +
-      '<div class="dc-facebox"><div class="tcard-inner">' +
-        UI.faceHTML(card, { edge: !dk || dk.faceEdge !== false, deck: dk }) + '</div></div>' +
-      '<span class="dc-no">' + (i + 1) + '</span>' +
-    '</div>';
+    const name = UI.esc(card.name || '未命名'), kw = UI.esc(card.keyword || '');
+    const excerpt = UI.esc(String(card.meaning || '').trim().slice(0,96).replace(/\s+/g, ' '));
+    return `<div class="grid-tile deck-card dc-face-tile" data-id="${UI.esc(card.id)}">
+      <span class="dc-no" aria-hidden="true">${String(i+1).padStart(2,'0')}</span>
+      <div class="mg-face" aria-hidden="true" style="--card-r:${D.cardRadiusOf(dk)}px"><div class="dc-facebox"><div class="tcard-inner">${UI.faceHTML(card, { edge: dk.faceEdge !== false, deck: dk })}</div></div></div>
+      <div class="mg-caption"><div><b>${name}</b>${kw ? `<span>${kw}</span>`:''}</div><p>${excerpt || '暂无牌义'}</p></div>
+      <button type="button" class="mg-open" aria-label="${name}"></button>
+      <button type="button" class="mg-handle" aria-label="拖动排序：${name}" title="拖动排序，或按上下键移动">${actionIcon('M9 5h.2M15 5h.2M9 12h.2M15 12h.2M9 19h.2M15 19h.2')}</button>
+      <span class="mg-mark" aria-hidden="true">${actionIcon('M5 12l5 5 9-10')}</span>
+    </div>`;
   }
 
   function rectOf(el) {
@@ -311,20 +458,21 @@
     return best;
   }
 
-  function bindDeckReorder(grid, deck) {
+  function bindDeckReorder(grid, deck, state, scroll) {
     const tiles = Array.prototype.slice.call(grid.querySelectorAll('.deck-card'));
-    if (tiles.length < 2) return;                       // 一两张就别折腾了
+    // 松手时可能重建网格，尾随 click 仍属于旧手势；新点按不必再等 450ms。
+    grid.addEventListener('pointerdown', e => { if (e.isPrimary !== false) state.dragged = false; }, true);
+    if (tiles.length < 2) return;
 
-    let drag = null;          // { el, slot, sx, sy, noGeo, id }
+    let drag = null, cancelHold = null;
+    // 在触摸开始前挂上非被动监听；仅抬起后阻止页面滚动。
+    grid.addEventListener('touchmove', function(e) { if (drag && e.cancelable) e.preventDefault(); }, {passive:false});
+    grid.addEventListener('contextmenu', e=>{ if (drag || cancelHold) e.preventDefault(); });
 
     function stopDrag(commit) {
       if (!drag) return;
       const d = drag; drag = null;
-      deckLastDragAt = Date.now();
-      if (d.scrollBlock) {
-        document.removeEventListener('touchmove', d.scrollBlock, { passive: false });
-        d.scrollBlock = null;
-      }
+      state.dragged = true;
       d.el.classList.remove('is-lift', 'no-anim');
       // ★ 只清我加的那几个属性，别用 cssText='' —— 会把行内的 --ck（卡色）一起抹掉
       ['position', 'left', 'top', 'width', 'height', 'transform'].forEach(function (k) { d.el.style[k] = ''; });
@@ -342,43 +490,55 @@
       if (to >= 0) {
         const moved = D.moveCard(deck.id, d.id, to);    // 写回数据 → 订阅会重渲这一页
         if (moved) UI.toast('顺序已保存');
-      } else {
-        renderDeckList();                               // 没提交/量不到：重渲回原样
       }
     }
 
     tiles.forEach(function (el) {
       el.addEventListener('pointerdown', function (e) {
-        if (drag) return;
+        if (drag || cancelHold || e.isPrimary === false || e.button > 0 || state.selection || state.query.trim()) return;
+        const handle = e.target.closest('.mg-handle');
+        if (!gridMode && !handle) return;
         const sx = e.clientX, sy = e.clientY;
-        let hold = setTimeout(function () {
-          hold = null;
-          lift(el, sx, sy);
-        }, REORDER_HOLD);
+        let hold;
+        function start() {
+          quit();
+          if (el.isConnected && pages.deck.classList.contains('is-active') && !state.selection && !state.query.trim()) lift(el, sx, sy, e.pointerId);
+        }
         const bail = function (ev) {
-          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > REORDER_SLOP) quit();
+          if (ev.pointerId !== e.pointerId) return;
+          const distance = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+          if (handle && distance > 4) start();
+          else if (distance > REORDER_SLOP) quit();
         };
         const quit = function () {
+          cancelHold = null;
           if (hold) { clearTimeout(hold); hold = null; }
-          el.removeEventListener('pointermove', bail);
-          el.removeEventListener('pointerup', quit);
-          el.removeEventListener('pointercancel', quit);
+          document.removeEventListener('pointermove', bail, true);
+          document.removeEventListener('pointerup', quit, true);
+          document.removeEventListener('pointercancel', quit, true);
+          window.removeEventListener('blur', quit);
         };
-        el.addEventListener('pointermove', bail);
-        el.addEventListener('pointerup', quit);
-        el.addEventListener('pointercancel', quit);
+        cancelHold = quit;
+        hold = setTimeout(start, REORDER_HOLD);
+        document.addEventListener('pointermove', bail, true);
+        document.addEventListener('pointerup', quit, true);
+        document.addEventListener('pointercancel', quit, true);
+        window.addEventListener('blur', quit);
       });
     });
 
-    function lift(el, sx, sy) {
-      const r = rectOf(el);
+    function lift(el, sx, sy, pointer) {
+      // 以抬起前的格子为准，槽位变化不会导致落点在相邻两格间反复跳动。
+      const rs = tiles.map(rectOf), beforeScroll = scroll.scrollTop;
+      let index = tiles.indexOf(el);
+      const r = rs[index];
       const noGeo = !r.w;                               // 无头/异常环境量不到尺寸
       const slot = document.createElement('div');
       slot.className = 'deck-slot';
       if (!noGeo) { slot.style.width = r.w + 'px'; slot.style.height = r.h + 'px'; }
       grid.insertBefore(slot, el);
 
-      drag = { el: el, slot: slot, sx: sx, sy: sy, noGeo: noGeo, id: el.dataset.id, scrollBlock: null };
+      drag = { el, slot, sx, sy, noGeo, id: el.dataset.id };
       el.classList.add('is-lift', 'no-anim');
       if (!noGeo) {
         el.style.position = 'fixed';
@@ -387,54 +547,56 @@
         el.style.width = r.w + 'px';
         el.style.height = r.h + 'px';
       }
-      // 拖动期间按住滚动：WebView 里 touchmove 不拦掉的话，手指一动列表就跟着滚
-      drag.scrollBlock = function (ev) { ev.preventDefault(); };
-      document.addEventListener('touchmove', drag.scrollBlock, { passive: false });
-
       const others = tiles.filter(t => t !== el);
-      let pending = null, frame = 0, rs = null;
-      const invalidate = () => { rs = null; };
-      window.addEventListener('resize', invalidate);
-      document.addEventListener('scroll', invalidate, true);
-      const move = function () {
+      let pending = null, frame = 0;
+      const bounds = rectOf(scroll);
+      const move = function (final) {
         frame = 0;
         const ev = pending;
-        pending = null;
-        if (!drag) return;
-        const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
-        if (!drag.noGeo && !rs) rs = others.map(rectOf);
-        drag.el.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)';
+        if (!drag || !ev) return;
+        const dx = gridMode ? ev.clientX - drag.sx : 0, dy = ev.clientY - drag.sy;
+        drag.el.style.setProperty('transform', 'translate3d(' + dx + 'px,' + dy + 'px,0)', 'important');
         if (drag.noGeo) return;
-        const k = dropIndexFromRects(rs, ev.clientX, ev.clientY);
-        const target = others[k], tr = rs[k];
-        if (!target || !tr) return;
-        const after = ev.clientX > (tr.l + tr.r) / 2;
-        const next = after ? target.nextSibling : target;
-        if (next === slot || slot.nextSibling === next) return;
-        grid.insertBefore(slot, next);
-        invalidate();
+        const speed = ev.clientY < bounds.t+36 ? -8 : ev.clientY > bounds.b-36 ? 8 : 0;
+        if (speed && final !== true) {
+          const top = scroll.scrollTop;
+          scroll.scrollTop += speed;
+          if (scroll.scrollTop !== top) frame = requestAnimationFrame(move);
+        }
+        const k = dropIndexFromRects(rs, ev.clientX, ev.clientY + scroll.scrollTop - beforeScroll);
+        if (k === index) return;
+        index = k;
+        grid.insertBefore(slot, others[k] || grid.querySelector('.deck-add'));
       };
       const onMove = function (ev) {
+        if (ev.pointerId !== pointer) return;
         pending = ev;
         if (!frame) frame = requestAnimationFrame(move);
       };
-      const onUp = function () { end(true); };
+      const onUp = function (ev) {
+        if (ev.pointerId !== pointer) return;
+        pending = ev;
+        end(true);
+      };
       const onCancel = function () { end(false); };
       function end(commit) {
-        window.removeEventListener('resize', invalidate);
-        document.removeEventListener('scroll', invalidate, true);
+        window.removeEventListener('resize', onCancel);
+        window.removeEventListener('blur', onCancel);
         if (frame) cancelAnimationFrame(frame);
-        if (commit && pending) move();
+        if (commit && pending) move(true);
         document.removeEventListener('pointermove', onMove);
         document.removeEventListener('pointerup', onUp);
         document.removeEventListener('pointercancel', onCancel);
         stopDrag(commit);
       }
       drag.end = end;
+      window.addEventListener('resize', onCancel);
+      window.addEventListener('blur', onCancel);
       document.addEventListener('pointermove', onMove);
       document.addEventListener('pointerup', onUp);
       document.addEventListener('pointercancel', onCancel);
     }
+    return function () { cancelHold?.(); drag?.end(false); };
   }
 
   /* ★ 牌组「使用说明」弹层（2026-10-06）——
@@ -528,72 +690,182 @@
   function renderDeckList() {
     const deck = D.findDeck(currentDeckId);
     if (!deck) { goHome(); return; }
-    let html =
-      '<div class="lib-head">' +
-        '<button type="button" class="btn-mini" id="btn-back-home">‹ 返回</button>' +
-        '<div class="lib-title">' + UI.esc(deck.name) + '</div>' +
-        (deckManual(deck) ? '<button type="button" class="btn-mini" id="btn-deck-manual">说明</button>' : '') +
-        '<button type="button" class="btn-mini" id="btn-deck-settings">牌背</button>' +
-        '<button type="button" class="btn-mini" id="btn-rename-deck">改名</button>' +
-      '</div>';
-
-    const addTile = '<button type="button" class="grid-tile grid-add-tile deck-add" id="btn-add-card">' +
-      actionIcon('M12 5v14M5 12h14') + (deck.cards.length ? '添加猫卡' : '添加第一张猫卡') + '</button>';
-    let grid;
-    if (!deck.cards.length) {
-      grid = '<div style="text-align:center;padding:30px 20px 18px;color:var(--ink-3)">' +
-             '<div style="font-size:38px;margin-bottom:10px">🂮</div>' +
-             '这个牌组还没有猫卡' +
-             '</div>' +
-             '<div class="card-grid deck-grid">' + addTile + '</div>';
-    } else {
-      grid = '<div class="deck-hint">' + deck.cards.length + ' 张 · 长按可拖动排序</div>' +
-        '<div class="card-grid deck-grid">' +
-          deck.cards.map(deckCardHTML).join('') + addTile +
-        '</div>';
+    manager?.dispose?.();
+    if (manager?.id !== deck.id || !deck.cards.length) {
+      manager = { id: deck.id, top: 0, query: '', selection: false, picked: new Set() };
     }
-
-    html += '<div class="lib-scroll">' + grid +
-      '<div class="deck-actions" role="group" aria-label="牌组管理">' +
-        '<button type="button" id="btn-deck-import">' + actionIcon('M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 3v12m-5-5 5 5 5-5') + '导入</button>' +
-        '<button type="button" id="btn-deck-export">' + actionIcon('M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 15V3M7 8l5-5 5 5') + '导出</button>' +
-        '<button type="button" id="btn-del-deck" aria-label="删除整个牌组">' + actionIcon('M3 6h18M9 6V3h6v3M5.5 6l1 13a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7') + '删除牌组</button>' +
-      '</div>' +
+    const state = manager, page = pages.deck;
+    const plus = actionIcon('M12 5v14M5 12h14');
+    const empty = !deck.cards.length;
+    let html = `<div class="lib-head mg-head">
+      <button type="button" id="btn-back-home" aria-label="返回">${actionIcon('M15 5l-7 7 7 7')}</button>
+      <button type="button" class="lib-title" id="btn-rename-deck" title="改名" aria-label="改名：${UI.esc(deck.name)}"><span>${UI.esc(deck.name)}</span>${actionIcon('M4 16L17 3l4 4L8 20l-5 1 1-5Zm10-10 4 4')}</button>
+      ${deckManual(deck) ? '<button type="button" id="btn-deck-manual">说明</button>' : ''}
+      <button type="button" id="btn-deck-settings">牌背</button>
+      <button type="button" class="btn-deck-more" data-id="${UI.esc(deck.id)}" aria-haspopup="dialog" aria-label="更多" title="更多">${boxIcons.more}</button>
+    </div>`;
+    if (!empty) html += `<div class="mg-bar">
+      <label class="mg-search">${actionIcon('M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5')}
+        <input type="search" id="deck-search" placeholder="搜索卡名、关键词或牌义" aria-label="搜索卡名、关键词或牌义" autocomplete="off">
+      </label>
+      <button type="button" id="btn-add-card" class="mg-primary" aria-label="添加猫卡">${plus}添加</button>
+      <button type="button" id="btn-deck-copy" class="mg-primary" hidden>复制</button>
+    </div>
+    <div class="mg-tools">
+      <strong aria-live="polite"></strong><small></small>
+      <button type="button" id="btn-deck-view"></button>
+      <button type="button" id="btn-deck-select">选择</button>
+    </div>`;
+    html += '<div class="lib-scroll mg-scroll">' +
+      (empty ? `<div class="mg-empty">这个牌组还没有猫卡</div>
+        <div class="card-grid deck-grid"><button type="button" class="grid-tile grid-add-tile deck-add" id="btn-add-card">${plus}添加第一张猫卡</button></div>` :
+        `<div class="card-grid deck-grid"></div>
+         <div class="mg-empty" hidden>没有匹配的猫卡</div>`) +
       '</div>';
 
     // 整页重渲染
     pages.deck.innerHTML = html;
+    page.querySelector('.deck-grid').style.setProperty('--card-r', D.cardRadiusOf(deck) + 'px');
 
     pages.deck.querySelector('#btn-back-home').addEventListener('click', leaveDeck);
     pages.deck.querySelector('#btn-rename-deck').addEventListener('click', onRenameDeck);
     pages.deck.querySelector('#btn-deck-settings').addEventListener('click', function () { goBack(currentDeckId, 'deck'); });
     const mnBtn = pages.deck.querySelector('#btn-deck-manual');
     if (mnBtn) mnBtn.addEventListener('click', function () { showManual(deck); });
-    const exd = pages.deck.querySelector('#btn-deck-export');
-    if (exd) exd.addEventListener('click', function () { if (global.MoKa.io) global.MoKa.io.exportDeck(currentDeckId); });
-    const imd = pages.deck.querySelector('#btn-deck-import');
-    if (imd) imd.addEventListener('click', function () { if (global.MoKa.io) global.MoKa.io.importTo(currentDeckId); });
+    pages.deck.querySelector('.btn-deck-more').addEventListener('click', showDeckMore);
     const addBtn = pages.deck.querySelector('#btn-add-card');
     if (addBtn) addBtn.addEventListener('click', function () { goCard(currentDeckId, null); });
-    const gridEl = pages.deck.querySelector('.deck-grid');
-    if (gridEl) {
-      // 牌面的尺寸全都按 --card-w 算，所以这里量一次第一个格子的宽度，设给整栏。
-      // ★ jsdom / 隐藏时量不到（getBoundingClientRect 全 0）→ 兜底 104px，别写死成 0。
-      const first = gridEl.querySelector('.dc-face-tile');
-      const measured = first ? Math.round(first.getBoundingClientRect().width) : 0;
-      const w = measured > 40 ? measured : 104;
-      gridEl.style.setProperty('--card-w', w + 'px');
-      gridEl.style.setProperty('--card-h', Math.round(w * 1.45) + 'px');
-      bindDeckReorder(gridEl, deck);
+    if (!empty) bindManager(page, deck, state);
+  }
+
+  function bindManager(page, deck, state) {
+    const $ = selector => page.querySelector(selector);
+    const grid = $('.deck-grid'), scroll = $('.mg-scroll'), search = $('#deck-search');
+    const view = $('#btn-deck-view'), select = $('#btn-deck-select'), copy = $('#btn-deck-copy');
+    // 牌面带 dataURL。逐张解析，避免复制/重排时把全组图片再合成一个巨大的 HTML 字符串。
+    const cards = deck.cards.map((card, i) => {
+      grid.insertAdjacentHTML('beforeend', deckCardHTML(card, i, deck));
+      const tile = grid.lastElementChild;
+      return { tile, id: card.id, open: tile.querySelector('.mg-open'),
+        text: [card.name, card.keyword, card.meaning].join('\n').toLowerCase() };
+    });
+    state.picked = new Set(cards.filter(c => state.picked.has(c.id)).map(c => c.id));
+    search.value = state.query;
+    let matches = cards.length;
+    const cancelReorder = bindDeckReorder(grid, deck, state, scroll);
+
+    function mark(c) {
+      const checked = state.picked.has(c.id);
+      c.tile.classList.toggle('mg-picked', checked);
+      if (state.selection) c.open.setAttribute('aria-pressed', String(checked));
+      else c.open.removeAttribute('aria-pressed');
     }
-    pages.deck.querySelectorAll('.grid-tile[data-id]').forEach(function (t) {
-      t.addEventListener('click', function () {
-        // 刚长按拖过一次就别顺手把编辑页打开了（长按完松手也会补一次 click）
-        if (Date.now() - deckLastDragAt < 450) return;
-        goCard(currentDeckId, t.dataset.id);
+    function updateCount() {
+      const n = state.picked.size;
+      $('.mg-tools strong').textContent = state.selection ? `已选择 ${n}` :
+        (state.query.trim() ? `搜索结果 ${matches}` : `全部猫卡 ${matches}`);
+      copy.disabled = !n;
+      copy.textContent = n ? `复制 (${n})` : '复制';
+    }
+    function refresh() {
+      const filtered = !!state.query.trim();
+      grid.classList.toggle('mg-list', !gridMode);
+      grid.classList.toggle('mg-selecting', state.selection);
+      grid.classList.toggle('mg-locked', filtered || state.selection || cards.length < 2);
+      const label = gridMode ? '切换到清单' : '切换到宫格';
+      view.title = label;
+      view.setAttribute('aria-label', label);
+      view.innerHTML = actionIcon(gridMode ? 'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13' :
+        'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
+      select.textContent = state.selection ? '取消' : '选择';
+      $('#btn-add-card').hidden = state.selection;
+      copy.hidden = !state.selection;
+      $('.btn-deck-more').hidden = state.selection;
+      $('.mg-tools small').textContent = state.selection ? '复制到本组末尾' : filtered || cards.length < 2 ? '' :
+        gridMode ? '长按牌面排序' : '拖动手柄排序';
+      updateCount();
+    }
+    function filter() {
+      cancelReorder?.();
+      state.query = search.value;
+      const q = state.query.trim().toLowerCase();
+      matches = 0;
+      cards.forEach(c => {
+        c.tile.hidden = !c.text.includes(q);
+        if (!c.tile.hidden) matches++;
+      });
+      $('.mg-empty').hidden = matches !== 0;
+      refresh();
+      scroll.scrollTop = 0;
+    }
+    function sizeFaces() {
+      if (!gridMode) return; // 清单的缩略图尺寸由 CSS 控制
+      const w = grid.querySelector('.deck-card:not([hidden])')?.getBoundingClientRect().width || 104;
+      grid.style.setProperty('--card-w', w + 'px');
+      grid.style.setProperty('--card-h', w * 1.5 + 'px');
+    }
+    function toggleSelection() {
+      cancelReorder?.();
+      state.selection = !state.selection;
+      state.picked.clear();
+      cards.forEach(mark);
+      refresh();
+    }
+    cards.forEach((c, i) => {
+      mark(c);
+      c.tile.addEventListener('click', e => {
+        if (e.target.closest('.mg-handle') || (state.dragged && e.detail)) return;
+        if (!state.selection) { goCard(deck.id, c.id); return; }
+        if (state.picked.has(c.id)) state.picked.delete(c.id);
+        else state.picked.add(c.id);
+        mark(c);
+        updateCount();
+      });
+      c.tile.querySelector('.mg-handle').addEventListener('keydown', e => {
+        if (state.selection || state.query.trim() || gridMode) return;
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const to = i + (e.key === 'ArrowUp' ? -1 : 1);
+        if (D.moveCard(deck.id, c.id, to)) page.querySelectorAll('.deck-card .mg-handle')[to]?.focus();
       });
     });
-    pages.deck.querySelector('#btn-del-deck').addEventListener('click', onDeleteDeck);
+    search.addEventListener('input', filter);
+    select.addEventListener('click', toggleSelection);
+    view.addEventListener('click', () => {
+      cancelReorder?.();
+      const top = scroll.getBoundingClientRect().top;
+      const first = cards.find(c => !c.tile.hidden && c.tile.getBoundingClientRect().bottom > top);
+      gridMode = !gridMode;
+      try { localStorage.setItem(MANAGE_VIEW, gridMode ? 'grid' : 'list'); } catch (_) {}
+      refresh();
+      sizeFaces();
+      if (first) scroll.scrollTop += first.tile.getBoundingClientRect().top - top;
+    });
+    copy.addEventListener('click', () => {
+      // 按牌组顺序在末尾追加，避免逐张通知、渲染；新卡获得独立 ID。
+      const selected = deck.cards.filter(c => state.picked.has(c.id));
+      if (!state.selection || !selected.length) return;
+      toggleSelection();
+      const ok = D.appendCardsToDeck(deck.id, D.clone(selected));
+      UI.toast(ok ? `已复制 ${selected.length} 张到牌组末尾` : '未能复制猫卡');
+    });
+    const observer = global.ResizeObserver && new ResizeObserver(sizeFaces);
+    observer?.observe(grid);
+    state.dismiss = () => {
+      if (state.selection) toggleSelection();
+      else if (search.value) { search.value = ''; filter(); }
+      else return false;
+      return true;
+    };
+    state.dispose = () => {
+      state.top = scroll.scrollTop;
+      observer?.disconnect();
+      cancelReorder?.();
+      state.dispose = state.dismiss = null;
+    };
+    filter();
+    sizeFaces();
+    scroll.scrollTop = state.top;
   }
 
   async function onRenameDeck() {
@@ -605,8 +877,8 @@
     renderDeckList(); // 订阅也会触发, 这里避免双刷也 OK
   }
 
-  async function onDeleteDeck() {
-    const deck = D.findDeck(currentDeckId);
+  async function onDeleteDeck(id) {
+    const deck = D.findDeck(id);
     const ok = await UI.confirmDialog({
       icon: '✕',
       title: '删除牌组？',
@@ -614,13 +886,12 @@
       okText: '删除',
       cancelText: '再想想'
     });
-    if (!ok) return;
-    D.deleteDeck(currentDeckId);
+    if (!ok || !D.deleteDeck(id)) return;
     // ★ 立刻同步占卜桌的牌堆栏：不然刚删掉的牌组会以"幽灵牌堆"的样子留在牌堆栏里，
     //   点它只会提示「抽完了」。以前是靠切回占卜桌时 openTable→syncPiles 兜的，
     //   这里主动补一次，别依赖"用户一定会切场景"。
     if (global.MoKa.table && global.MoKa.table.syncPiles) global.MoKa.table.syncPiles();
-    goHome();
+    // 订阅会刷新首页，或在管理中的牌组不存在时自动回首页。
   }
 
   /* ============================================================
@@ -660,53 +931,73 @@
     };
     stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = reset;
   }
-  function switchHTML(key, text, note) {
+  function switchHTML(key, text) {
     return '<button type="button" class="ed-switch bk-switch" role="switch" data-switch="' + key + '"><span>' + text +
-      (note ? '<small>' + note + '</small>' : '') + '</span><span class="ed-switch-track"><span class="ed-switch-knob"></span></span></button>';
+      '</span><span class="ed-switch-track"><span class="ed-switch-knob"></span></span></button>';
   }
-  function choices(items, key, title, id) {
-    const texture = key === 'finish';
-    const group = texture ? 'ed-texes' : 'seg is-mini';
-    return '<div class="' + group + ' bk-' + key + '" role="group" aria-label="' + title + '"' + (id ? ' id="' + id + '"' : '') + '>' +
+  function choices(items, key, title) {
+    return '<div class="bk-choices bk-' + key + '" role="group" aria-label="' + title + '">' +
       items.map(function ([value, label]) {
-        const dot = key === 'mode' ? '<i class="bk-dot" aria-hidden="true"></i>' : '';
-        const content = texture ? '<span class="ed-tex-pv bk-chip"></span><em>' + label + '</em>' : dot + label;
-        return '<button type="button" class="' + (texture ? 'ed-tex' : 'seg-btn') + '" data-' + key + '="' + value + '">' + content + '</button>';
+        return '<button type="button" data-' + key + '="' + value + '">' + label + '</button>';
       }).join('') + '</div>';
   }
   function renderBackEditor() {
     const deck = D.findDeck(currentDeckId);
     if (!deck) { goHome(); return; }
+    const defaultRadius = D.normalizeCardRadius();
     const draft = backDraft = {
       image: deck.backImage || null, template: deck.backTemplate || null,
       color: deck.backColor || '#8a7a3a', paper: D.normalizePaper(deck.paper),
-      edge: deckEdge(deck),
+      cardRadius: D.cardRadiusOf(deck), edge: deckEdge(deck),
       useRev: !!deck.useRev, hiRes: !!deck.hiRes
     };
     const root = pages.back;
-    root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">‹ 返回</button>' +
-      '<div class="lib-title">牌背 · ' + UI.esc(deck.name) + '</div><button type="button" class="btn-mini btn-done" id="btn-back-save"><span>' + actionIcon('M4 12l5 5L20 6') + '保存</span></button></div>' +
-      '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap">' +
-      '<div class="bk-card" id="bk-back"></div><div class="bk-card" id="bk-face"></div></div>' +
-      '<div class="bk-prefs"><div class="bk-line"><span>牌背图片</span><button type="button" id="btn-pick-img">' +
-      '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>更换图片</button></div>' +
-      '<div class="bk-section ed-look">' + switchHTML('edge','立体效果','牌背与牌面同步') +
-      '<div class="ed-row"><span class="ed-lb">材质</span>' + choices(finishes,'finish','表面材质') +
-      '<div class="bk-actions"><button type="button" id="bk-reverse" aria-pressed="false">逆位预览</button><small id="bk-help"></small></div></div>' +
-      '<div id="bk-light">' + edgeSlider('depth','厚度') + edgeSlider('gloss','光泽') +
+    root.innerHTML = '<div class="lib-head"><button type="button" class="btn-mini" id="btn-back-home2">' + actionIcon('M15 5l-7 7 7 7') + '返回</button>' +
+      '<div class="lib-title">牌背<small>' + UI.esc(deck.name) + '</small></div>' +
+      '<button type="button" class="btn-mini btn-done" id="btn-back-save">保存</button></div>' +
+      '<div class="lib-scroll"><div class="bk-stage" id="back-pv-wrap" role="group" aria-label="牌背与牌面预览">' +
+      '<div class="bk-card" id="bk-back"></div><div class="bk-card" id="bk-face"></div>' +
+      '<button type="button" id="btn-pick-img" aria-label="更换牌背图片">' +
+      '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 5"/></svg>更换图片</button>' +
+      '<button type="button" id="bk-reverse" aria-pressed="false">' + actionIcon('M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5') + '逆位预览</button></div>' +
+      '<div class="bk-prefs"><div class="bk-section bk-corners"><label class="ed-lb" for="cr-val">圆角</label>' +
+      '<div class="stepper"><button type="button" class="st-btn" id="cr-minus" aria-label="减小圆角">−</button>' +
+      '<input class="st-in" id="cr-val" aria-label="牌面圆角（像素）" type="number" inputmode="numeric" min="0" max="20" step="1">' +
+      '<button type="button" class="st-btn" id="cr-plus" aria-label="增大圆角">＋</button></div></div>' +
+      switchHTML('useRev','正逆位') +
+      '<div class="bk-section ed-look">' + switchHTML('edge','立体效果') +
+      '<details id="bk-light"><summary>材质与光泽<span id="bk-current"></span>' + actionIcon('M6 9l6 6 6-6') + '</summary>' +
+      '<div class="ed-row"><span class="ed-lb">材质</span>' + choices(finishes,'finish','表面材质') + '</div>' +
+      edgeSlider('depth','厚度') + edgeSlider('gloss','光泽') +
       '<div id="bk-colors"><div class="ed-row bk-source"><span class="ed-lb">侧边</span>' + choices(modes,'mode','侧边颜色') + '</div>' +
       '<div id="bk-custom" hidden><div class="ed-swatches">' +
       edgeSwatches.map(([name,color]) => '<button type="button" class="ed-swatch" aria-label="' + name + '" data-color="' + color + '" style="--sw:' + color + '"></button>').join('') +
       '<label class="ed-custom-sw"><input type="color" id="bk-color" class="ed-color" aria-label="选择任意侧边颜色"></label></div>' +
       '<output for="bk-color"></output></div>' +
-      '<div id="bk-sample" hidden></div></div><small id="bk-flat" hidden>厚度为零，保留光泽和投影</small></div></div>' + switchHTML('useRev','正逆位','建议搭配上下对称的牌背') +
-      '<div class="bk-line"><span>缩略牌背<small>所有牌组 · 立即生效</small></span>' + choices([['own','个性图片'],['default','默认']],'tb','缩略牌背','tb-seg') + '</div>' +
+      '<div id="bk-sample" hidden></div></div><small id="bk-flat" hidden>厚度为零，保留光泽和投影</small></details></div>' +
       '<button type="button" id="btn-back-default"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 10a8.5 8.5 0 1 1 1.1 7M3.5 4.5V10H9"/></svg>恢复默认</button></div></div>';
     const $ = s => root.querySelector(s);
     const paper = draft.paper;
     let sample = paper.sample, sampling = false, stamp = 0;
     const stage = $('.bk-stage');
     bindTilt(stage);
+    // 圆角只作用于这副牌的双面预览，不重建图片、纸边，也不打断异步取色。
+    const radiusValue = $('#cr-val'), minus = $('#cr-minus'), plus = $('#cr-plus');
+    function setRadius(value) {
+      if (draft !== backDraft) return;
+      const radius = draft.cardRadius = D.normalizeCardRadius(value);
+      UI.setCardRadius(stage, draft);
+      if (radiusValue.value !== String(radius)) radiusValue.value = radius;
+      minus.disabled = radius <= Number(radiusValue.min);
+      plus.disabled = radius >= Number(radiusValue.max);
+    }
+    minus.onclick = () => setRadius(draft.cardRadius - 1);
+    plus.onclick = () => setRadius(draft.cardRadius + 1);
+    radiusValue.oninput = function () {
+      if (this.value !== '') setRadius(this.value);
+    };
+    radiusValue.onchange = radiusValue.onblur = () => setRadius(radiusValue.value || draft.cardRadius);
+    setRadius(draft.cardRadius);
     $('#bk-reverse').onclick = function () {
       const reversed = stage.classList.toggle('is-rev');
       this.setAttribute('aria-pressed', String(reversed));
@@ -731,9 +1022,6 @@
       $('#bk-colors').hidden = !paper.depth;
       $('#bk-flat').hidden = !!paper.depth;
       $('output[for="bk-color"]').textContent = paper.color.toUpperCase();
-      $('[data-mode=custom] i').style.background = paper.color;
-      $('[data-mode=natural] i').style.background = UI.edgeColor({finish:paper.finish});
-      $('[data-mode=auto] i').style.background = sample ? sample.color : draft.color;
       $('#bk-custom .ed-custom-sw').style.setProperty('--sw', paper.color);
       root.querySelectorAll('[data-color]').forEach(b => {
         const selected = b.dataset.color === paper.color;
@@ -748,15 +1036,16 @@
       if (draft !== backDraft) return;
       root.querySelectorAll('[data-switch]').forEach(b => b.setAttribute('aria-checked', String(draft[b.dataset.switch])));
       const active = draft.edge;
-      for (const key of ['finish','mode','tb']) {
-        const v = key === 'tb' ? D.getThumbBack() : key === 'finish' && !active ? null : paper[key];
+      for (const key of ['finish','mode']) {
+        const v = key === 'finish' && !active ? null : paper[key];
         root.querySelectorAll('[data-' + key + ']').forEach(b => {
           b.setAttribute('aria-pressed', String(b.dataset[key] === v));
           b.classList.toggle('is-sel', b.dataset[key] === v);
         });
       }
-      $('#bk-help').textContent = active ? '左右拖动看光泽' : '选材质即可开启';
+      $('#bk-current').textContent = $('[data-finish].is-sel')?.textContent || '';
       $('#bk-light').hidden = !active;
+      if (!active) $('#bk-light').open = false;
       $('#bk-custom').hidden = paper.mode !== 'custom';
       $('#bk-color').value = paper.color;
       sliders.forEach(k => { $('#bk-' + k).value = paper[k]; });
@@ -813,14 +1102,6 @@
     $('#bk-light').querySelectorAll('input').forEach(input => {
       input.oninput = input.onchange = paintMaterial;
     });
-    root.querySelectorAll('#tb-seg button').forEach(b => b.onclick = function () {
-      D.setThumbBack(b.dataset.tb);
-      const t = global.MoKa.table;
-      if (t) { t.renderPileStrip(); t.refreshTray(); }
-      renderHome();
-      sync();
-      UI.toast('缩略牌背：' + b.textContent);
-    });
     $('#btn-back-home2').onclick = leaveBackGuarded;
     $('#btn-pick-img').onclick = function () {
       if (!global.MoKa.imagecrop) { UI.toast('裁剪组件未加载'); return; }
@@ -839,6 +1120,7 @@
       draft.image = null;
       draft.template = entry && entry.back ? entry.back.template : deck.backTemplate;
       draft.color = entry && entry.back ? entry.back.color : '#8a7a3a';
+      setRadius(defaultRadius);
       draft.edge = !entry || deckEdge(entry);
       Object.assign(paper, D.normalizePaper());
       sampleBack();

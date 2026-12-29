@@ -47,6 +47,13 @@ html[data-ui-theme="dark"] #chat-page {
 #chat-page .ch-head .btn-mini:first-child { justify-self: start; white-space: nowrap; }
 #chat-page .ch-head .ch-cfg { justify-self: end; }
 #chat-page .ch-head .lib-title { font-size: 17px; font-weight: 600 !important; line-height: 23px; }
+#chat-page .ch-name {
+  display:block; width:100%; padding:0; border:0; background:transparent; color:inherit;
+  font:inherit; text-align:center; cursor:pointer;
+}
+#chat-page .ch-name, #chat-page .ch-set [data-partner-name] {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#chat-page .ch-set [data-partner-name] {min-width:0;max-width:60%}
+#chat-page .ch-empty [data-partner-name] {overflow-wrap:anywhere}
 #chat-page .ch-st {
   display: block;
   color: var(--ch-sub);

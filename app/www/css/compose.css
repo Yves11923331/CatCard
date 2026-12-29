@@ -1,0 +1,209 @@
+/* 编辑猫卡：内容与快速表单共用输入，精细调整保留原生工具坞。 */
+#lib-editor :is(.ec-layout,.ec-assets,.ec-info,#ec-review) button,#lib-editor :is(#ed-mode,#ec-prev,#ec-continue,.ec-eye){font:inherit;font-size:13px;background:none;border:0;color:var(--ink-2);display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:0;touch-action:manipulation}
+#lib-editor .ed-head{gap:5px;padding-inline:8px}
+#lib-editor #ed-mode{font-weight:550;color:var(--ink);padding:0 12px;background:var(--fill);min-height:34px;border-radius:11px;flex:none}
+#lib-editor .ed-head-sub,#lib-editor .ed-index,#lib-editor #ed-draft-status::before{display:none}
+#lib-editor #ed-scenes{height:52px;background:var(--panel);gap:4px;border-bottom:1px solid var(--line)}
+#lib-editor #ed-scenes .ed-scene{width:23%;max-width:106px;height:44px;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--ink-2);font:inherit;font-size:14px;background:none;border:0}
+#lib-editor #ed-scenes .ed-scene::before,#lib-editor #ed-scenes .ed-scene::after{content:none}
+#lib-editor #ed-scenes i{font:500 12px/21px sans-serif;border-radius:50%;width:21px;height:21px;background:var(--fill)}
+#lib-editor #ed-scenes .is-on{font-weight:650;color:var(--ink)}
+#lib-editor #ed-scenes .is-on i{background:var(--ink);color:var(--panel)}
+#lib-editor #ed-scenes span{width:10%;max-width:52px;height:1px;background:var(--line-hard)}
+#lib-editor.ec-quick #ed-scenes,#lib-editor.is-kb #ed-scenes,#lib-editor .ed-foot [hidden],#lib-editor [hidden].ec-compare,#lib-editor:not(.is-write) :is(.ec-info,.ec-assets),#lib-editor:not(.is-review) #ec-review,#lib-editor.is-review :is(#ed-stage,#ed-dock,#ed-write,#ed-undo2,#ed-redo2,#ed-proof-open),#lib-editor:not(.is-look) .ec-layout,#lib-editor:not(.ec-fine) :is(.ed-scroll,#ed-yruler,#ed-posbar),#lib-editor.ec-fine .ec-presets{display:none!important}
+#lib-editor #ed-foot{background:var(--panel);padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));gap:8px;border-top:1px solid var(--line);flex:none;min-height:0;height:auto}
+#lib-editor #ed-foot button{white-space:nowrap;min-width:0;min-height:44px;font-size:14px!important;border-radius:12px!important;padding:0 11px!important;font-weight:550}
+#lib-editor #ed-foot :is(#ed-scene-next,#ed-save){flex:1;background:var(--ink)!important;color:var(--panel)!important;box-shadow:none!important;border:none!important;font-size:15px!important}
+#lib-editor #ed-foot .ed-fico{padding:0!important;width:33px}
+#lib-editor #ed-foot #ed-undo2{margin-right:2px}
+#lib-editor #ed-foot #ec-tools{display:contents}
+#lib-editor #ed-foot #ed-proof-open svg,#lib-editor.is-write #ed-proof-open,#lib-editor.ec-quick.is-look #ed-foot #ed-proof-open{display:none}
+#lib-editor #ed-foot :is(#ec-prev,#ec-continue){background:var(--fill);color:var(--ink);min-width:26%}
+#lib-editor .ed-body{background:var(--bg)}
+/* fitBigCard 同步读取画布间距，不能让全局的 0.01ms 过渡把上一帧的间距带进计算。 */
+@media(prefers-reduced-motion:reduce){
+ #lib-editor #ed-stage,#lib-editor #ed-card,#lib-editor #ec-proof{transition:none!important}
+}
+#lib-editor.is-write #ed-stage,#lib-editor.is-look:not(.ec-fine) #ed-stage{background:var(--bg);padding:0}
+#lib-editor:not(.ec-fine) #ed-card .fc-wrap.is-off{opacity:0!important;pointer-events:none}
+#lib-editor:not(.ec-fine) #ed-card .fc-wrap::before,#lib-editor:not(.ec-fine) #ed-card .fc-wrap::after{content:none!important}
+#lib-editor .ec-info{display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:0;padding:0 16px 0 6px}
+#lib-editor .ec-info b{font-size:18px;font-weight:650;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#lib-editor .ec-info span{font-size:13px;color:var(--ink-2)}
+#lib-editor .ec-info div{display:flex;align-items:center;gap:16px;margin-top:5px}
+#lib-editor .ec-info button{font-weight:500}
+#lib-editor .ec-assets{display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:3px 0;margin:14px 16px 18px;grid-column:1/-1}
+#lib-editor .ec-assets button{flex:1;gap:8px;font-size:14px;color:var(--ink)}
+#lib-editor .ec-assets button+button{border-left:1px solid var(--line)}
+#lib-editor .ec-assets button svg{color:var(--ink-2)}
+#lib-editor.is-write #ed-dock{background:transparent;box-shadow:none;border:none;max-height:none;min-height:0;height:auto;padding:0;margin:0;overflow:visible;display:block}
+#lib-editor #ed-quick{display:grid;grid-template-columns:70px minmax(0,1fr) 46px;grid-template-rows:40px 52px 52px;align-items:center;gap:0;padding:0 0 1px 14px;margin:0 16px;background:none;position:relative;border:0;height:auto;isolation:isolate}
+#lib-editor.is-look #ed-quick{display:none}
+#lib-editor #ed-quick::before{content:'';position:absolute;inset:40px 0 0;border:1px solid var(--line);background:var(--panel);border-radius:16px;z-index:-1}
+#lib-editor #ed-quick::after{content:'';position:absolute;height:1px;left:14px;right:14px;top:92px;background:var(--line)}
+#lib-editor #ed-quick :is(#ed-target,#ed-kw-toggle){display:none!important}
+#lib-editor .ec-fields-title{grid-area:1/1/2/4;font-size:15px;font-weight:650;display:flex;justify-content:space-between;align-items:center;margin-left:-11px;padding-right:6px}
+#lib-editor .ec-fields-title span{font-size:12px;font-weight:400;color:var(--ink-2)}
+#lib-editor #ed-quick label{color:var(--ink-2);font-size:14px;grid-column:1}
+#lib-editor #ed-quick label[for=ed-name]{grid-row:2}
+#lib-editor #ed-quick label[for=ed-keyword]{grid-row:3}
+#lib-editor #ed-quick .ed-quick-in{grid-column:2;min-width:0;width:100%;padding:0 4px!important;min-height:42px;background:none!important;box-shadow:none!important;border:none!important;font-size:15px!important;font-weight:550!important;color:var(--ink)!important}
+#lib-editor #ed-quick .ed-quick-in:focus{box-shadow:0 1px var(--ink-3)!important;border-radius:0!important}
+#lib-editor #ed-name,#lib-editor [data-eye=name]{grid-row:2}
+#lib-editor #ed-keyword,#lib-editor [data-eye=kw]{grid-row:3}
+#lib-editor #ed-quick .ec-eye{grid-column:3;position:relative}
+#lib-editor .ec-eye[aria-pressed=false]::after{position:absolute;content:'';height:1.7px;width:22px;background:currentColor;transform:rotate(45deg);box-shadow:0 -2px var(--panel)}
+#lib-editor.is-write #ed-write{background:none;border:0;min-height:0;padding:0;flex:none}
+#lib-editor #ed-write #ed-mz-toggle{font-size:15px;font-weight:650;padding:0 20px;border:0;background:none;height:46px;min-height:42px;color:var(--ink)}
+#lib-editor #ed-mz-count{font-size:12px;margin-left:auto;font-weight:400}
+#lib-editor #ed-write #ed-mz-body:not(.is-probe){display:flex;padding:0 16px;animation:none}
+#lib-editor #ed-write #ed-meaning{background:var(--panel)!important;color:var(--ink)!important;border:1px solid var(--line)!important;box-shadow:none!important;line-height:1.75!important;font-size:14px!important;border-radius:15px!important;padding:12px 15px!important;height:clamp(118px,18vh,210px);min-height:0}
+#lib-editor #ed-guide{padding:9px 18px 0;font-size:12px}
+#lib-editor.is-write:not(.is-kb) #ed-stage{align-self:stretch}
+#lib-editor.is-write #ed-foot{position:sticky;bottom:0;z-index:3}
+@media(max-width:519px),(max-width:699px) and (min-height:541px){
+ #lib-editor.is-write .ed-body{display:grid;grid-template-columns:36% 64%;grid-template-rows:clamp(144px,23vh,210px) auto auto minmax(auto,1fr) auto;overflow-y:auto;overflow-x:hidden}
+ #lib-editor.is-write #ed-stage{grid-area:1/1/2/2;padding-left:10px;display:flex}
+ #lib-editor.is-write .ec-info{grid-area:1/2/2/3}
+ #lib-editor.is-write #ed-dock{grid-area:2/1/3/3}
+ #lib-editor.is-write #ed-write{grid-area:3/1/4/3;display:block}
+ #lib-editor.is-write .ec-assets{grid-row:4;align-self:start}
+ #lib-editor.is-write #ed-foot{grid-area:5/1/6/3}
+ #lib-editor.is-write.is-mz-open:not(.is-editing) :is(#ed-stage,.ec-info,#ed-dock,.ec-assets,#ed-foot,#ed-scenes,#ed-guide),#lib-editor.is-kb.is-kb-mz :is(#ed-stage,.ec-info,#ed-dock,.ec-assets,#ed-foot,#ed-guide){display:none!important}
+ #lib-editor.is-write.is-mz-open:not(.is-editing) .ed-body,#lib-editor.is-kb.is-kb-mz .ed-body{display:flex;flex-direction:column;background:var(--panel)}
+ #lib-editor.is-write.is-mz-open:not(.is-editing) #ed-write,#lib-editor.is-kb.is-kb-mz #ed-write{display:flex;flex:1;flex-direction:column;min-height:0}
+ #lib-editor.is-write.is-mz-open #ed-mz-body:not(.is-probe),#lib-editor.is-kb.is-kb-mz #ed-mz-body:not(.is-probe){flex:1;min-height:0;padding-bottom:12px}
+ #lib-editor.is-write.is-mz-open #ed-write #ed-meaning,#lib-editor.is-kb.is-kb-mz #ed-write #ed-meaning{height:100%;font-size:16px!important;line-height:1.9!important;border:none!important;padding:6px 4px!important}
+ #lib-editor.is-kb.is-editing .ed-body{grid-template-rows:minmax(95px,1fr) auto}
+ #lib-editor.is-kb.is-editing #ed-write,#lib-editor.is-kb .ec-assets,#lib-editor.is-kb #ed-foot{display:none!important}
+}
+@media(min-width:700px),(min-width:520px) and (max-height:540px){
+ #lib-editor.is-write .ec-info,#lib-editor.is-write .ec-assets{display:none}
+ #lib-editor.is-write #ed-write{grid-row:1;overflow-y:auto;display:flex;flex-direction:column}
+ #lib-editor.is-write #ed-write #ed-mz-body:not(.is-probe){flex:1;min-height:90px}
+ #lib-editor.is-write #ed-write #ed-meaning{height:auto;flex:1}
+ #lib-editor.is-write #ed-proof-open{display:block}
+ #lib-editor.is-write.ec-quick #ed-proof-open{display:none}
+ /* 快速表单没有步骤栏：左栏底部复用手机的四个入口，与右栏保存行对齐。 */
+ #lib-editor.is-write.ec-quick:not(.is-kb) #ed-stage{grid-row:1/3}
+ #lib-editor.is-write.ec-quick:not(.is-kb) :is(.ec-info,.ec-assets){display:flex;grid-area:3/1;align-items:stretch;justify-content:center;width:46%;margin:0;padding:0 0 env(safe-area-inset-bottom,0px);background:var(--panel);border:0;border-top:1px solid var(--line);border-radius:0}
+ #lib-editor.is-write.ec-quick .ec-info>:is(b,span),#lib-editor.is-write.ec-quick .ec-assets button>svg:last-child{display:none}
+ #lib-editor.is-write.ec-quick .ec-info div{margin:0;gap:0}
+ #lib-editor.is-write.ec-quick .ec-info button{flex:1}
+ #lib-editor.is-write.ec-quick:not(.is-kb) .ec-assets{width:54%;justify-self:end}
+ #lib-editor.is-write.ec-quick :is(.ec-info,.ec-assets) button{font-size:13px;white-space:nowrap;gap:4px;color:var(--ink);min-height:44px}
+ #lib-editor.is-write.ec-quick #ec-image{flex:1.5}
+ #lib-editor.is-write #ed-quick{margin:0 10px 5px}
+ #lib-editor.is-write #ed-dock{grid-row:2}
+ #lib-editor.is-write #ed-foot{grid-row:3}
+ #lib-editor.is-look #ed-dock{grid-row:1;overflow-y:auto}
+}
+/* 外观首屏只摆五种排版。进入精调后，所有旧工具组仍可用。 */
+#lib-editor.is-look #ed-dock{background:var(--panel);border-top:1px solid var(--line);border-radius:19px 19px 0 0;padding-bottom:0}
+#lib-editor .ec-layout{padding:6px 18px 14px}
+#lib-editor .ec-layout>div,#lib-editor .ec-meaning>div{display:flex;justify-content:space-between;align-items:center}
+#lib-editor .ec-layout b,#lib-editor .ec-meaning b{font-size:16px}
+#lib-editor .ec-presets{margin-top:8px}
+#lib-editor .ec-presets button{display:flex;flex-direction:column;font-size:12px;gap:6px;min-width:44px}
+#lib-editor .ec-presets i{width:clamp(44px,13vw,54px);height:62px;border:1px solid var(--line);background:var(--fill);border-radius:10px;position:relative;display:grid;place-items:center}
+#lib-editor .ec-presets i:before{content:'';width:28px;height:42px;border-radius:4px;background:var(--panel);border:1px solid var(--line-hard)}
+#lib-editor .ec-presets i:after{content:'';position:absolute;width:17px;height:3px;border-radius:2px;background:var(--ink-2)}
+#lib-editor .ec-presets [data-placement='1'] i:after{top:16px}
+#lib-editor .ec-presets [data-placement='3'] i:after{bottom:16px}
+#lib-editor .ec-presets [data-placement='4'] i:after{display:none}
+#lib-editor .ec-presets [data-placement='0'] i:after{height:13px;background:linear-gradient(var(--ink-2) 0 3px,transparent 3px 10px,var(--ink-3) 10px 13px)}
+#lib-editor .ec-presets [aria-pressed=true] i{border-color:var(--ink);background:var(--panel)}
+#lib-editor .ec-presets [aria-pressed=true]{font-weight:650;color:var(--ink)}
+#lib-editor.ec-fine .ec-layout{padding:0 16px;flex:none}
+#lib-editor.ec-fine .ec-layout b{display:none}
+#lib-editor.ec-fine .ec-layout>div{justify-content:center}
+#lib-editor.ec-fine .ec-layout #ec-detail{min-height:32px;font-size:12px}
+#lib-editor.is-look.ec-fine #ed-dock{max-height:none;flex:none}
+#lib-editor.is-look.ec-fine .ed-scroll{height:clamp(145px,29vh,290px)}
+/* 校对按真实开关渲染，不显示编辑辅助框和隐藏字段。 */
+#lib-editor.is-review .ed-body{display:flex;flex-direction:column;overflow:auto}
+#lib-editor #ec-review{flex:1;min-height:0;display:flex;align-items:center;flex-direction:column;width:min(100%,600px);margin:auto}
+#lib-editor .ec-compare{display:flex;gap:3px;background:var(--fill);border-radius:12px;padding:3px;margin:13px 0 4px}
+#lib-editor #ec-review .ec-compare button{padding:0 16px;min-height:34px;border-radius:9px}
+#lib-editor #ec-review .ec-compare [aria-pressed=true]{color:var(--ink);background:var(--panel);box-shadow:var(--shadow-sm);font-weight:600}
+#lib-editor #ec-proof-area{flex:1;min-height:0;width:100%;display:grid;place-items:center;container-type:size}
+#lib-editor #ec-proof{--card-w:min(64vw,28vh);--card-h:calc(var(--card-w)*1.5);position:relative;box-shadow:var(--ed-card-shadow);width:var(--card-w);height:var(--card-h);border-radius:calc(var(--card-w)*.045)}
+@supports(width:1cqh){#lib-editor #ec-proof{--card-w:min(78cqw,calc(66cqh - 10px),var(--ec-size,100vw))}}
+#lib-editor #ec-actual{padding:0 18px;margin-bottom:6px}
+#lib-editor .ec-meaning{width:100%;background:var(--panel);padding:6px 18px 14px;border-top:1px solid var(--line);border-radius:20px 20px 0 0}
+#lib-editor .ec-meaning p{margin:0;line-height:1.65;color:var(--ink-2);font-size:14px;max-height:12vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#lib-editor.is-review #ed-foot{width:min(100%,600px);margin:auto}
+@media(max-height:650px){
+ #lib-editor #ed-scenes{height:40px}
+ #lib-editor #ed-scenes .ed-scene{height:39px;font-size:13px}
+ #lib-editor #ed-foot{padding:6px 9px calc(7px + env(safe-area-inset-bottom,0px));gap:5px}
+ #lib-editor.is-look.ec-fine .ed-scroll{height:clamp(122px,22vh,145px)}
+ #lib-editor.ec-fine .ec-layout #ec-detail{min-height:28px}
+ #lib-editor .ec-meaning p{max-height:9vh}
+ #lib-editor .ec-compare{margin-top:6px}
+ #lib-editor .ec-assets{margin-top:8px}
+}
+@media(min-width:700px),(min-width:520px) and (max-height:540px){
+ #lib-editor.is-look.ec-fine #ed-dock{flex:1;min-height:0}
+ #lib-editor.is-look.ec-fine .ed-scroll{height:auto;min-height:0;flex:1}
+ #lib-editor.is-review #ec-review{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) auto;width:100%;max-width:860px}
+ #lib-editor #ec-proof-area{grid-row:1/-1;height:100%}
+ #lib-editor .ec-compare{justify-self:center}
+ #lib-editor .ec-meaning{grid-row:2;grid-column:2;max-height:100%;overflow:auto;border-radius:14px}
+ #lib-editor .ec-meaning p{max-height:none}
+ #lib-editor #ec-actual{grid-row:3;grid-column:2}
+}
+@media(max-height:540px) and (min-width:520px){
+ #lib-editor #ed-scenes{height:32px}
+ #lib-editor #ed-scenes .ed-scene{height:32px}
+ #lib-editor.is-write #ed-quick{grid-template-rows:0 39px 39px}
+ #lib-editor.is-write #ed-quick::before{top:0}#lib-editor #ed-quick::after{top:39px}
+ #lib-editor .ec-fields-title{display:none}
+ #lib-editor.is-write #ed-write #ed-mz-body:not(.is-probe){min-height:68px}
+ #lib-editor.is-write #ed-write #ed-mz-toggle{min-height:30px;height:30px}
+ #lib-editor .ed-head{height:48px!important;min-height:48px!important;padding-bottom:0}
+}
+@media(min-width:520px) and (max-height:340px){
+ /* 横尺上下各有 7px 扩展触区，仍与牌面隔开。 */
+ #lib-editor.ec-fine #ed-stage{gap:8px;padding-block:7px}
+}
+@media(min-width:520px) and (max-width:649px) and (max-height:540px){
+ #lib-editor.is-write.ec-quick :is(.ec-info,.ec-assets) button svg{display:none}
+}
+@media(max-width:360px){#lib-editor #ed-foot{gap:4px;padding-inline:9px}#lib-editor #ed-foot button{font-size:13px!important;padding:0 8px!important}#lib-editor .ec-info b{font-size:16px}}
+#lib-editor button:active:not(:disabled){opacity:.72}
+#lib-editor #ed-foot #ec-prev{order:-1}
+#lib-editor.is-look #ed-foot :is(#ed-undo2,#ed-redo2){display:inline-flex}
+#lib-editor.is-look #ed-foot:not(.ec-nav-only) #ec-prev{min-width:0;padding-inline:9px!important}
+#lib-editor.is-look #ed-foot:not(.ec-nav-only) #ed-scene-next{padding-inline:6px!important;font-size:14px!important}
+#lib-editor.is-look #ed-foot:not(.ec-nav-only){gap:4px;padding-inline:9px}
+#lib-editor.is-look #ed-foot #ed-proof-open{padding-inline:8px!important}
+/* 与校对共用底栏按钮样式。工具条只占左侧余白，不参与画布的 flex 排版。 */
+#lib-editor #ed-foot.ec-nav-only{width:min(100%,600px);margin-inline:auto}
+#lib-editor #ed-stage #ec-tools{position:absolute;z-index:2;left:clamp(3px,calc((100% - var(--card-w))/4 - 22px),20px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;width:44px;border-radius:16px;background:var(--panel);box-shadow:0 0 0 1px var(--line),var(--shadow-sm)}
+#lib-editor.ec-fine #ed-stage #ec-tools{top:max(72px,calc(50% - 20px))}
+#lib-editor #ed-stage #ed-proof-open span{display:none}
+#lib-editor #ed-stage #ec-tools button{position:relative;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;color:var(--ink-2);background:none;border:0;border-radius:14px;touch-action:manipulation}
+#lib-editor #ed-stage #ec-tools button:active:not(:disabled){background:var(--fill)}
+#lib-editor #ed-stage #ed-proof-open::before{content:'';position:absolute;top:0;left:10px;right:10px;height:1px;background:var(--line)}
+#lib-editor.is-write #ed-write #ed-meaning{border-block:11px solid var(--panel)!important;padding-block:0!important;outline:1px solid var(--line);outline-offset:-1px}
+@media(max-width:519px),(max-width:699px) and (min-height:541px){
+ #lib-editor.is-write:not(.is-kb) .ed-body{grid-template-rows:clamp(144px,23vh,210px) 145px max-content minmax(82px,1fr) max-content}
+ #lib-editor.is-write #ed-foot{min-height:calc(58px + env(safe-area-inset-bottom,0px))}
+ #lib-editor.is-write #ed-stage{margin-block:12px;padding:0 0 0 8px;box-shadow:none;border:0}
+ #lib-editor.is-write #ed-quick{min-height:145px}
+ #lib-editor.is-write #ed-write{height:max-content}
+ #lib-editor.is-write .ec-info{padding-left:12px}
+ #lib-editor.is-write.is-mz-open #ed-write #ed-meaning{border:0!important;outline:0}
+ #lib-editor.is-write #ed-stage #ed-card{box-shadow:var(--shadow-sm)!important}
+}
+@media(max-height:650px) and (max-width:519px){
+ #lib-editor.is-look.ec-fine .ed-scroll{height:clamp(115px,21vh,140px)}
+ #lib-editor.is-write:not(.is-kb) .ed-body{grid-template-rows:118px 123px max-content minmax(64px,1fr) max-content}
+ #lib-editor.is-write #ed-quick{grid-template-rows:32px 45px 45px;min-height:123px}
+ #lib-editor.is-write #ed-quick::before{top:32px}
+ #lib-editor.is-write #ed-quick::after{top:77px}
+ #lib-editor.is-write .ec-assets{margin-block:8px}
+ #lib-editor.is-write #ed-write #ed-mz-toggle{height:39px;min-height:39px}
+ #lib-editor.is-write:not(.is-kb):not(.is-mz-open) #ed-write #ed-meaning{height:89px}
+}

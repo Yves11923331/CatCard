@@ -3,13 +3,14 @@
  * ------------------------------------------------------------
  * 设置项：
  *   1. 牌面默认大小（占卜桌）—— 精准到 1px，改完立刻生效，桌面已发的牌也一起变
- *   1b. 牌面圆角 —— 0 = 直角，调大 = 圆角（2026-09-27 用户要的：「调牌面圆角-直角」）
+ *   1b. 牌堆圆角 —— 只调占卜桌和周易牌堆栏的缩略图
+ *   1c. 方形桌布 —— 固界居中，开放时放大并跟随牌桌
  *   2. 操作手势 —— 新版（默认）或经典，牌桌和引导共用
  *   3. 导出文件命名规则 —— 模板 + 占位符，实时预览
  *   4. 神签 —— 签文包/签文统计 + 「找回」（快照恢复；原版在侧栏，这里挪进设置）
  *   5. 关于（版本 / 牌组数 / 数据占用）
  *
- * 存储键：moka.cardW / moka.cardRadius / moka.gestures.v1 / moka.exportTpl
+ * 存储键：moka.cardW / moka.pileRadius / moka.tableCloth.v1 / moka.gestures.v1 / moka.exportTpl
  * （命名规则的实际套用逻辑在 io.js 的 buildFileName 里，本页只做编辑与预览）
  * ============================================================ */
 (function (global) {
@@ -19,9 +20,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.5.16';
+  const VERSION = '3.6.3';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '415';
+  const BUILD = '423';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -271,34 +272,123 @@
     return { w: v, n: n };
   }
 
-  /* ---------------- 牌面圆角（2026-09-27） ----------------
-     用户：「在底部栏那个设置界里面再丢个新功能 调牌面圆角-直角」。
-     做法上**一个变量管全部**：:root 上的 `--card-r`，v3.css 里牌面外壳和两张纸边都读它
-     （纸边 = 外壳 − 1px，正好贴在 1px 描边里侧）。
-     牌面出现在占卜桌 / 牌库 / 选牌台 / 编辑页预览四处，改变量一次全变，不用逐个重画。
-     为什么不做成"几档 class"：0 到 20 之间总有人想要 3px、6px —— 滑条给得干脆。 */
-  const R_KEY = 'moka.cardRadius';
-  const R_MIN = 0, R_MAX = 20, R_DEFAULT = 8;      // ★ 用户实机试出来的：8 最好（原来是 9）
-  /* ⚠ 改这个数要三处一起：这里、v3.css 里 `var(--card-r, 8px)` 的兜底值、
-     以及设置页「恢复默认（N）」的文案（它是拼出来的，跟着这个常量走）。 */
-  function clampR(v) {
-    v = Math.round(parseFloat(v));
-    if (!isFinite(v)) v = R_DEFAULT;
-    return Math.max(R_MIN, Math.min(R_MAX, v));
+  /* ---------------- 牌堆圆角（独立于各牌组的牌面圆角） ---------------- */
+  const PILE_R_KEY = 'moka.pileRadius';
+  const PR_MIN = 0, PR_MAX = 20, PR_DEFAULT = 6;
+  function clampPileR(v) {
+    if (v == null || String(v).trim() === '') return PR_DEFAULT;
+    const r = Math.round(Number(v));
+    return Number.isFinite(r) ? Math.max(PR_MIN, Math.min(PR_MAX, r)) : PR_DEFAULT;
   }
-  function getCardR() {
-    try { const v = localStorage.getItem(R_KEY); return v === null ? R_DEFAULT : clampR(v); }
-    catch (e) { return R_DEFAULT; }
+  function getPileR() {
+    try { return clampPileR(localStorage.getItem(PILE_R_KEY)); }
+    catch (e) { return PR_DEFAULT; }
   }
-  function applyCardR(v) {
-    v = clampR(v);
-    document.documentElement.style.setProperty('--card-r', v + 'px');
-    return v;
+  function applyPileR(r) {
+    document.documentElement.style.setProperty('--pile-radius', r + 'px');
   }
-  function setCardR(v) {
-    v = applyCardR(v);
-    try { localStorage.setItem(R_KEY, String(v)); } catch (e) {}
-    return v;
+
+  /* ---------------- 方形桌布 ---------------- */
+  const CLOTH_KEY = 'moka.tableCloth.v1';
+  const cloths = new Map([
+    ['default', '默认'], ['night', '星夜'], ['wine', '酒红'], ['pine', '松绿'], ['plum', '暮紫'], ['custom', '自选']
+  ]);
+  let clothImage = null, clothBusy = false, clothLoaded = false, clothRevision = 0;
+  function getCloth() {
+    try {
+      const key = localStorage.getItem(CLOTH_KEY);
+      if (key === 'custom' && clothLoaded && !clothImage) return 'default';
+      if (cloths.has(key)) return key;
+    } catch (e) {}
+    return 'default';
+  }
+  function setCloth(key) {
+    if (!cloths.has(key) || (key === 'custom' && !clothImage)) return false;
+    try {
+      localStorage.setItem(CLOTH_KEY, key);
+      if (localStorage.getItem(CLOTH_KEY) !== key) return false;
+    } catch (e) { return false; }
+    clothRevision++;
+    global.MoKa.table?.refreshCloth?.();
+    syncCloth(key);
+    return true;
+  }
+  function clothChoices() {
+    return Array.from(cloths, function ([key, label]) {
+      return `<button type="button" class="cloth-choice" data-cloth-choice="${key}">${label}</button>`;
+    }).join('');
+  }
+  function syncCloth(key) {
+    const group = document.getElementById('set-cloth');
+    if (!group) return;
+    group.querySelectorAll('button').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.clothChoice === key));
+    });
+    const custom = group.querySelector('[data-cloth-choice="custom"]');
+    custom.disabled = clothBusy;
+    custom.title = clothImage ? '自选桌布' : '添加自定义桌布';
+    custom.setAttribute('aria-label', custom.title);
+    custom.classList.toggle('is-add', !clothImage);
+    custom.textContent = clothImage ? cloths.get('custom') : '＋';
+    const proof = document.getElementById('cloth-proof');
+    proof.dataset.cloth = key;
+    if (key === 'custom' && clothImage) proof.style.setProperty('--cloth-image', 'url("' + clothImage + '")');
+    else proof.style.removeProperty('--cloth-image');
+    document.getElementById('cloth-tools').hidden = key !== 'custom' || clothBusy;
+  }
+  // 默认和内置款启动不读图。异步读取完成时只同步当前选择。
+  async function restoreCloth() {
+    if (clothLoaded || clothBusy || !global.MoKa.velvet) return;
+    clothBusy = true;
+    try {
+      const url = await global.MoKa.velvet.load();
+      if (url) {
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(url)) throw new Error();
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        clothImage = url;
+      }
+    } catch (e) {
+      UI.toast('自定义桌布读取失败，请重新选图');
+    } finally {
+      const selected = getCloth() === 'custom';
+      clothLoaded = true;
+      clothBusy = false;
+      if (selected) global.MoKa.table?.refreshCloth?.();
+      syncCloth(getCloth());
+    }
+  }
+  function pickCloth() {
+    if (clothBusy) return;
+    const before = clothRevision;
+    global.MoKa.imagecrop.open({ cloth: true, onDone: async function (canvas) {
+      if (!canvas || clothBusy || before !== clothRevision) return;
+      clothBusy = true;
+      syncCloth(getCloth());
+      try {
+        clothImage = await global.MoKa.velvet.save(canvas);
+        clothLoaded = true;
+        if (before === clothRevision && !setCloth('custom')) UI.toast('已保存图片，未能切换桌布');
+      } catch (e) {
+        UI.toast('桌布保存失败，请检查存储空间');
+      } finally {
+        clothBusy = false;
+        syncCloth(getCloth());
+      }
+    }});
+  }
+  async function removeCloth() {
+    if (clothBusy || !await UI.confirmDialog({title:'移除自定义桌布？', sub:'不会删除相册中的原图。', okText:'移除'})) return;
+    clothBusy = true;
+    syncCloth(getCloth());
+    try {
+      await global.MoKa.velvet.clear();
+      const selected = getCloth() === 'custom';
+      clothImage = null;
+      if (selected && !setCloth('default')) global.MoKa.table?.refreshCloth?.();
+    } catch (e) { UI.toast('未能移除桌布，请稍后重试'); }
+    finally { clothBusy = false; syncCloth(getCloth()); }
   }
 
   /* ---------------- 操作手势 ---------------- */
@@ -306,18 +396,6 @@
   function classicGestures() {
     try { return localStorage.getItem(GESTURE_KEY) === 'classic'; }
     catch (e) { return false; }
-  }
-
-  /* ---------------- 缩略牌背（选牌台 / 占卜桌 / 牌库） ----------------
-     ★ 2026-09-20 用户要的开关：这三处的**小牌背**显示「默认」还是「个性图片」。
-       只影响缩略背；翻开的那张牌永远用这副牌组自己的牌背。 */
-  /* ★ 2026-10-11：「缩略牌背」整块搬到**牌背设定页**（library.js）——
-     设置页不再出现第二处"牌背"，用户不会再把两个"牌背"搞混。 */
-  // 改完立刻把三处缩略背重画一遍（桌面那摞 + 选牌台 + 牌库列表）
-  function refreshThumbs() {
-    try { if (global.MoKa.table && global.MoKa.table.renderPileStrip) global.MoKa.table.renderPileStrip(); } catch (e) {}
-    try { if (global.MoKa.table && global.MoKa.table.refreshTray) global.MoKa.table.refreshTray(); } catch (e) {}
-    try { if (global.MoKa.library && global.MoKa.library.renderHome) global.MoKa.library.renderHome(); } catch (e) {}
   }
 
   /* ★ 2026-10-11：「图片清晰度」档位**整块下架**（用户：「运存完全能承受」「不降清晰度」）——
@@ -349,6 +427,7 @@
     const page = document.getElementById('set-page');
     if (!page) return;
     const w = getCardW();
+    const pr = getPileR();
     const io = global.MoKa.io || {};
     const tpl = io.exportTpl ? io.exportTpl() : '{name}_{date}-{time}';
     const decks = D.listDeckOverviews();
@@ -362,7 +441,6 @@
     const LG = global.MoKa.lots || null;
     const lotSt = (LG && LG.stats) ? LG.stats() : { packs: 0, lots: 0, snaps: 0 };
 
-    const cr = getCardR();
     const toks = [
       ['{name}', '牌组名'], ['{date}', '年月日'], ['{time}', '时分'],
       ['{sec}', '时分秒'], ['{ts}', '时间戳'], ['{n}', '张数']
@@ -391,18 +469,29 @@
         '</div>' +
 
         '<div class="sec">' +
-          '<div class="sec-h">牌面圆角</div>' +
+          '<div class="sec-h" id="pr-label">牌堆圆角</div>' +
           '<div class="stepper">' +
-            '<button type="button" class="st-btn" id="cr-minus" aria-label="减小">−</button>' +
-            '<input class="st-in" id="cr-val" type="number" inputmode="numeric" min="' + R_MIN + '" max="' + R_MAX + '" step="1" value="' + cr + '">' +
+            '<button type="button" class="st-btn" id="pr-minus" aria-label="减小牌堆圆角">−</button>' +
+            '<input class="st-in" id="pr-val" aria-labelledby="pr-label" type="number" inputmode="numeric" min="' + PR_MIN + '" max="' + PR_MAX + '" step="1" value="' + pr + '">' +
             '<span class="st-unit">px</span>' +
-            '<button type="button" class="st-btn" id="cr-plus" aria-label="增大">＋</button>' +
+            '<button type="button" class="st-btn" id="pr-plus" aria-label="增大牌堆圆角">＋</button>' +
           '</div>' +
-          '<input class="rng" id="cr-range" type="range" min="' + R_MIN + '" max="' + R_MAX + '" step="1" value="' + cr + '">' +
-          '<div class="set-hint" id="cr-hint"></div>' +
-          '<div class="set-hint"><b>0 = 直角</b>（方方正正那种），越大越圆。改完立刻生效：' +
-            '占卜桌已发出的牌、牌库、牌扇、编辑页的预览一起变。</div>' +
-          '<button type="button" class="btn btn-text" id="cr-reset">恢复默认（' + R_DEFAULT + '）</button>' +
+          '<input class="rng" id="pr-range" aria-labelledby="pr-label" type="range" min="' + PR_MIN + '" max="' + PR_MAX + '" step="1" value="' + pr + '">' +
+          '<div class="set-hint" id="pr-hint"></div>' +
+          '<div class="set-hint"><b>0 = 直角</b>（方方正正那种），越大越圆。改完立刻生效，只影响占卜桌和周易底部的牌堆缩略图。</div>' +
+          '<button type="button" class="btn btn-text" id="pr-reset">恢复默认（' + PR_DEFAULT + '）</button>' +
+        '</div>' +
+
+        '<div class="sec" id="cloth-section">' +
+          '<div class="cloth-head"><div class="sec-h" id="cloth-label">方形桌布</div>' +
+            '<span id="cloth-tools" hidden><button type="button" id="cloth-replace">换图</button><button type="button" id="cloth-remove">移除</button></span></div>' +
+          '<div class="cloth-gallery">' +
+            '<button type="button" class="cloth-step" data-step="-1" aria-label="上一款桌布"></button>' +
+            '<div id="cloth-proof" class="velvet-surface" aria-hidden="true"><span class="cloth-print"></span></div>' +
+            '<button type="button" class="cloth-step" data-step="1" aria-label="下一款桌布"></button></div>' +
+          '<div id="set-cloth" role="group" aria-labelledby="cloth-label" aria-describedby="cloth-hint">' +
+            clothChoices() + '</div>' +
+          '<div class="set-hint" id="cloth-hint">解锁后桌布放大，可平移和双指缩放。</div>' +
         '</div>' +
 
         '<div class="sec">' +
@@ -513,33 +602,54 @@
     rangeEl.addEventListener('change', function () { syncCardSize(rangeEl.value, true); });
     $('cw-reset').addEventListener('click', function () { syncCardSize(W_DEFAULT, true); });
 
-    // 牌面圆角（0 = 直角）
-    const crVal = $('cr-val'), crRange = $('cr-range');
-    function crHint(v) {
-      $('cr-hint').textContent = v === 0 ? '现在是直角'
-        : (v <= 4 ? '微微一点圆（' + v + 'px）' : (v <= 12 ? '常规圆角（' + v + 'px）' : '圆得很明显（' + v + 'px）'));
+    const prVal = $('pr-val'), prRange = $('pr-range');
+    function showPileR(r) {
+      prVal.value = prRange.value = r;
+      $('pr-hint').textContent = r === 0 ? '现在是直角'
+        : (r <= 4 ? '微微一点圆' : r <= 12 ? '常规圆角' : '圆得很明显') + '（' + r + 'px）';
     }
-    function syncCardR(v, toast) {
-      const r = setCardR(v);
-      crVal.value = r; crRange.value = r; crHint(r);
-      if (toast) UI.toast('牌面圆角：' + (r === 0 ? '直角' : r + ' px'));
-      return r;
+    function syncPileR(value, toast) {
+      const r = clampPileR(value);
+      applyPileR(r);
+      showPileR(r);
+      try { localStorage.setItem(PILE_R_KEY, String(r)); }
+      catch (e) {
+        if (toast) UI.toast('牌堆圆角已生效，但未能保存');
+        return;
+      }
+      if (toast) UI.toast('牌堆圆角：' + (r === 0 ? '直角' : r + ' px'));
     }
-    ['cr-minus', 'cr-plus'].forEach(function (id) {
-      $(id).addEventListener('click', function () {
-        syncCardR(clampR(parseFloat(crVal.value) + (id === 'cr-minus' ? -1 : 1)), true);
+    $('pr-minus').addEventListener('click', function () { syncPileR(prVal.valueAsNumber - 1, true); });
+    $('pr-plus').addEventListener('click', function () { syncPileR(prVal.valueAsNumber + 1, true); });
+    prVal.addEventListener('input', function () {
+      const v = prVal.valueAsNumber;
+      if (v >= PR_MIN && v <= PR_MAX) syncPileR(v, false);
+    });
+    prVal.addEventListener('change', function () { syncPileR(prVal.value, true); });
+    prVal.addEventListener('blur', function () { syncPileR(prVal.value, false); });
+    prRange.addEventListener('input', function () { syncPileR(prRange.value, false); });
+    prRange.addEventListener('change', function () { syncPileR(prRange.value, true); });
+    $('pr-reset').addEventListener('click', function () { syncPileR(PR_DEFAULT, true); });
+    showPileR(prVal.valueAsNumber);
+
+    $('set-cloth').querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.dataset.clothChoice === 'custom' && !clothImage) return pickCloth();
+        if (!setCloth(btn.dataset.clothChoice)) UI.toast('未能保存方形桌布，请稍后重试');
       });
     });
-    crVal.addEventListener('input', function () {
-      const v = parseFloat(crVal.value);
-      if (isFinite(v) && v >= R_MIN && v <= R_MAX) syncCardR(v, false);
+    $('cloth-replace').onclick = pickCloth;
+    $('cloth-remove').onclick = removeCloth;
+    // 左右翻看已备好的款式；只有点「＋」才打开相册。
+    page.querySelectorAll('.cloth-step').forEach(function (step) {
+      step.onclick = function () {
+        const keys = Array.from(cloths.keys()).filter(k => k !== 'custom' || clothImage);
+        const next = (keys.indexOf(getCloth()) + Number(step.dataset.step) + keys.length) % keys.length;
+        if (!setCloth(keys[next])) UI.toast('未能保存方形桌布，请稍后重试');
+      };
     });
-    crVal.addEventListener('change', function () { syncCardR(crVal.value, true); });
-    crVal.addEventListener('blur', function () { syncCardR(crVal.value, false); });
-    crRange.addEventListener('input', function () { syncCardR(crRange.value, false); });
-    crRange.addEventListener('change', function () { syncCardR(crRange.value, true); });
-    $('cr-reset').addEventListener('click', function () { syncCardR(R_DEFAULT, true); });
-    crHint(getCardR());
+    restoreCloth();
+    syncCloth(getCloth());
 
     // 以实际读回的手势为准，不让选中态与牌桌行为分离。
     const gestures = $('set-gestures').querySelectorAll('[data-gesture]');
@@ -634,14 +744,18 @@
   /* ---------------- 对外 ---------------- */
   global.MoKa = global.MoKa || {};
   global.MoKa.settings = {
-    init: function () { applyCardW(getCardW()); applyCardR(getCardR()); },
+    init: function () {
+      applyCardW(getCardW());
+      applyPileR(getPileR());
+      if (getCloth() === 'custom') restoreCloth();
+    },
     render: render,
     getCardW: getCardW,
     setCardW: setCardW,
+    getCloth: getCloth,
+    clothImage: () => clothImage,
+    setCloth: setCloth,
     classicGestures: classicGestures,
-    // 走查钩子（_ 结尾 = 本项目的约定）：圆角是纯函数，直接喂值验
-    _clampR: clampR, _getCardR: getCardR, _applyCardR: applyCardR, _setCardR: setCardR,
-    R_MIN: R_MIN, R_MAX: R_MAX, R_DEFAULT: R_DEFAULT,
     BUILD: BUILD, VERSION: VERSION
   };
 })(window);

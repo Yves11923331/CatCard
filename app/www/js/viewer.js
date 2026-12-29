@@ -144,6 +144,7 @@
     const vcard = card.imageHi ? Object.assign({}, card, { image: card.imageHi }) : card;
     const v = document.createElement('div');
     v.className = 'mv';
+    UI.setCardRadius(v, deck);
     v.setAttribute('role','dialog');
     v.setAttribute('aria-modal','true');
     v.setAttribute('aria-label',card.name || card.keyword || '猫卡');

@@ -19,6 +19,13 @@
   <link rel="stylesheet" href="css/finishes.css">
   <link rel="stylesheet" href="css/chat.css">
   <link rel="stylesheet" href="css/fan.css">
+  <link rel="stylesheet" href="css/manage.css">
+  <link rel="stylesheet" href="css/compose.css">
+  <link rel="stylesheet" href="css/deck-more.css">
+  <link rel="stylesheet" href="css/deck-radius.css">
+  <link rel="stylesheet" href="css/back-corners.css">
+  <link rel="stylesheet" href="css/velvet.css">
+  <link rel="stylesheet" href="css/cloth-settings.css">
   <!-- 启动页（方案 A「浮牌」）。单独一层、单独一个文件，删掉这一行 + body 里的 #splash
        + js/splash.js 就把启动页整体去掉，主界面不受影响。 -->
   <link rel="stylesheet" href="css/splash.css">
@@ -144,25 +151,27 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path class="lock-closed" d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/>
               <path class="lock-open" d="M7.5 10V7a4.5 4.5 0 0 1 8.9-1"/>
-              <rect x="4.5" y="10" width="15" height="11" rx="3"/>
-              <path d="M12 14.5v2"/>
+              <g class="lock-body">
+                <rect x="4.5" y="10" width="15" height="11" rx="3"/>
+                <path d="M12 14.5v2"/>
+              </g>
             </svg>
           </button>
           <button id="btn-theme" class="table-icon-btn" type="button" role="switch" aria-checked="false" aria-label="深色主题">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <g class="theme-sun">
-                <circle cx="12" cy="12" r="4.7"/>
-                <path d="M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+                <circle class="sun-disc" cx="12" cy="12" r="4.7"/>
+                <path class="sun-ticks" d="M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
                 <g fill="currentColor" stroke="none">
-                  <circle cx="12" cy="12" r="1.5"/>
-                  <path d="M12 .6 13.3 4 12 5.4 10.7 4ZM12 23.4 10.7 20 12 18.6 13.3 20ZM.6 12 4 10.7 5.4 12 4 13.3ZM23.4 12 20 13.3 18.6 12 20 10.7Z"/>
+                  <circle class="sun-core" cx="12" cy="12" r="1.5"/>
+                  <path class="sun-rays" d="M12 .6 13.3 4 12 5.4 10.7 4ZM12 23.4 10.7 20 12 18.6 13.3 20ZM.6 12 4 10.7 5.4 12 4 13.3ZM23.4 12 20 13.3 18.6 12 20 10.7Z"/>
                 </g>
               </g>
               <g class="theme-moon">
-                <path d="M10 2.8a9.35 9.35 0 1 0 11.2 11.4A8.5 8.5 0 0 1 10 2.8Z"/>
+                <path class="moon-arc" d="M10 2.8a9.35 9.35 0 1 0 11.2 11.4A8.5 8.5 0 0 1 10 2.8Z"/>
                 <g fill="currentColor" stroke="none">
-                  <path d="M16.4 3c.5 3.1 1.2 3.9 4.1 4.4-2.9.5-3.6 1.3-4.1 4.4-.5-3.1-1.2-3.9-4.1-4.4 2.9-.5 3.6-1.3 4.1-4.4Z"/>
-                  <circle cx="21" cy="3" r="1"/>
+                  <path class="moon-star" d="M16.4 3c.5 3.1 1.2 3.9 4.1 4.4-2.9.5-3.6 1.3-4.1 4.4-.5-3.1-1.2-3.9-4.1-4.4 2.9-.5 3.6-1.3 4.1-4.4Z"/>
+                  <circle class="moon-spark" cx="21" cy="3" r="1"/>
                 </g>
               </g>
             </svg>
@@ -511,6 +520,7 @@
   <script src="js/lot-shot.js"></script>
   <script src="js/cropper.min.js"></script>
   <script src="js/imagecrop.js"></script>
+  <script src="js/velvet.js"></script>
   <script src="js/sounds.js"></script>
   <script src="js/fan.js"></script>
   <script src="js/viewer.js"></script>

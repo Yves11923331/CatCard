@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-500 -500 1000 1000" width="1000" height="1000" fill="none" stroke="#efd092" stroke-linecap="round" stroke-linejoin="round">
+  <title>酒红 · 荆棘蔷薇与炼金星币</title>
+  <defs>
+    <linearGradient id="wire" gradientUnits="userSpaceOnUse" x1="-40" y1="-20" x2="36" y2="33" spreadMethod="reflect">
+      <stop stop-color="#cd8849"/><stop offset=".31" stop-color="#ffe4a0"/><stop offset=".54" stop-color="#ffd282"/><stop offset=".83" stop-color="#d89754"/><stop offset="1" stop-color="#f7c375"/>
+    </linearGradient>
+    <linearGradient id="petal" gradientUnits="userSpaceOnUse" x1="-20" x2="11" y1="-47" y2="37" spreadMethod="reflect">
+      <stop stop-color="#ffdda0"/><stop offset=".32" stop-color="#f89375"/><stop offset=".65" stop-color="#c25756"/><stop offset="1" stop-color="#ffbe84"/>
+    </linearGradient>
+    <linearGradient id="braid" gradientUnits="userSpaceOnUse" x1="-9" x2="9" y1="0" y2="0">
+      <stop stop-color="#ffda8c"/><stop offset=".22" stop-color="#ca8346"/><stop offset=".47" stop-color="#efb86d"/><stop offset=".82" stop-color="#ffd992"/><stop offset="1" stop-color="#c78445"/>
+    </linearGradient>
+    <path id="lozenge" d="M0-20Q2-4 11 0Q2 4 0 20Q-2 4-11 0Q-2-4 0-20Z" fill="#ffda8b" stroke="none"/>
+
+    <!-- Serrated leaves, with the veins worked back in lighter thread. -->
+    <g id="leaf">
+      <path d="M0 0Q-18-8-18-26L-13-22Q-17-31-14-43L-10-39L-6-54L-4-50L4-68L9-50L12-54L13-40L17-43Q19-31 13-23L20-26Q16-8 0 0Z" fill="url(#wire)" fill-opacity=".61" stroke="url(#wire)" stroke-width="3"/>
+      <path d="M0 4Q-1-30 4-59M0-11L11-24M0-20L-11-32M1-30L10-41M2-38L-5-47" stroke="#ffe3a0" stroke-width="2.6"/>
+    </g>
+    <g id="bud" stroke-width="3.4">
+      <path d="M0-2C-21-10-17-28-10-37L-6-33Q-3-43 9-47C10-38 20-34 16-23Q19-7 0-2Z" stroke="#ffcc88" fill="url(#petal)" fill-opacity=".8"/>
+      <path d="M-12-30Q0-24 1-11Q0-35 12-37" stroke="#ffdc97"/>
+      <path d="M0 2Q-17 1-22-23L-4-10L0-22L5-10L22-23Q17-2 0 2Z" stroke="none" fill="url(#wire)"/>
+    </g>
+    <g id="rose">
+      <g stroke="url(#wire)" stroke-width="4.4" fill="url(#petal)" fill-opacity=".35">
+        <path d="M-39-31C-41-49-27-61-13-57C-5-65 16-65 23-50C41-55 57-42 53-24C67-15 64 6 55 13C59 31 46 46 29 45C20 59 1 61-9 53C-26 61-45 48-44 31C-60 27-67 10-57-4C-63-22-49-32-39-31Z"/>
+        <path d="M-39-31Q-20-48-3-36Q13-30 23-50M53-24Q50-7 34 0M55 13Q39 27 30 20Q38 35 29 45M-9 53Q-27 40-22 28M-44 31Q-39 19-46 9L-57-4" fill="none"/>
+        <path d="M-35-8C-40-29-20-40-3-31C13-41 42-35 38-13Q43-1 30 20C24 36 9 42-6 31C-22 36-49 19-35-8Z"/>
+        <path d="M-35-8Q-26-3-26 8Q-22 23-6 31M-3-31Q15-28 18-15M38-13Q21-12 19 4Q17 21-1 22" fill="none"/>
+      </g>
+      <path d="M-24 12C-29-10-11-27 8-19C21-13 21 2 12 10C4 18-12 13-12 2C-12-6 0-11 5-4Q8 2 0 3M-20-5Q-10-14 6-10" stroke="#ffe1a1" stroke-width="4.6"/>
+      <path d="M-31-45Q-20-59-7-45L-17-47ZM29-40Q49-44 44-24Q43-37 29-40ZM-47-15Q-52-5-41 4L-42-6ZM-37 29Q-35 46-16 46L-30 39ZM13 48Q22 46 26 35L13 43ZM43 16Q54 7 53-9L46 4ZM-16 9Q-13 20 1 25L-12 23Z" stroke="none" fill="#ffbf83"/>
+    </g>
+
+    <!-- Half of the thorn garland runs from the rose to a window's crown. -->
+    <g id="thorn">
+      <path d="M33-430C83-480 154-457 166-425C181-388 226-382 271-376M48-403C88-393 119-420 141-440Q168-466 188-449C202-432 174-419 171-436" stroke="url(#wire)" stroke-width="5.3"/>
+      <path d="M54-441Q88-459 91-485Q98-461 94-451ZM136-446Q162-435 172-457L164-424ZM189-397Q211-390 219-419L221-387ZM85-404Q109-416 114-395L111-414ZM225-385L241-367L243-382Z" fill="url(#wire)" stroke="none"/>
+      <use xlink:href="#leaf" transform="translate(57 -428) rotate(25) scale(.9)"/>
+      <use xlink:href="#leaf" transform="translate(65 -403) rotate(118) scale(.92)"/>
+      <use xlink:href="#leaf" transform="translate(119 -452) rotate(103) scale(.68)"/>
+      <use xlink:href="#leaf" transform="translate(183 -401) rotate(125) scale(.81)"/>
+      <use xlink:href="#bud" transform="translate(219 -389) rotate(35) scale(.95)"/>
+      <path d="M121-423Q132-399 154-405Q145-390 121-423ZM40-447L48-474L54-455Z" fill="#ffcf7b" stroke="none"/>
+      <circle cx="121" cy="-468" r="4.7" fill="#ffdd96" stroke="none"/>
+    </g>
+    <g id="garland">
+      <use xlink:href="#thorn"/><use xlink:href="#thorn" transform="scale(-1 1)"/>
+      <use xlink:href="#rose" transform="translate(0 -422) rotate(-12)"/>
+    </g>
+
+    <!-- Pointed outer arch, paired side lights, and a suspended trefoil. -->
+    <g id="light">
+      <path d="M0-477C24-443 100-461 145-389Q171-344 196-275" stroke="url(#wire)" stroke-width="6.4"/>
+      <path d="M0-459Q22-441 73-430C118-418 141-385 175-288M66-331C96-351 115-397 74-429C86-391 54-367 50-336" stroke-width="3.6"/>
+      <path d="M0-445Q58-418 48-371M33-336Q62-360 63-410Q88-397 63-352M107-319Q139-349 117-399Q104-368 94-358C78-341 80-330 86-325" stroke="url(#wire)" stroke-width="4.4"/>
+      <path d="M129-350Q132-322 115-315L151-301Q136-336 129-350ZM98-345Q100-366 114-379Q115-356 98-345Z" fill="url(#wire)" stroke="none"/>
+      <use xlink:href="#lozenge" transform="translate(0 -469) scale(1.38 1.4)"/>
+      <path d="M3-462Q15-488 33-482Q28-462 3-462ZM15-450Q29-464 50-457Q38-444 15-450Z" fill="url(#wire)" stroke="none"/>
+      <path d="M0-170C10-215 72-203 98-260Q108-290 150-291M0-187C17-219 61-210 83-254C95-280 70-305 49-283C33-266 53-247 65-261Q70-269 60-271" stroke="url(#wire)" stroke-width="4.6"/>
+      <path d="M0-211Q36-233 29-268Q22-293 0-306M0-224Q22-238 18-263Q16-276 0-294M78-288Q97-291 108-305L120-300Q98-296 92-276Z" stroke-width="3.5"/>
+      <path d="M0-251L7-265L0-281M37-222Q57-238 65-235Q49-220 37-222ZM16-307Q39-304 35-280Z" fill="#ffd684" stroke="none"/>
+      <circle cx="55" cy="-305" r="4" fill="#f6bd6f" stroke="none"/>
+    </g>
+    <g id="window">
+      <use xlink:href="#light"/><use xlink:href="#light" transform="scale(-1 1)"/>
+      <use xlink:href="#lozenge" transform="translate(0 -181) scale(1.2 1.6)"/>
+      <path d="M0-237V-200M0-328V-312" stroke-width="3.5"/>
+      <circle cy="-433" r="4.5" fill="#ffde97" stroke="none"/>
+    </g>
+
+    <!-- Each ribbon passes underneath at its first crossing, over at the next. -->
+    <g id="ribbon" transform="translate(0 -342) rotate(-18)">
+      <path d="M0 0V232M0 265V650.52" stroke="url(#braid)" stroke-width="17" stroke-linecap="butt"/>
+      <path d="M-8 0V232M8 0V232M-8 265V650.52M8 265V650.52" stroke="#ffe3a0" stroke-width="2.8" stroke-linecap="butt"/>
+      <path d="M0 16V230M0 267V634" stroke="#ffe8b1" stroke-width="3.3" stroke-dasharray="5 8"/>
+    </g>
+    <g id="point">
+      <path d="M0-360L15-318L0-287L-15-318Z" fill="url(#wire)" stroke="none"/>
+      <path d="M0-339L7-318L0-302L-7-318Z" fill="#b66747" stroke="#ffdea0" stroke-width="2.8"/>
+      <path d="M0-270V-221M0-191V-166M-21-239Q-17-207 0-194Q17-207 21-239" stroke-width="3.8"/>
+      <use xlink:href="#lozenge" transform="translate(0 -235) scale(.86 1.55)"/>
+      <circle cy="-177" r="5" fill="#ffe3a3" stroke="none"/>
+    </g>
+  </defs>
+
+  <g stroke="url(#wire)">
+    <circle r="341" stroke-width="7.4"/><circle r="322" stroke-width="4.3"/>
+    <circle r="331.5" stroke-width="5.2" stroke-dasharray=".7 11.55"/>
+  </g>
+  <use xlink:href="#window" transform="rotate(36)"/><use xlink:href="#window" transform="rotate(108)"/>
+  <use xlink:href="#window" transform="rotate(180)"/><use xlink:href="#window" transform="rotate(252)"/>
+  <use xlink:href="#window" transform="rotate(324)"/>
+
+  <!-- Fire, air, quintessence, water and earth. -->
+  <g stroke="#ffe2a0" stroke-width="7.7">
+    <path transform="rotate(36) translate(0 -380)" d="M0-30L-30 24H30Z"/>
+    <path transform="rotate(108) translate(0 -380)" d="M0-30L-30 24H30ZM-31 6H31"/>
+    <g transform="rotate(180) translate(0 -382)">
+      <circle r="26"/><circle r="8" fill="#ffd580" stroke="none"/>
+    </g>
+    <path transform="rotate(252) translate(0 -380)" d="M0 30L-30-24H30Z"/>
+    <path transform="rotate(324) translate(0 -380)" d="M0 30L-30-24H30ZM-31-6H31"/>
+  </g>
+  <use xlink:href="#garland"/><use xlink:href="#garland" transform="rotate(72)"/>
+  <use xlink:href="#garland" transform="rotate(144)"/><use xlink:href="#garland" transform="rotate(216)"/>
+  <use xlink:href="#garland" transform="rotate(288)"/>
+  <g opacity=".78">
+    <use xlink:href="#ribbon"/><use xlink:href="#ribbon" transform="rotate(72)"/>
+    <use xlink:href="#ribbon" transform="rotate(144)"/><use xlink:href="#ribbon" transform="rotate(216)"/>
+    <use xlink:href="#ribbon" transform="rotate(288)"/>
+  </g>
+  <use xlink:href="#point"/><use xlink:href="#point" transform="rotate(72)"/>
+  <use xlink:href="#point" transform="rotate(144)"/><use xlink:href="#point" transform="rotate(216)"/>
+  <use xlink:href="#point" transform="rotate(288)"/>
+</svg>

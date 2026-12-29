@@ -24,8 +24,9 @@ const {chromium} = require('playwright-core');
     const choice = name => p.locator(`#set-gestures [data-gesture="${name}"]`);
     async function checkSettings(name) {
       const headings = await p.locator('#set-page .sec-h').allTextContents();
-      assert(headings.includes('牌面圆角'));
-      assert.equal(headings[headings.indexOf('牌面圆角') + 1], '操作手势');
+      assert(!headings.includes('牌面圆角'));
+      assert(headings.includes('方形桌布'));
+      assert.equal(headings[headings.indexOf('方形桌布') + 1], '操作手势');
       for (const key of ['modern', 'classic']) {
         const btn = choice(key);
         assert.match(await btn.innerText(), key === 'classic' ? /经典/ : /新版/);

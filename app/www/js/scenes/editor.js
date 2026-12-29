@@ -182,7 +182,14 @@
   let editSession = null;      // 区分重开同一张卡；写入尚未确认的新卡也只分配一次 ID
   let draft = null;             // 唯一草稿（withCardStyle 补齐过的整卡）
   let sel = 'name';             // 'name' | 'kw'
-  let scene = 'write';          // 'write'（文字）| 'look'（外观）
+  let scene = 'write';          // 内容、外观、校对共享同一份 draft
+  const MODE_KEY = 'catcard.editor.mode.v1';
+  let quickMode = false, detailMode = false;
+  const steps = ['write','look','review'];
+  const icon = (path, size = 18) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  const arrow = icon('M9 5l7 7-7 7',16);
+  const eyeIcon = icon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',21);
+  const adjustIcon = icon('M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0');
   let bgCat = '素净';           // 样式网格当前分组
   let imgMode = false;          // 图片调整模式
   let sheetOpen = false;        // 顶栏 ⋯「更多」面板开着没
@@ -656,6 +663,8 @@
     baseVH = window.innerHeight || baseVH;
     undoStack = []; redoStack = [];
     sel = 'name'; scene = 'write'; bgCat = '素净'; imgMode = false;
+    detailMode = false;
+    try { quickMode = localStorage.getItem(MODE_KEY) === 'quick'; } catch (_) { quickMode = false; }
     showHint = !cardId && !opts.fromSave;      // 新卡才显示操作教程（保存后连续新建不再重复打扰）
     L._go('editor');
     render();
@@ -692,6 +701,10 @@
        正解：进 back() 先按**当前 draft** 重算一次 dirty，别信那个可能过期的布尔值。 */
     if (sheetOpen) { setSheet(false); return true; }   // ⋯ 面板开着 → 先关面板
     commitActiveText();
+    if (scene==='write' && !wideCompose() && pageEl.classList.contains('is-mz-open')) {setMeaningOpen(false);return true;}
+    if (scene==='look' && imgMode) {setImgMode(false);return true;}
+    if (scene==='look' && detailMode) {setDetail(false);return true;}
+    if (scene!=='write') {setScene(scene==='review'?'look':'write');return true;}
     refreshDirty();
     if (dirty) {
       const session = editSession;
@@ -726,6 +739,8 @@
     const deck = D.findDeck(deckId);
     if (!deck || !draft) { L.goHome(); return; }
     teardown();
+    // 画布、校对和预览共用编辑页容器；从牌背设置返回时也会重读。
+    UI.setCardRadius(pageEl, deck);
     const isNew = !cardId;
     /* #lib-editor 是常驻节点，类不会随 innerHTML 重建，先把上一张可能留下的状态清掉。 */
     pageEl.classList.remove('is-mz-open', 'is-mz-full', 'is-editing', 'is-kb-mz');
@@ -745,20 +760,14 @@
             '<span id="ed-draft-status" role="status"></span>' +
           '</span>' +
         '</div>' +
+        '<button type="button" id="ed-mode"></button>' +
         '<button type="button" class="btn-mini ed-ico" id="ed-more" aria-label="更多操作" title="更多" aria-expanded="false">' +
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.4" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="18.6" cy="12" r="1.35"/></svg>' +
         '</button>' +
-        '<button type="button" class="btn-mini btn-done" id="ed-save">完成</button>' +
       '</div>' +
 
-      /* ★ 2026-11-28（流程重设计 · 方案 A）：两个场景代替原来的三个页签。
-         文字 = 只管字与牌义，画布放大；外观 = 只管样子，工具一次开一组。 */
-      /* ★ 2026-11-28（用户定稿）：两条纯横线 —— 不出字、不带序号。
-         选中那条是墨色实线，另一条是浅灰细线；点哪儿都行（整条 44 高触控）。
-         视觉上只留"两段进度"，把高度和注意力都还给牌面。 */
-      '<div class="ed-scenes" id="ed-scenes" role="tablist" aria-label="编辑阶段：文字 / 外观">' +
-        '<button type="button" class="ed-scene is-on" role="tab" data-scene="write" aria-selected="true" aria-label="文字" title="文字"></button>' +
-        '<button type="button" class="ed-scene" role="tab" data-scene="look" aria-selected="false" aria-label="外观" title="外观"></button>' +
+      '<div class="ed-scenes" id="ed-scenes" role="tablist" aria-label="编辑阶段">' +
+        steps.map((key,i)=>`<button type="button" class="ed-scene" role="tab" data-scene="${key}"><i>${i+1}</i>${['内容','外观','校对'][i]}</button>`).join('<span></span>')+
       '</div>' +
 
       '<div class="ed-body">' +
@@ -803,9 +812,17 @@
           '</div>' +
         '</div>' +
 
-        /* —— 文字场景：牌义（折叠，默认收起，不抢画布） —— */
+        `<div class="ec-info"><b>${UI.esc(deck.name)}</b><span>${isNew ? '新建猫卡' : '第 '+(deck.cards.findIndex(c=>c.id===cardId)+1)+' 张 · 共 '+deck.cards.length+' 张'}</span>
+          <div><button type="button" id="ec-preview">${icon('M4 9V4h5M15 4h5v5m0 6v5h-5M9 20H4v-5',16)}预览</button><button type="button" id="ec-look">${adjustIcon}外观</button></div></div>
+        <div class="ec-assets"><button type="button" id="ec-image">${icon('M3 3h18v18H3zM3 17l6-6 6 6 3-3 3 3M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0')}<span>选择插画</span>${arrow}</button>
+        <button type="button" id="ec-back">${icon('M6 2h12v20H6zM12 8l3 4-3 4-3-4z')}牌背${arrow}</button></div>
+        <section id="ec-review"><div class="ec-compare" ${isNew?'hidden':''}><button type="button" data-original="1">原卡</button><button type="button" data-original="0">当前效果</button></div>
+          <div id="ec-proof-area"><div class="cv-card" id="ec-proof"></div></div>
+          <button type="button" id="ec-actual" aria-pressed="false">按桌面大小查看</button>
+          <div class="ec-meaning"><div><b>牌义</b><button type="button" id="ec-revise">修改 ${icon('M4 16L17 3l4 4L8 20l-5 1 1-5ZM14 6l4 4',15)}</button></div><p></p></div>
+        </section>`+
         '<div class="ed-write" id="ed-write">' +
-          (showHint ? '<div class="et-tip ed-guide" id="ed-guide">点牌面改字，拖动移位，双指调字号。' + (deck.cards.length ? (draft.image ? '已沿用上一张的样式和图片。' : '已沿用上一张的样式。') : '') + '</div>' : '') +
+          (showHint && deck.cards.length ? '<div class="et-tip ed-guide" id="ed-guide">' + (draft.image ? '已沿用上一张的样式和图片。' : '已沿用上一张的样式。') + '</div>' : '') +
           '<button type="button" class="ed-write-mz" id="ed-mz-toggle" aria-expanded="false" aria-controls="ed-mz-body">' +
             '<span>牌义</span><em id="ed-mz-count">0 字</em>' +
             '<svg class="ed-write-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
@@ -829,6 +846,9 @@
           /* ★ 2026-11-28：改成**一行** —— 目标分段 + 输入框 + 一个「上牌面」眼睛开关。
              原来目标占一行、输入占一行、开关是个长文案按钮，光改字就吃掉 110px。 */
           '<div id="ed-quick" class="ed-quick">' +
+            '<div class="ec-fields-title">牌面文字<span>在牌面显示</span></div>' +
+            '<label for="ed-name">卡名</label><label for="ed-keyword">关键词</label>' +
+            ['name','kw'].map(k=>`<button type="button" class="ec-eye" data-eye="${k}">${eyeIcon}</button>`).join('')+
             '<span class="seg ed-quick-tabs" id="ed-target">' +
               '<button type="button" class="seg-btn" data-target="name">卡名</button>' +
               '<button type="button" class="seg-btn" data-target="kw">关键词</button>' +
@@ -840,6 +860,8 @@
               '<svg class="ed-qon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S5.8 5.8 12 5.8 21.5 12 21.5 12 18.2 18.2 12 18.2 2.5 12 2.5 12Z"/><path d="M4 4l16 16"/></svg>' +
             '</button>' +
           '</div>' +
+          `<div class="ec-layout"><div><b>排版</b><button type="button" id="ec-detail">${adjustIcon}精细调整</button></div>
+          <div class="ec-presets">${['原始','上方','居中','下方','无字'].map((text,i)=>`<button type="button" data-placement="${i}"><i></i>${text}</button>`).join('')}</div></div>`+
           '<div class="ed-scroll">' +
             /* ★ 2026-11-28（方案 A）：四组工具，一次只开一组。
                老版把所有组摊在一条长滚动里（最多 8 屏），找「质感」得先猜它在哪一页；
@@ -1048,18 +1070,17 @@
           '</div>' +
         '</div>' +
 
-        /* ★ 2026-11-28（方案 A）：底部动作条 —— 撤销/重做常驻，右侧是场景前进/后退。
-           撤销/重做在 ⋯ 里也还有一份（老版放那儿是怕 360 宽顶栏挤，现在底栏有位置了）。 */
+        /* 外观竖屏复用整组按钮，切换位置时不重建监听器和撤销状态。 */
         '<div class="ed-foot" id="ed-foot">' +
-          '<button type="button" class="ed-fico" id="ed-undo2" aria-label="撤销">' +
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>' +
-          '</button>' +
-          '<button type="button" class="ed-fico" id="ed-redo2" aria-label="重做">' +
-            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>' +
-          '</button>' +
-          '<span class="ed-foot-grow"></span>' +
-          '<button type="button" id="ed-proof-open" aria-haspopup="dialog">预览</button>' +
+          '<div id="ec-tools" role="group" aria-label="编辑工具">' +
+            '<button type="button" class="ed-fico" id="ed-undo2" aria-label="撤销" title="撤销">' + icon('M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',21) + '</button>' +
+            '<button type="button" class="ed-fico" id="ed-redo2" aria-label="重做" title="重做">' + icon('M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',21) + '</button>' +
+            '<button type="button" id="ed-proof-open" aria-haspopup="dialog" aria-label="预览" title="预览">' + eyeIcon + '<span>预览</span></button>' +
+          '</div>' +
+          '<button type="button" id="ec-prev">上一步</button>' +
+          '<button type="button" id="ec-continue">保存并新建</button>' +
           '<button type="button" class="btn-mini btn-done ed-foot-next" id="ed-scene-next">下一步：外观</button>' +
+          '<button type="button" class="btn-mini btn-done" id="ed-save">保存猫卡</button>' +
         '</div>' +
         '<dialog id="ed-proof" aria-label="牌面预览">' +
           '<div id="ed-proof-top">' +
@@ -1278,6 +1299,18 @@
     if (sel === kind) syncFsDock(kind);
   }
 
+  /* 三个 44px 按钮只用牌面左侧的留白。横屏、宽屏或画布放不下时回到底栏。 */
+  function syncCanvasTools(stage) {
+    const tools = pageEl.querySelector('#ec-tools');
+    const foot = pageEl.querySelector('#ed-foot');
+    const side = scene === 'look' && !wideCompose() && window.innerHeight >= window.innerWidth &&
+      stage.clientWidth >= 300 && stage.clientHeight >= 144;
+    const host = side ? stage : foot;
+    if (tools.parentElement === host) return;
+    host.prepend(tools);
+    foot.classList.toggle('ec-nav-only', side);
+  }
+
   /* 画布大牌尺寸跟着可用高度收敛（防"面板一开，大牌顶出去"的老毛病）。
      ★ 2026-10-11 实测修（小屏 360×640）：光"面板开合时算一次"不够 ——
      工具坞**内容撑高**（底子组常显 + 展开别的组）时画布会变矮，而牌面不会自己缩，
@@ -1288,13 +1321,15 @@
     if (!pageEl) return;
     const stage = pageEl.querySelector('#ed-stage');
     if (!stage) return;
+    syncCanvasTools(stage);
     if (pageEl.classList.contains('is-mz-full')) return cardBaseW || 0;
     const h = stage.clientHeight || Math.round((window.innerHeight || 600) * 0.36);
     /* ★ 键盘态：画布只剩 ~92px，84 的下限会让牌 84×127 被裁掉上下两头。
        这时允许缩到 56（约 56×85，完整装进画布）；键盘收起立即回到 224。 */
     const kb = pageEl.classList.contains('is-kb');
-    /* 牌面下方那条「位置」横条的高度 + 缝隙（键盘态它藏起来，不占） */
-    const posGap = (kb || scene !== 'look') ? 0 : 44;
+    /* 只扣横尺本体和实际行距；上下各留 7px，容纳横尺扩展触区。 */
+    const posGap = (kb || scene !== 'look' || !detailMode) ? 0 :
+      (pageEl.querySelector('#ed-posbar').offsetHeight || 30) + (parseFloat(window.getComputedStyle(stage).rowGap) || 12);
     const avail = Math.max(1, h - posGap - (kb ? 8 : (scene === 'write' ? 8 : 14)));
     /* ★ 2026-11-28（方案 A）：文字场景的牌是**主角**，让它吃到屏幕宽度的 3/4；
        外观场景要让位给工具，仍旧回到 224 的克制尺寸。
@@ -1308,7 +1343,7 @@
     const cap = (scene === 'write' && !kb) ? 470 : 320;
     const ratio = (scene === 'write' && !kb) ? 0.92 : 0.66;
     const stageW = stage.clientWidth || window.innerWidth || 360;
-    const rulerLimit = scene === 'look' && !kb ? stageW - 108 : stageW;
+    const rulerLimit = scene === 'look' && detailMode && !kb ? stageW - 108 : stageW;
     const w = Math.max(1, Math.floor(Math.min(cap, stageW * ratio, rulerLimit, avail / 1.5)));
     const card = pageEl.querySelector('#ed-card');
     /* 牌义展开时牌面排版宽度保持不变，只整体缩放：卡名/关键词不重排、字体重栅格化 */
@@ -1440,8 +1475,16 @@
     });
     const nameIn = pageEl.querySelector('#ed-name');
     const kwIn = pageEl.querySelector('#ed-keyword');
-    if (nameIn) nameIn.hidden = (sel !== 'name');
-    if (kwIn) kwIn.hidden = (sel !== 'kw');
+    if (nameIn) nameIn.hidden = scene!=='write' && sel!=='name';
+    if (kwIn) kwIn.hidden = scene!=='write' && sel!=='kw';
+    pageEl.querySelectorAll('[data-eye]').forEach(b=>{
+      const k=b.dataset.eye, on=draft[k+'On']!==false;
+      b.setAttribute('aria-pressed',String(on));
+      b.setAttribute('aria-label',(k==='name'?'卡名':'关键词')+'显示在牌面上');
+    });
+    setTxt('#ec-image span', draft.image?'更换插画':'选择插画');
+    if (scene==='review') paintReview(false);
+    if (scene==='look') syncPlacement();
     /* ★ 撤销/重做 / 双击改字后把输入框拉回草稿值（别在用户正在打字时抢光标） */
     if (nameIn && document.activeElement !== nameIn) nameIn.value = draft.name || '';
     if (kwIn && document.activeElement !== kwIn) kwIn.value = draft.keyword || '';
@@ -1703,7 +1746,8 @@
         draft.imageHi = null;      // 高清大图下架（老数据里的 imageHi 仍可读，只是不再新生成）
         repaintAll();
         commit(before);
-        setImgMode(true);          // 选完图直接进入图片调整（刚放的图总要摆一摆）
+        // 表单只换图，避免调整条叠在输入框上；精调中仍可立即拖图。
+        if (scene === 'look' && detailMode) setImgMode(true);
       }
     });
   }
@@ -1789,7 +1833,7 @@
       });
     }
 
-    /* ★ 2026-11-28（方案 A）：场景条 + 底部「下一步」 */
+    bindWorkflow();
     pageEl.querySelectorAll('#ed-scenes .ed-scene').forEach(function (b) {
       b.addEventListener('click', function () {
         commitActiveText();
@@ -1800,7 +1844,7 @@
     const sceneNext = pageEl.querySelector('#ed-scene-next');
     if (sceneNext) sceneNext.addEventListener('click', function () {
       commitActiveText();
-      setScene(scene === 'write' ? 'look' : 'write');
+      setScene(scene === 'write' ? 'look' : 'review');
     });
     /* 牌义折叠：文字场景里默认收起，点开才占画布 */
     const mzBtn = pageEl.querySelector('#ed-mz-toggle');
@@ -2185,7 +2229,11 @@
        只要焦点落在卡名/关键词上，就算「正在改字」——
        牌上那块打编辑框、键盘态收起牌义行（见 v3.css 的 is-kb.is-editing）。 */
     [nameEl, kwEl].forEach(function (el) {
-      el.addEventListener('focus', function () { if (pageEl) pageEl.classList.add('is-editing'); });
+      el.addEventListener('focus', function () {
+        if (!pageEl) return;
+        pageEl.classList.add('is-editing');
+        if (scene==='write') select(el===nameEl?'name':'kw');
+      });
       el.addEventListener('blur', function () {
         if (pageEl) pageEl.classList.remove('is-editing');
         syncMeaningFull();
@@ -2386,18 +2434,104 @@
    * 文字：只露「输入条 + 牌义」，画布放大给到眼睛，工具坞退成一条输入条。
    * 外观：只露工具坞，点牌面选目标；回到文字页再输入。
    * ============================================================ */
+  function paintReview(original) {
+    const src=original ? Object.assign(JSON.parse(cleanSnap.fields),{image:cleanSnap.image}) : draft;
+    pageEl.querySelectorAll('[data-original]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.original==='1')===original)));
+    pageEl.querySelector('#ec-proof').innerHTML=UI.faceHTML(previewFields(src),{deck:D.findDeck(deckId)});
+    pageEl.querySelector('.ec-meaning p').textContent=(src.meaning||'').trim()||'还没有填写牌义';
+    pageEl.querySelector('.ec-meaning p').scrollTop=0;
+  }
+  function setDetail(on) {
+    detailMode=on;
+    if (!on && imgMode) setImgMode(false);
+    pageEl.classList.toggle('ec-fine',on);
+    pageEl.querySelector('#ec-detail').innerHTML=on?'返回排版':adjustIcon+'精细调整';
+    pageEl.querySelector('#ec-detail').setAttribute('aria-expanded',String(on));
+    if (on) refreshPreviews();
+    fitBigCard();
+  }
+  // 快捷排版只改位置和可见性，字体、颜色、图片与文本均保留。
+  const positionFields=['nameVy','kwVy','nameH','kwH','nameOn','kwOn'];
+  function placement(i) {
+    if (!i) return JSON.parse(cleanSnap.fields);
+    if (i===4) return {nameOn:false,kwOn:false};
+    const pair=[[0,0],[13,26],[44,57],[76,89]][i];
+    // 从「无字」切回有字排版时恢复两行；只单独关闭关键词则保留该选择。
+    const kwOn=draft.kwOn!==false || draft.nameOn===false;
+    const hasKeyword=kwOn && !!(draft.keyword||'').trim();
+    return {nameOn:true,kwOn,nameH:'c',kwH:'c',nameVy:i===2 && !hasKeyword?50:pair[0],kwVy:pair[1]};
+  }
+  function syncPlacement() {
+    let matched=false;
+    pageEl.querySelectorAll('[data-placement]').forEach(b=>{
+      const target=placement(+b.dataset.placement);
+      const active=!matched && positionFields.every(k=>!(k in target)||draft[k]===target[k]);
+      if (active) matched=true;
+      b.setAttribute('aria-pressed',String(active));
+    });
+  }
+  function bindWorkflow() {
+    const q=s=>pageEl.querySelector(s);
+    const click=(s,fn)=>q(s).addEventListener('click',fn);
+    click('#ed-mode',()=>{
+      commitActiveText();quickMode=!quickMode;
+      try {localStorage.setItem(MODE_KEY,quickMode?'quick':'steps');} catch (_) {}
+      setScene('write');
+    });
+    click('#ec-preview',()=>q('#ed-proof-open').click());
+    click('#ec-back',()=>q('#ed-goto-back').click());
+    click('#ec-image',()=>q('#ed-pick-img').click());
+    click('#ec-look',()=>setScene('look'));
+    click('#ec-detail',()=>setDetail(!detailMode));
+    click('#ec-prev',()=>setScene(scene==='review'?'look':'write'));
+    click('#ec-continue',()=>{commitActiveText();saveCard(true);});
+    click('#ec-revise',()=>{setScene('write');setMeaningOpen(true);});
+    click('#ec-actual',()=>{
+      const b=q('#ec-actual'), small=b.getAttribute('aria-pressed')!=='true';
+      b.setAttribute('aria-pressed',String(small));
+      b.textContent=small?'恢复大图':'按桌面大小查看';
+      q('#ec-proof').style.setProperty('--ec-size',small?(global.MoKa.settings?.getCardW()||100)+'px':'100vw');
+    });
+    pageEl.querySelectorAll('[data-original]').forEach(b=>b.addEventListener('click',()=>paintReview(b.dataset.original==='1')));
+    pageEl.querySelectorAll('[data-eye]').forEach(b=>b.addEventListener('click',()=>{
+      commitActiveText();select(b.dataset.eye);q('#ed-kw-toggle').click();
+    }));
+    pageEl.querySelectorAll('[data-placement]').forEach(b=>b.addEventListener('click',()=>{
+      const before=snap(),target=placement(+b.dataset.placement);
+      for (const k of positionFields) if(k in target) draft[k]=target[k];
+      paintBlock('name');paintBlock('kw');paintOnOff();dockSync();commit(before);
+    }));
+  }
   function setScene(next, silent) {
-    scene = (next === 'look') ? 'look' : 'write';
     if (!pageEl) return;
+    commitActiveText();
+    if (imgMode) setImgMode(false);
+    scene=steps.includes(next)?next:'write';
+    if (!wideCompose()) setMeaningOpen(false);
+    pageEl.classList.toggle('is-review',scene==='review');
+    pageEl.classList.toggle('ec-quick',quickMode);
+    const mode=pageEl.querySelector('#ed-mode');
+    mode.textContent=quickMode?'分步制作':'快速表单';
+    mode.setAttribute('aria-label','切换到'+mode.textContent);
+    pageEl.querySelector('#ec-prev').hidden=scene==='write';
+    pageEl.querySelector('#ec-continue').hidden=!quickMode || scene!=='write';
+    pageEl.querySelector('#ed-save').hidden=!quickMode && scene!=='review';
+    pageEl.querySelector('#ed-scene-next').hidden=quickMode || scene==='review';
+    pageEl.querySelector('#ed-save').textContent=quickMode?'保存':'保存猫卡';
+    pageEl.querySelector('#ec-prev').textContent=quickMode?'返回表单':'上一步';
+    pageEl.querySelector('.ed-body').scrollTop=0;
+    if (scene!=='review') pageEl.querySelector('#ec-proof').textContent='';
     pageEl.classList.toggle('is-write', scene === 'write');
     pageEl.classList.toggle('is-look', scene === 'look');
     pageEl.querySelectorAll('#ed-scenes .ed-scene').forEach(function (b) {
       const on = b.dataset.scene === scene;
       b.classList.toggle('is-on', on);
+      const i=steps.indexOf(b.dataset.scene);
+      b.querySelector('i').textContent=i<steps.indexOf(scene)?'✓':String(i+1);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     const nx = pageEl.querySelector('#ed-scene-next');
-    if (nx) nx.textContent = scene === 'write' ? '下一步：外观' : '返回：文字';
+    if (nx) nx.textContent = scene === 'write' ? '下一步：外观' : '下一步：校对';
     const wr = pageEl.querySelector('#ed-write');
     if (wr) wr.hidden = scene !== 'write';
     pageEl.classList.remove('is-editing', 'is-kb-mz');   /* 换场景时别把"正在编辑"带过去 */
@@ -2410,7 +2544,8 @@
     });
     if (scene === 'write' && !meaningMeasured) scheduleMeaningMeasure(60);
     if (scene === 'look') refreshPreviews();   // 写场景跳过的预览刷新，切开时补上
-    if (!silent) dockSync();
+    setDetail(scene==='look' && detailMode);
+    dockSync();
   }
 
   function setImgMode(on) {
@@ -2506,7 +2641,7 @@
 
   /* 图片模式：按下图片层 → 拖动/捏合 */
   function onStageImgDown(e) {
-    if (!imgMode) return;
+    if (!imgMode || e.target.closest('#ec-tools')) return;
     flushPendingPointer();
     const t = e.target;
     const fcimg = (t && t.closest) ? t.closest('#ed-card .fc-img') : null;
@@ -2887,6 +3022,7 @@
     const stage = document.createElement('div');
     const card = document.createElement('div');
     stage.id = 'ed-export-stage'; card.className = 'cv-card';
+    UI.setCardRadius(card, deck);
     stage.appendChild(card);
     const view = previewFields(draft);
     const name = '猫卡-' + (view.name || (back ? deck.name : '未命名')) + (back ? '-牌背.png' : '-牌面.png');

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="100%" fill="none" stroke="#eed599" stroke-linecap="round" stroke-linejoin="round">
+  <title>松绿 · 月桂与太阳</title>
+  <defs>
+    <linearGradient id="leafGold" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="13" y2="-23">
+      <stop stop-color="#ba9662"/><stop offset=".54" stop-color="#feeda2"/><stop offset="1" stop-color="#b3ca7a"/>
+    </linearGradient>
+    <g id="leaf" stroke="url(#leafGold)">
+      <path d="M0 0C-4-14 10-24 18-25C16-17 18-7 0 0Z" fill="url(#leafGold)" fill-opacity=".26"/>
+      <path d="M0 0Q5-13 18-25Q10-12 11-7Q8-3 0 0" fill="url(#leafGold)" fill-opacity=".66" stroke="none"/>
+      <path d="M0 0Q7-13 18-25M4-7L3-14M8-13L7-18M8-13L14-15" stroke-width=".85"/>
+    </g>
+    <g id="berry" fill="#ffe4a4" stroke="none">
+      <circle r="2.9"/><circle cx="6" cy="-3" r="2.3"/><circle cy="-7" r="1.6"/>
+    </g>
+    <g id="sprig">
+      <path d="M0 1Q22-13 48-3C76 8 96-15 85-21C79-25 74-18 80-16" stroke-width="1.5"/>
+      <use xlink:href="#leaf" transform="translate(7 -3) rotate(-39) scale(.81)"/>
+      <use xlink:href="#leaf" transform="translate(20 -6) rotate(-14)"/>
+      <use xlink:href="#leaf" transform="translate(23 -6) scale(1 -1) rotate(37) scale(.78)"/>
+      <use xlink:href="#leaf" transform="translate(42 -5) rotate(-2) scale(.94)"/>
+      <use xlink:href="#leaf" transform="translate(47 -3) scale(1 -1) rotate(13) scale(.93)"/>
+      <use xlink:href="#leaf" transform="translate(61 0) rotate(-18) scale(.74)"/>
+      <use xlink:href="#leaf" transform="translate(66 -1) scale(1 -1) rotate(40) scale(.91)"/>
+      <use xlink:href="#leaf" transform="translate(80 -8) rotate(21) scale(.78)"/>
+      <use xlink:href="#berry" transform="translate(12 6) rotate(115)"/>
+      <use xlink:href="#berry" transform="translate(53 12) rotate(128) scale(.86)"/>
+      <use xlink:href="#berry" transform="translate(99 0) scale(.83)"/>
+    </g>
+    <path id="flame" d="M0-13Q-5-17 0-27Q-1-21 3-18Q4-15 0-13Z" fill="#ffda8c" fill-opacity=".6"/>
+    <g id="beams"><use xlink:href="#flame"/><use xlink:href="#flame" transform="rotate(30)"/><use xlink:href="#flame" transform="rotate(60)"/></g>
+    <g id="sun">
+      <use xlink:href="#beams"/><use xlink:href="#beams" transform="rotate(90)"/><use xlink:href="#beams" transform="rotate(180)"/><use xlink:href="#beams" transform="rotate(270)"/>
+      <circle r="10" fill="#ffd083" fill-opacity=".3"/><circle r="6" fill="#ffde86"/>
+    </g>
+    <g id="branch">
+      <path d="M5 90Q14 44 51 32Q98 17 133 39M5 58Q32 2 130 6" stroke-width=".9"/>
+      <use xlink:href="#sprig" transform="translate(28 45) rotate(-5)"/>
+      <path d="M75 62Q99 31 121 53C131 63 111 69 113 58Q114 54 118 56M114 43Q120 30 135 30"/>
+      <use xlink:href="#leaf" transform="translate(87 52) rotate(92) scale(.8)"/>
+      <use xlink:href="#berry" transform="translate(126 48) rotate(63) scale(.74)"/>
+    </g>
+    <g id="corner">
+      <path d="M4 133V5H133M4 43Q8 10 43 5M4 24L24 5"/>
+      <use xlink:href="#leaf" transform="translate(11 11) rotate(101) scale(.62)"/>
+      <use xlink:href="#branch"/><use xlink:href="#branch" transform="matrix(0 1 1 0 0 0)"/>
+      <use xlink:href="#sun" transform="translate(71 71) scale(.96)"/>
+      <path d="M57 94Q77 87 99 99Q88 78 94 57M99 99L112 112"/>
+      <use xlink:href="#leaf" transform="translate(100 100) rotate(100) scale(.9)"/>
+      <use xlink:href="#berry" transform="translate(96 118) rotate(195) scale(.67)"/>
+      <use xlink:href="#berry" transform="translate(118 96) rotate(90) scale(.67)"/>
+    </g>
+    <g id="garland">
+      <use xlink:href="#sprig" transform="translate(61 28) scale(-.55 .55) rotate(3)"/>
+      <use xlink:href="#sprig" transform="translate(119 28) scale(.55) rotate(3)"/>
+      <path d="M4 6Q90 58 176 6M25 42Q90 76 155 42" stroke-dasharray=".5 4" stroke-width="1.5"/>
+      <use xlink:href="#sun" transform="translate(90 31)"/>
+      <path d="M90 59L94 66L90 75L86 66Z" fill="#ffdc89"/>
+    </g>
+  </defs>
+  <rect width="100%" height="100%" stroke-width="2" stroke-dasharray="3 3" opacity=".65"/>
+  <svg width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMinYMin meet"><use xlink:href="#corner"/></svg>
+  <svg x="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMaxYMin meet"><use xlink:href="#corner" transform="translate(140 0) scale(-1 1)"/></svg>
+  <svg y="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMinYMax meet"><use xlink:href="#corner" transform="translate(0 140) scale(1 -1)"/></svg>
+  <svg x="68%" y="68%" width="32%" height="32%" viewBox="0 0 140 140" preserveAspectRatio="xMaxYMax meet"><use xlink:href="#corner" transform="translate(140 140) rotate(180)"/></svg>
+  <svg x="32%" width="36%" height="18%" viewBox="0 0 180 90" preserveAspectRatio="xMidYMin meet"><use xlink:href="#garland"/></svg>
+  <svg x="32%" y="82%" width="36%" height="18%" viewBox="0 0 180 90" preserveAspectRatio="xMidYMax meet"><use xlink:href="#garland" transform="translate(0 90) scale(1 -1)"/></svg>
+  <svg y="38%" width="12%" height="24%" viewBox="0 0 90 180" preserveAspectRatio="xMinYMid meet"><use xlink:href="#garland" transform="translate(0 180) rotate(-90)"/></svg>
+  <svg x="88%" y="38%" width="12%" height="24%" viewBox="0 0 90 180" preserveAspectRatio="xMaxYMid meet"><use xlink:href="#garland" transform="translate(90 0) rotate(90)"/></svg>
+</svg>

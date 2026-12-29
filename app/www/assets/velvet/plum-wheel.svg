@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="600" height="600" viewBox="0 0 600 600" fill="none" stroke="#eee0ff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+  <title>暮紫 · 女祭司的三月冕与守秘之眼</title>
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b3a1d9"/><stop offset=".32" stop-color="#fff4ee"/><stop offset=".69" stop-color="#bea9ea"/><stop offset="1" stop-color="#f5e9ff"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#d19b77"/><stop offset=".52" stop-color="#ffe3a5"/><stop offset="1" stop-color="#d79a77"/>
+    </linearGradient>
+    <path id="star" d="M0-19C2-5 4-2 13 0C4 2 2 5 0 19C-2 5-4 2-13 0C-4-2-2-5 0-19Z" stroke="none" fill="#ffe0a1"/>
+    <g id="crystal" stroke="url(#silver)">
+      <path d="M0 0L-15 18-10 46 0 61 10 46 15 18Z" fill="url(#silver)" fill-opacity=".18" stroke-width="3.1"/>
+      <path d="M0 0L-5 20 0 61 6 20ZM-15 18L-5 20 6 20 15 18M-10 46L-2 40 2 40 10 46" stroke-width="1.9"/>
+      <path d="M-15 18L0 0-5 20-2 40Z M6 20L10 46 0 61Z" stroke="none" fill="#e4d3ff" fill-opacity=".72"/>
+    </g>
+    <g id="pendant">
+      <circle r="5" stroke="#ffd597"/>
+      <path d="M0 8V18" stroke-dasharray="1 6" stroke-width="3.7"/>
+      <use xlink:href="#crystal" transform="translate(0 24) scale(.63)"/>
+    </g>
+    <g id="lune" stroke="url(#silver)">
+      <path d="M17-62C-62-51-61 49 17 62C-21 33-21-33 17-62Z" fill="url(#silver)" fill-opacity=".24" stroke-width="3.5"/>
+      <path d="M9-57C-50-40-50 42 9 57M3-47Q-15-29-15 0Q-15 28 3 47" stroke-width="1.75"/>
+      <path d="M-22-35L-16-33M-26-29L-19-27M-30-23L-21-20M-32-16L-22-14M-33-9L-23-7M-34-2L-23 0M-33 5L-23 7M-33 12L-22 14M-31 19L-21 20M-28 26L-19 27M-22 33L-16 34" stroke-width="1.9"/>
+    </g>
+    <g id="coronet">
+      <use xlink:href="#lune" transform="translate(213 84) rotate(-10) scale(.94 .86)"/>
+      <path d="M161 33C141 86 166 137 222 146C249 151 278 145 300 165M161 33Q165 51 176 53M157 64C169 125 214 140 257 137" stroke="url(#gold)" stroke-width="3.4"/>
+      <path d="M162 93Q173 112 189 123M171 117Q187 138 219 141M158 79L149 70M163 100L147 90M169 113L145 106M181 129L151 124M193 140L163 145M208 149L186 159M227 154L203 172M244 154L222 183M261 155L246 181M274 159L268 174" stroke-width="2.1"/>
+      <path d="M148 69L143 56 153 62ZM175 41L179 25 185 39 179 48Z" stroke="none" fill="#ffe0a7"/>
+      <circle cx="157" cy="27" r="4" fill="#ffe0a7" stroke="none"/>
+      <circle cx="217" cy="83" r="3.7" fill="#ffe1a9" stroke="none"/>
+      <use xlink:href="#pendant" transform="translate(185 151) scale(.71)"/>
+    </g>
+    <g id="tablet">
+      <path d="M-17 0L0-25 17 0 0 25Z" stroke="url(#gold)" stroke-width="3"/>
+      <use xlink:href="#star" transform="scale(.72)"/>
+    </g>
+    <g id="gate">
+      <path d="M127 71A287 287 0 0 0 25 218M25 382A287 287 0 0 0 151 545" stroke="url(#gold)" stroke-width="3.4"/>
+      <path d="M127 84A277 277 0 0 0 37 213M37 387A277 277 0 0 0 155 536" stroke-width="1.9"/>
+      <path d="M123 101A266 266 0 0 0 49 211M49 389A266 266 0 0 0 144 515" stroke-width="3.5" stroke-dasharray=".6 9"/>
+      <path d="M145 139L98 254M99 347L148 464M119 186A214 214 0 0 0 88 270M89 339A214 214 0 0 0 162 464" stroke-width="1.9" stroke="#f5d29e"/>
+      <path d="M136 181A203 203 0 0 0 104 250M104 350A203 203 0 0 0 174 459" stroke-dasharray=".6 8" stroke-width="3.3"/>
+      <path d="M69 221L69 208M69 379L69 392M51 223Q55 202 75 193M51 377Q55 398 75 407M23 228Q37 215 53 229M23 372Q37 385 53 371" stroke-width="2"/>
+      <path d="M57 225Q-33 300 57 375Q147 300 57 225Z" stroke="url(#gold)" stroke-width="2.8"/>
+      <use xlink:href="#lune" transform="translate(62 300) scale(.86 .91)"/>
+      <use xlink:href="#star" x="77" y="300"/>
+      <circle cx="77" cy="276" r="2.5" fill="#ffdfa1" stroke="none"/>
+      <circle cx="77" cy="324" r="2.5" fill="#ffdfa1" stroke="none"/>
+      <use xlink:href="#tablet" transform="translate(99 156) rotate(35) scale(.84)"/>
+      <use xlink:href="#tablet" transform="translate(100 445) rotate(-35) scale(.84)"/>
+      <path d="M124 473Q154 465 170 484Q186 499 201 479M124 473C155 520 187 511 201 479C229 519 269 518 300 466" stroke="url(#silver)" stroke-width="2.9"/>
+      <path d="M124 473Q156 546 201 479Q241 573 300 466" stroke-dasharray="1 7.8" stroke-width="3.8"/>
+      <path d="M201 479Q199 468 187 461Q206 458 214 469L235 492Q221 448 198 445Q215 460 214 469M227 463Q259 486 284 463" stroke="url(#gold)"/>
+      <path d="M201 479Q214 560 276 551M201 479Q206 575 278 561" stroke-width="2.1"/>
+      <path d="M206 515Q219 566 268 570" stroke-dasharray="1 7" stroke-width="3.5"/>
+      <use xlink:href="#pendant" transform="translate(161 512) scale(.76)"/>
+      <use xlink:href="#pendant" transform="translate(201 479) scale(.86)"/>
+      <use xlink:href="#star" transform="translate(250 526) scale(.62)"/>
+      <use xlink:href="#star" transform="translate(261 582) scale(.55)"/>
+    </g>
+  </defs>
+  <use xlink:href="#gate"/><use xlink:href="#gate" transform="translate(600 0) scale(-1 1)"/>
+  <use xlink:href="#coronet"/><use xlink:href="#coronet" transform="translate(600 0) scale(-1 1)"/>
+  <g transform="translate(300 80)">
+    <circle r="61" stroke="url(#gold)" stroke-width="3.6"/>
+    <circle r="54" stroke="url(#silver)" stroke-width="2"/>
+    <path d="M-31-47L-37-59M31-47L37-59M-19-51L-22-68M19-51L22-68M-10-55L-11-63M10-55L11-63" stroke-width="2.1"/>
+    <use xlink:href="#star" transform="translate(0 -61) scale(.87)"/>
+    <path d="M-46 1Q0-47 46 1Q0 45-46 1Z" stroke="url(#gold)" stroke-width="3.5"/>
+    <path d="M-42-2Q0-55 42-2Q0-42-42-2Z" fill="#ffe5ae" stroke="none"/>
+    <path d="M-35-16L-40-22M-25-23L-31-33M-14-28L-17-40M0-31V-46M14-28L17-40M25-23L31-33M35-16L40-22M-30 21L-34 26M-19 26L-24 36M-10 30L-12 35M0 30V45M10 30L12 35M19 26L24 36M30 21L34 26" stroke-width="2.3"/>
+    <circle r="17.5" stroke="url(#silver)" stroke-width="3.3"/>
+    <circle r="11.5" stroke="#d7c2ef" stroke-width="1.8"/>
+    <use xlink:href="#star" transform="scale(.54)"/>
+    <circle cx="-8" cy="-8" r="3.6" stroke="none" fill="#fff2e4"/>
+    <use xlink:href="#pendant" transform="translate(0 85) scale(.88)"/>
+  </g>
+  <g transform="translate(300 466)">
+    <use xlink:href="#tablet"/>
+    <path d="M-4 28V35M4 28V35M-8 36H8M-5 42H5" stroke="#ffdaa3" stroke-width="3"/>
+    <use xlink:href="#crystal" transform="translate(0 45) scale(1.32)"/>
+  </g>
+</svg>

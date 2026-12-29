@@ -53,6 +53,9 @@
   --accent: #4661e6;
   --accent-deep: #3a51d4;
   --accent-soft: #eef1fc;
+  --shop-update: #08786e;
+  --shop-update-soft: #e3f6f1;
+  --shop-update-dot: #12a491;
   --gold: #8a8478;         /* 旧"金"降级为中性灰褐 */
   --gold-soft: #cfc9bd;
 
@@ -158,8 +161,9 @@ body { color: var(--ink); }
   width: 44px; height: 44px; padding: 0; margin: 0;
   border: 0; background: transparent; color: var(--ink);
   touch-action: manipulation; cursor: pointer;
+  transition: none !important;
 }
-.table-icon-btn:active { opacity: .6; }
+.table-tools .table-icon-btn:active { opacity: .6; transform: none !important; }
 .table-icon-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 .table-icon-btn svg {
   width: 23px; height: 23px; fill: none; stroke: currentColor;
@@ -172,6 +176,17 @@ body { color: var(--ink); }
 #btn-nav-lock[aria-pressed="false"] .lock-closed,
 #btn-theme[aria-checked="true"] .theme-sun,
 #btn-theme[aria-checked="false"] .theme-moon { display: none; }
+
+/* 只在点按期间借用闭锁梁、月弧作连续变形；静止时仍由上面的 ARIA 规则选图。 */
+#btn-nav-lock.is-icon-moving .lock-closed,
+#btn-theme.is-icon-moving .theme-sun,
+#btn-theme.is-icon-moving .theme-moon { display: inline; }
+#btn-nav-lock.is-icon-moving .lock-open,
+#btn-theme.is-icon-moving .sun-disc { display: none; }
+#btn-nav-lock .lock-body { transform-origin: 7.5px 10px; }
+#btn-theme svg * { transform-origin: 12px 12px; }
+#btn-theme .moon-star { transform-origin: 16.4px 7.4px; }
+#btn-theme .moon-spark { transform-origin: 21px 3px; }
 
 /* 底栏：去掉尖角三角和胶囊高亮，选中=变黑加粗 */
 .tabbar {
@@ -332,19 +347,20 @@ body { color: var(--ink); }
   --ps-dx: 1.8px;
   --ps-dy: 1.8px;
 }
+/* 两桌的牌堆栏共用此设置；顶面和每张纸层沿用 main.css 的 border-radius: inherit。 */
+.pile-strip .pile-stack { border-radius: var(--pile-radius, 6px) !important; }
 .pile-stack .ps-face {
-  border-radius: 6px !important;
   background: linear-gradient(160deg, var(--back-1), var(--back-2)) !important;
   border: 1px solid var(--back-line) !important;
   box-shadow: var(--card-shadow-sm) !important;   /* 小卡：外投影 */
   color: var(--back-ink) !important;
 }
+#pile-strip .pile-stack .ps-face { border: 0 !important; }
 /* 厚度层：颜色 = **这副牌自己的牌背主色朝白调**（--ps-tint / --ps-shade 由 ui.js 内联，
    见 UI.pileStackHTML），一道很淡的暗缝。
    ★ 曾经这里写死成 --back-1/--back-2 的全局墨色 —— 四副牌都垫同一条黑边，
      紫插画下面一条黑边，一眼出戏（用户 2026-10-20：「下面的不能也是黑色的」）。 */
 .pile-stack .ps-layer {
-  border-radius: 6px !important;
   background: linear-gradient(160deg, var(--ps-tint, var(--back-1)), var(--ps-shade, var(--back-2))) !important;
   border: 1px solid rgba(0, 0, 0, .18) !important;             /* 暗缝：纸与纸之间那一道 */
   box-shadow: 0 1px 1px rgba(0, 0, 0, .10) !important;
@@ -661,6 +677,7 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
      与周易页的骰子都不在此列，照旧是蓝。
    ★ 为什么用场景 id / #overlay-root 前缀而不是改 .btn-primary 本身：--accent 蓝还担着
      别处的主按钮与选中态，这一刀只切用户点名的两页，不扩战场。 */
+#table-cover.needs-deck #btn-cover-action,
 #scene-lots .btn-primary:not(.fab-bottom),
 #scene-dice .btn-primary:not(.fab-bottom),
 #overlay-root .lot-sheet .btn-primary {
@@ -669,6 +686,7 @@ html[data-ui-theme="dark"] .meaning-index { color: #e8e8ee; }
   border-color: var(--ink) !important;
   box-shadow: 0 1px 2px rgba(20, 24, 30, .10) !important;
 }
+#table-cover.needs-deck #btn-cover-action:active,
 #scene-lots .btn-primary:not(.fab-bottom):active,
 #scene-dice .btn-primary:not(.fab-bottom):active,
 #overlay-root .lot-sheet .btn-primary:active {
@@ -817,25 +835,23 @@ html[data-ui-theme="dark"] .dialog .btn-extra { background: rgba(91, 124, 250, .
 html[data-ui-theme="dark"] .dialog .btn-extra:active { background: rgba(91, 124, 250, .28) !important; }
 
 .toast {
-  /* ★ 2026-12-27：完全透明的一行提示 —— 只留字，靠轻阴影托住可读性 */
-  background: transparent !important;
-  color: var(--ink-2) !important;
+  /* 短提示不挡点击；用主题浅灰衬底隔开下方的牌面和文字。 */
+  background: var(--fill) !important;
+  background: color-mix(in srgb, var(--fill) 96%, transparent) !important;
+  color: var(--ink) !important;
   border: 0 !important;
-  border-radius: 0 !important;
+  border-radius: 16px !important;
   font-size: 12.5px !important;
   font-weight: 500 !important;
   letter-spacing: 0 !important;
   line-height: 1.4 !important;
-  padding: 4px 8px !important;
-  box-shadow: none !important;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, .8) !important;
+  padding: 8px 15px !important;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  box-shadow: var(--shadow-sm) !important;
+  text-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-}
-html[data-ui-theme="dark"] .toast {
-  background: transparent !important;
-  color: var(--ink) !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .7) !important;
 }
 /* 两桌沿用底部提示。牌扇排在牌堆之后，有布局时（含收扇过渡）优先用它的上沿。
    换页后没有锚点就回到底栏上方；不用在滑动时测量牌。 */
@@ -898,23 +914,30 @@ html[data-ui-theme="dark"] .toast {
   min-height: 44px !important;
 }
 
+#table-cover.needs-deck #cover-sub { text-wrap:balance; }
+#lib-home .lib-scroll {padding-top:14px!important}
 .deck-box {
   display: flex !important;
   align-items: center !important;
-  gap: 13px !important;
+  gap: 16px !important;
   background: var(--panel) !important;
-  border: 0 !important;
-  border-radius: 14px !important;
-  box-shadow: 0 1px 2px rgba(20,24,40,.05), 0 4px 14px rgba(20,24,40,.06) !important;
-  padding: 13px 14px !important;
-  margin: 0 0 10px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--shadow-sm) !important;
+  padding: 14px 16px !important;
+  margin: 0 0 12px !important;
+  position:relative;
 }
+.deck-box:not(.is-off) {border-color:var(--ink-3)!important}
 .deck-box:active { background: var(--fill) !important; }
+#lib-home, #lib-home .lib-scroll {overflow-anchor:none}
+#lib-home .deck-box {transition:box-shadow .18s ease}
+#lib-home .deck-box.is-moving {position:relative; z-index:2; box-shadow:0 5px 18px rgba(16,22,30,.14)!important}
 .deck-box-back {
-  width: 42px !important; height: 60px !important;
-  border-radius: 8px !important;
+  width: 60px !important; height: 90px !important;
+  border-radius: 6px !important;
   border: 1px solid var(--back-line) !important;
-  box-shadow: var(--shadow) !important;
+  box-shadow: var(--card-shadow) !important;
   color: var(--back-ink) !important;
 }
 /* ⚠ 配过牌背图的牌组，缩略图用的是**内联** background-image。
@@ -961,43 +984,44 @@ html[data-ui-theme="dark"] .toast {
 }
 .deck-box-back .dbb-mark::after { content: none !important; display: none !important; }
 /* 牌盒：名字一行 + 右边「上占卜桌」勾选圈（点圈只切换，点别处进牌组页） */
-.deck-box-top { display: flex; align-items: center; gap: 10px; }
+.deck-box-top { display: flex; align-items: center; padding-right:40px; }
 .deck-box-top .deck-box-name { flex: 1; min-width: 0; }
+/* 方形按钮一直覆盖到牌盒右上边缘，只有内部圆圈随按压缩放。 */
 .deck-check {
-  flex: none; width: 27px; height: 27px; padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid var(--line-hard);
-  background: #fff; color: #fff;
-  display: inline-flex; align-items: center; justify-content: center;
-  box-shadow: none;
-  transition: background .15s ease, border-color .15s ease;
+  position:absolute; top:-1px; right:-1px; z-index:1; width:58px; height:56px;
+  border:0; padding:0; background:transparent; color:var(--panel);
+  display:grid; place-items:center; touch-action:manipulation;
 }
-.deck-check svg { width: 15px; height: 15px; display: block; }
-.deck-check.is-on { background: var(--ink); border-color: var(--ink); }
-.deck-check:active { transform: scale(.94); }
-/* 没勾的牌组整体压暗一点，一眼看出哪些会上桌 */
-.deck-box.is-off .deck-box-back,
-.deck-box.is-off .deck-box-name,
-.deck-box.is-off .deck-box-meta { opacity: .45; }
-.deck-box.is-off .deck-box-actions { opacity: .7; }
+.deck-check::before {content:'';grid-area:1/1;box-sizing:border-box;width:26px;height:26px;border:1.5px solid var(--ink-3);border-radius:50%;transition:background .15s,border-color .15s}
+.deck-check svg {grid-area:1/1;position:relative;width:16px;height:16px}
+.deck-check.is-on::before {background:var(--ink);border-color:var(--ink)}
+.deck-check:active::before {transform:scale(.94)}
 /* 顶栏那行"3/5 上桌"小字 */
 .lib-title .lib-sub { font-size: 11px; font-weight: 400; color: var(--ink-3); letter-spacing: .3px; margin-left: 8px; }
-html[data-ui-theme="dark"] .deck-check { background: #23282e; }
-html[data-ui-theme="dark"] .deck-check.is-on { background: #f2f4f6; border-color: #f2f4f6; color: #14171a; }
-.deck-box-name { font-size: 14.5px !important; font-weight: 600 !important; color: var(--ink) !important; letter-spacing: .2px !important; }
-.deck-box-meta { font-size: 11.5px !important; color: var(--ink-3) !important; margin-top: 3px !important; }
-.deck-box-actions { display: flex !important; gap: 6px !important; margin-top: 9px !important; }
+.deck-box-name { font-size:17px; line-height:24px; font-weight:650; color:var(--ink); }
+.deck-box-meta {font-size:12.5px;color:var(--ink-2);line-height:19px;margin-top:3px}
+.deck-box-actions {display:flex;gap:0;margin:2px 0 -6px -12px;max-width:234px}
 .deck-box-actions .btn {
-  background: var(--fill) !important;
-  border: 0 !important;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  position:relative;flex:1;min-width:0;min-height:44px;
+  background:transparent!important;box-shadow:none!important;border:0!important;
   color: var(--ink-2) !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  padding: 5px 11px !important;
-  margin-left: 0;
+  font-size:13px!important;font-weight:500!important;
+  padding:0!important;margin:0!important;
   border-radius: 8px !important;
 }
-.deck-box-actions .btn:first-child { margin-left: 0; }
+.deck-box-actions .btn+.btn::before {content:'';position:absolute;left:0;height:12px;width:1px;background:var(--line-hard)}
+/* 首页「更多」拉开三点间距，减细描边以免圆点也随之变粗。 */
+.deck-box-actions .btn-deck-more svg {
+  width:26px;height:26px;fill:currentColor;stroke-width:.7;
+}
+@media(max-width:355px){
+  .deck-box {gap:11px!important;padding-inline:11px!important}
+  .deck-box-back {width:50px!important;height:75px!important}
+  .deck-box-name {font-size:15px}
+  .deck-box-actions {margin-left:-7px}
+  .deck-box-actions .btn {gap:3px;font-size:12px!important}
+}
 .deck-box-actions .btn:active { background: var(--fill) !important; }
 
 /* ============================================================
@@ -1071,6 +1095,9 @@ html[data-ui-theme="dark"] {
   --accent: #5a73ea;
   --accent-deep: #4661e6;
   --accent-soft: rgba(90,115,234,.18);
+  --shop-update: #79e3cf;
+  --shop-update-soft: #173c39;
+  --shop-update-dot: #46d4ba;
   --danger: #e2685f;
   /* 危险软底 / 深字（深色版）：与浅色同一对语义名，值取原深色段里散装写的那些 */
   --danger-soft: rgba(226, 104, 95, .14);
@@ -1157,25 +1184,6 @@ html[data-ui-theme="dark"] .tabbar .tab.is-active::after { background: #f2f4f6 !
 html[data-ui-theme="dark"] .seg { background: #23282e !important; }
 html[data-ui-theme="dark"] .seg .seg-btn { color: var(--ink-2) !important; }
 html[data-ui-theme="dark"] .seg .seg-btn.is-sel { background: var(--accent) !important; color: #fff !important; }
-
-/* 牌组页：三个操作共用一条工具栏；不影响编辑器的单卡删除。 */
-#lib-deck .deck-actions {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
-  margin:16px 0 16px; padding:4px; background:var(--panel);
-  border:1px solid var(--line); border-radius:14px;
-}
-.deck-actions button {
-  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
-  gap:5px; min-height:62px; padding:6px 0; border:0; border-radius:10px;
-  background:transparent; color:var(--ink); font:inherit; font-size:12px; font-weight:600;
-  cursor:pointer; touch-action:manipulation;
-}
-.deck-actions button + button::before {
-  content:''; position:absolute; left:0; height:26px; width:1px; background:var(--line);
-}
-.deck-actions button:active {background:var(--fill)}
-.deck-actions #btn-del-deck {color:var(--danger)}
-.deck-actions #btn-del-deck:active {background:var(--danger-soft);color:var(--danger-ink)}
 
 /* ============================================================
    21. 从旧皮肤层"收编"的必要规则
@@ -3409,7 +3417,7 @@ html[data-ui-theme="dark"] #et-scrim { background: rgba(0, 0, 0, .58); }
 .deck-hint { font-size: 10.5px !important; color: var(--ink-3) !important; margin: 0 2px 9px; }
 .deck-card {
   position: relative;
-  aspect-ratio: 1 / 1.45;              /* 牌的形状 —— B 的核心就这一句 */
+  aspect-ratio: 2 / 3;                 /* 管理宫格与原始牌面比例一致 */
   min-height: 0 !important;            /* 压掉 main.css 的 min-height:82px */
   padding: 8px 7px 7px !important;
   display: flex !important;
@@ -3463,7 +3471,7 @@ html[data-ui-theme="dark"] #et-scrim { background: rgba(0, 0, 0, .58); }
 .deck-slot {
   border: 1.5px dashed var(--line-hard);
   border-radius: 10px;
-  aspect-ratio: 1 / 1.45;
+  aspect-ratio: 2 / 3;
 }
 .deck-card.is-lift {
   position: fixed;
@@ -3817,58 +3825,23 @@ html.booting body > *:not(#splash) { opacity: 0; }
 }
 #lib-editor .ed-head .lib-title { line-height: 1.22; }
 
-/* ============================================================
-   ★ 2026-11-28 场景条 · 两条线（极简版）
-   ------------------------------------------------------------
-   只有两件事要做：说清「现在在哪一步」，以及不抢牌面的戏。
-   所以：
-     · 线本身承担全部信息（不出字、不带序号）；
-     · 选中的那条更粗（3px）、更长（1.14 份宽）、是墨色，两端圆头；
-       另一条 2px、0.86 份宽、只到 --line-2 那么淡；
-     · 切换时两条线**互相让位**（宽度、粗细、颜色同时过渡 220ms），
-       像镜头在两张牌之间推了一下，而不是硬切；
-     · 容器只有 10px 高，上下各留 3.5px —— 顶栏底下的一条细带，不是一块控件。
-   ============================================================ */
+/* 文字 / 外观：中间一短划、一小点。切换时只移动标记，不改变两个入口的边界。 */
 #lib-editor .ed-scenes {
-  flex: none; display: flex; align-items: center;
-  gap: 6px;
-  padding: 0 16px;
-  height: 10px;
-  background: var(--panel);
+  flex:none;display:flex;justify-content:center;align-items:center;height:16px;
+  background:var(--ed-stage-bg,var(--bg));
 }
 #lib-editor .ed-scene {
-  position: relative;
-  height: 2px;
-  flex: 0.86 1 0;                 /* 未选中：短一点 */
-  min-width: 0;
-  border: 0; padding: 0;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 14%, transparent);
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    flex-grow .22s cubic-bezier(.22,.9,.28,1),
-    height .22s cubic-bezier(.22,.9,.28,1),
-    background-color .22s ease;
+  position:relative;width:44px;height:16px;background:none;border:0;padding:0;
+  -webkit-tap-highlight-color:transparent;
 }
-#lib-editor .ed-scene.is-on {
-  height: 3px;
-  flex-grow: 1.14;                /* 选中：长一点 */
-  background: var(--ink);
+#lib-editor .ed-scene::before {
+  content:'';position:absolute;top:7px;right:5px;width:5px;height:4px;
+  border-radius:4px;background:var(--ink-3);opacity:.5;
 }
-/* 按下时只轻微压深，不做位移/缩放（Line 这种细元素一缩放就抖） */
-#lib-editor .ed-scene:active { background: var(--ink-2); }
-/* 热区：上下各 20px，够手指点，但不占布局、不产生视觉留白 */
-#lib-editor .ed-scene::after {
-  content: ''; position: absolute; left: 0; right: 0;
-  top: -20px; bottom: -20px;
-}
-/* 深色主题：淡线要有层次，否则两根线看起来一样重 */
-html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 18%, transparent); }
-html[data-ui-theme="dark"] #lib-editor .ed-scene.is-on { background: var(--ink); }
-
-@media (prefers-reduced-motion: reduce) {
-  #lib-editor .ed-scene { transition: none; }
-}
+#lib-editor .ed-scene:last-child::before {left:5px;right:auto}
+#lib-editor .ed-scene.is-on::before {width:18px;background:var(--ink-2);opacity:1}
+#lib-editor .ed-scene::after {content:'';position:absolute;inset:-14px 0}
+@media(prefers-reduced-motion:no-preference){#lib-editor .ed-scene::before{transition:width .18s,opacity .18s}}
 
 /* —— 写内容场景：牌义折叠块 —— */
 #lib-editor .ed-write {
@@ -4365,11 +4338,6 @@ html[data-ui-theme="dark"] #lib-editor {
 /* 顶栏「更多」和「完成」之间留一点呼吸，窄屏标题仍然优先让位 */
 #lib-editor .ed-head .btn-done { flex: none; }
 
-/* —— 场景线：保留两条线，但收紧上下留白、让线的层次更低 —— */
-#lib-editor .ed-scenes { height: 12px; background: var(--panel); }
-#lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 12%, transparent); }
-html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb, var(--ink) 16%, transparent); }
-
 /* —— 画布：一张安静的、有空间感的「工作台」 —— */
 #lib-editor .ed-stage {
   background-color: var(--ed-stage-bg);
@@ -4607,6 +4575,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
   #lib-editor .ed-group svg { width: 14px; height: 14px; }
 }
 @media (max-height: 640px) {
+  #lib-editor .ed-scenes {height:10px}
   #lib-editor .ed-groups { padding-block: 2px; margin-bottom: 0; }
   #lib-editor .ed-theme { width: 44px; gap: 3px; }
   #lib-editor .ed-theme-pv { height: 66px; }
@@ -4727,7 +4696,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 /* 牌组商店。独立页面没有底栏，滚动区保留安全距离。 */
 #shop-page .lib-head { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); text-align:center; gap:4px; }
 #shop-page .lib-head .btn-mini { justify-self:start; }
-#scene-shop .lib-scroll { padding:0 16px calc(28px + env(safe-area-inset-bottom,0px)) !important; overscroll-behavior:contain; }
+#scene-shop .lib-scroll { padding:0 16px calc(28px + env(safe-area-inset-bottom,0px)) !important; overflow-y:auto; overflow-anchor:none; overscroll-behavior:contain; }
 .shop-panel { margin:auto; width:min(100%,950px); }
 #shop-page button, .shop-rights summary { cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
 #shop-page button:disabled { opacity:.55; cursor:default; }
@@ -4746,29 +4715,48 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .shop-panel-head [aria-pressed=true] { background:var(--panel); box-shadow:var(--shadow-sm); color:var(--ink); font-weight:650; }
 .shop-warn, .shop-error, .shop-hint.is-note { color:var(--ink-2); background:var(--fill); padding:10px 12px; margin-bottom:12px; line-height:1.6; font-size:13px; border-radius:12px; }
 .shop-error { color:var(--danger-ink); background:var(--danger-soft); }
-.shop-decks { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; align-items:start; }
-.shop-deck { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:17px; box-shadow:var(--shadow-sm); overflow:hidden; }
-.shop-deck.is-open { border-color:var(--line-hard); }
-.shop-deck-head, .shop-skeleton { display:flex; align-items:center; gap:13px; padding:12px 14px; width:100%; background:transparent; border:0; text-align:left; color:var(--ink); font:inherit; }
-.shop-chevron { flex:none; display:flex; color:var(--ink-2); }
-.shop-chevron.is-open, .shop-rights[open] svg { transform:rotate(180deg); }
-.shop-deck-cover {
-  position:relative; flex:none; display:grid; place-items:center; width:50px; height:75px; overflow:hidden;
-  background:var(--primary); border-radius:7px; box-shadow:var(--shadow-sm);
-}
-.shop-deck-cover::before { content:'✦'; color:var(--panel); font-size:18px; }
-.shop-deck-cover::after { content:''; position:absolute; inset:0; border-radius:inherit; border:1px solid var(--line); }
-.shop-deck-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-.shop-deck-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; overflow-wrap:anywhere; }
-.shop-deck-name { font-size:16px; font-weight:650; line-height:1.4; }
+.shop-decks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;grid-auto-flow:row dense;align-items:start}
+.shop-deck,.shop-deck-head,.shop-deck-detail {min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-sm);overflow:hidden}
+/* 展开项的标题和详情分别作为网格单元，详情占整行，同排的另一副牌不换位。 */
+.shop-deck.is-open {display:contents}
+.shop-deck-head,.shop-skeleton {position:relative;display:block;width:100%;text-align:left;color:var(--ink);font:inherit;padding:0}
+.shop-deck:not(.is-open) .shop-deck-head {border:0;box-shadow:none}
+.shop-deck.is-open .shop-deck-head {border-color:var(--ink-3)}
+.shop-chevron {position:absolute;right:9px;bottom:25px;color:var(--ink-2);transform:rotate(-90deg)}
+.shop-chevron.is-open,.shop-rights[open] svg {transform:rotate(180deg)}
+.shop-fan {--fan-w:clamp(56px,19vw,74px);display:grid;place-items:center;height:calc(1.5 * var(--fan-w) + 61px);padding-top:19px;background:var(--fill);background:linear-gradient(165deg,color-mix(in srgb,var(--tint,var(--ink-3)) 7%,var(--panel)),color-mix(in srgb,var(--tint,var(--ink-3)) 13%,var(--panel)))}
+/* 封面衬纸随牌背配色；未知牌组离线也有中性衬纸。 */
+[data-store-id="prism78"] .shop-fan,[data-store-id="lightcone4"] .shop-fan {--tint:#8664c8}
+[data-store-id="lightcone"] .shop-fan,[data-store-id="lightcone3"] .shop-fan {--tint:#547bc3}
+[data-store-id="mingtu"] .shop-fan {--tint:#e56887}
+[data-store-id="huishu"] .shop-fan,[data-store-id="lightcone5"] .shop-fan,[data-store-id="ziwei28"] .shop-fan {--tint:#ac854e}
+.shop-deck-cover,.shop-wing {position:relative;grid-area:1/1;display:grid;place-items:center;width:var(--fan-w,60px);aspect-ratio:2/3;overflow:hidden;background:var(--primary);border-radius:7px;box-shadow:0 2px 6px var(--line-hard);transform-origin:center 90%;transform:translateY(-6px)}
+.shop-wing:first-child {transform:translateX(-6%) rotate(-13deg)}
+.shop-wing:nth-child(2) {transform:translateX(6%) rotate(13deg)}
+.shop-deck-cover::before,.shop-wing::before {content:'✦';color:var(--panel);font-size:18px}
+.shop-fan img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.shop-deck-info {display:flex;flex-direction:column;gap:2px;padding:11px 26px 13px 12px;overflow-wrap:anywhere}
+.shop-deck-name {font-size:15px;font-weight:650;line-height:1.4}
 .shop-deck-meta { font-size:12px; line-height:1.5; color:var(--ink-2); font-variant-numeric:tabular-nums; }
-.shop-deck-tags { display:flex; flex-wrap:wrap; gap:5px; }
+.shop-deck-tags {display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:12px}
+.shop-deck-tags strong {font-size:15px;margin-right:4px}
 .shop-deck-tags:empty { display:none; }
 .shop-tag, .shop-badge { font-size:11px; background:var(--fill); color:var(--ink-2); padding:3px 7px; line-height:1.35; border-radius:6px; }
-.shop-badge { background:var(--accent-soft); color:var(--ink); font-weight:550; }
-.shop-badge.is-update { box-shadow:inset 0 0 0 1px var(--accent); }
+.shop-badge {position:absolute;left:9px;top:9px;max-width:calc(100% - 18px);background:var(--panel);box-shadow:var(--shadow-sm);font-weight:550}
+.shop-deck-title { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.shop-badge.is-update {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;
+  color:var(--shop-update); background:var(--shop-update-soft);
+}
+.shop-badge.is-update::before { content:''; flex:none; width:5px; height:5px; border-radius:50%; background:var(--shop-update-dot); }
+.shop-versions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:12px; line-height:1.7;
+  font-variant-numeric:tabular-nums; color:var(--ink-2);
+}
+.shop-versions svg { width:13px; height:13px; flex:none; color:var(--ink-3); }
+.shop-version-new { color:var(--shop-update); font-weight:550; }
 .shop-badge.is-legacy { background:var(--fill); color:var(--ink-2); }
-.shop-deck-detail { padding:15px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.shop-deck-detail {grid-column:1/-1;padding:15px;overflow-wrap:anywhere}
 .shop-desc-h, .shop-rights-h { font-size:13px; font-weight:600; color:var(--ink); }
 .shop-desc { margin:6px 0; font-size:14px; line-height:1.75; color:var(--ink-2); white-space:pre-line; }
 .shop-rights { margin-bottom:12px; border-bottom:1px solid var(--line); }
@@ -4800,7 +4788,8 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .shop-hint.is-note { margin-bottom:0; text-align:left; }
 .shop-foot { margin-top:15px; text-wrap:balance; }
 .shop-status { color:var(--ink-2); font-size:13px; padding:4px 0; text-align:center; }
-.shop-deck > .shop-status { margin:0 14px; }
+.shop-deck > .shop-status {margin:0 10px;overflow-wrap:anywhere}
+.shop-deck > .shop-status .shop-percent {flex:none}
 .shop-status-row { display:flex; justify-content:space-between; gap:6px; }
 .shop-percent { font-variant-numeric:tabular-nums; color:var(--ink); font-weight:600; }
 .shop-status progress { display:block; margin-top:7px; width:100%; height:6px; border:0; border-radius:9px; overflow:hidden; accent-color:var(--ink); background:var(--fill); }
@@ -4812,22 +4801,23 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 .shop-empty { text-align:center; border:1px solid var(--line); padding:30px 14px; background:var(--panel); border-radius:16px; }
 .shop-empty-title { font-size:15px; font-weight:600; margin-bottom:18px; }
 .shop-retry { width:auto; padding-inline:18px; }
-.shop-skeleton .shop-deck-cover { background:var(--fill); box-shadow:none; }
+.shop-skeleton .shop-deck-cover {background:var(--fill);box-shadow:none;margin:26px auto;transform:none}
 .shop-skeleton .shop-deck-cover::before { content:none; }
 .shop-skel-line { height:12px; border-radius:6px; background:var(--fill); width:64%; margin:4px 0; }
 .shop-skel-line.short { width:40%; }
+@media(min-width:560px) {.shop-decks{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:760px) {
-  .shop-decks { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  .shop-decks { grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
   .shop-panel-head { width:min(100%,500px); margin:18px auto; }
-  .shop-decks > .shop-deck:only-child { grid-column:1/-1; width:min(100%,540px); justify-self:center; }
   .shop-warn, .shop-empty { width:min(100%,540px); margin-inline:auto; text-align:center; }
 }
 @media(max-width:350px) {
   #scene-shop .lib-scroll { padding-inline:12px !important; }
-  .shop-deck-head { padding:11px; gap:10px; }
+  .shop-deck-info {padding-inline:9px 21px}
+  .shop-deck-meta {font-size:11px}
+  .shop-chevron {right:5px}
   .shop-deck-detail { padding:12px; }
   .shop-switches button { padding-inline:10px; }
-  .shop-deck-cover { width:46px; height:69px; }
   .shop-panel-head button { font-size:13px; gap:4px; }
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -5030,19 +5020,14 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 #lib-back {background:var(--panel)}
 #lib-back .lib-head .lib-title {font-size:14px!important;line-height:1.2}
 #lib-back #btn-back-save {padding:0!important;background:transparent!important;flex:none}
-#btn-back-save span {
-  display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 12px 0 10px;
-  border-radius:10px; background:var(--ink); color:var(--bg); font-weight:600;
-}
-#btn-back-save svg {width:16px;height:16px;stroke-width:2.2}
-#btn-back-save:active span {opacity:.75}
+#btn-back-save:active {opacity:.75}
 #lib-back .lib-scroll {padding:0 0 calc(24px + env(safe-area-inset-bottom,0px))!important;overflow-y:auto;overscroll-behavior:contain}
 #lib-back button {font-family:inherit;cursor:pointer;box-shadow:none!important;touch-action:manipulation}
 #lib-back button:disabled {opacity:.45}
 #lib-back .lib-scroll .bk-switch,#lib-back #btn-back-default {border:0;background:none;margin:0;padding:0;min-height:44px;color:inherit;font-size:inherit}
 #lib-back .lib-scroll [hidden] {display:none!important}
 #lib-back .lib-scroll button:active {opacity:.73}
-.bk-stage {--card-w:clamp(118px,min(35vw,18vh),156px);display:flex;justify-content:center;gap:min(8.4vw,44px);background:var(--fill);padding:19px 0}
+.bk-stage {--card-w:clamp(106px,min(31vw,16vh),148px);justify-content:center;column-gap:clamp(24px,8vw,40px)}
 .bk-card {width:var(--card-w);height:calc(var(--card-w)*1.5);position:relative;touch-action:pan-y;user-select:none}
 .bk-card .tcard-side {pointer-events:none;transform:none!important;box-shadow:none!important;backface-visibility:visible!important;-webkit-backface-visibility:visible!important}
 @media (prefers-reduced-motion:no-preference) {
@@ -5067,48 +5052,21 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
   .is-tilting .bk-card .tcard-side, .is-tilting .bk-card .paper-rim::before {transition:none}
 }
 /* 与「编辑猫卡 → 外观」共用 ed-row、滑杆、开关、材质格和配色控件。 */
-.bk-switch,.bk-line {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bk-switch {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .bk-switch {width:100%;text-align:left;font-weight:600}
 .bk-prefs {max-width:552px;margin:auto;padding:0 14px;color:var(--ink-2);font-size:12.5px}
-.bk-prefs>.bk-line,.bk-section,#lib-back .bk-prefs>.bk-switch {border-bottom:1px solid var(--line)}
-.bk-prefs>.bk-line,#lib-back .bk-prefs .bk-switch {min-height:61px;font-weight:600}
-.bk-prefs>.bk-line:first-child {min-height:56px}
+#lib-back .bk-prefs .bk-switch {min-height:58px;font-weight:500}
 .bk-prefs small,#bk-sample {color:var(--ink-2);font-size:11.5px;font-weight:400;display:block;line-height:1.5}
-.bk-prefs span>small {margin-top:4px}
-#lib-back #btn-pick-img,#lib-back #bk-reverse {
-  display:flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;font-weight:600;
-  background:var(--panel);color:var(--ink-2);border:1px solid var(--line-hard);border-radius:9px;
-  padding:0 11px;min-height:40px;
-}
-#lib-back #bk-reverse[aria-pressed=true] {background:var(--ink);border-color:var(--ink);color:var(--panel)}
 #lib-back #btn-back-default {justify-content:center;align-items:center;display:flex;gap:6px;width:100%;min-height:52px;color:var(--ink-2)}
-.bk-section {padding-bottom:12px}
-.bk-actions {text-align:right;flex:none}
-#bk-reverse {margin:0 0 4px auto}
-.bk-chip {background:linear-gradient(140deg,#b6c8be,#4c746d)}
-[data-finish=game] .bk-chip {background:linear-gradient(127deg,#675e80,#a2d7df 33%,#faf3bd 48%,#db9aa4 63%,#624570)}
-[data-finish=crystal] .bk-chip {background:linear-gradient(124deg,#babec1,#eee 39%,white 42%,#d6d6d6 43%,#f7f7f7 75%,#bbb)}
-.bk-slider {margin-top:10px}
+.bk-slider {margin-top:4px}
 #lib-back .bk-slider input:focus-visible,#bk-custom .ed-custom-sw:focus-within {outline:2px solid var(--ink);outline-offset:1px}
-.bk-source {margin-top:12px}
-#lib-back .bk-mode button {display:flex;align-items:center;justify-content:center;gap:5px}
-#lib-back .bk-tb {width:146px}
-.bk-dot {display:block;width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line-hard)}
+.bk-source {margin-top:4px}
 #bk-custom {display:flex;gap:8px;align-items:center;min-height:44px;margin-top:8px}
-#bk-custom .ed-swatches {flex:1;justify-content:space-between;margin-left:clamp(0px,100% - 290px,46px)}
+#bk-custom .ed-swatches {flex:1;justify-content:space-between;margin-left:clamp(0px,100% - 296px,46px);gap:0}
 #bk-custom .ed-swatch::after {inset:-7px -1px}
 #bk-custom output {min-width:60px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums}
 #bk-flat {text-align:right;line-height:44px}
 #bk-sample {margin:10px 0 2px;text-align:right}
-@media(min-height:640px) and (max-width:600px){
-  .bk-stage {position:sticky;top:0;z-index:5}
-  #lib-back .bk-prefs * {scroll-margin-top:calc(min(27vh,234px) + 46px)}
-}
-@media(max-width:369px),(max-height:610px) and (min-width:520px) {
-  #bk-help {font-size:11px;max-width:92px}
-  .bk-finish {gap:5px}
-  #lib-back .bk-tb {width:138px}
-}
 @media(max-height:610px) and (min-width:520px) {
   #lib-back .lib-scroll {display:flex;align-items:flex-start}
   .bk-stage {position:sticky;top:0;flex:1;gap:12px;min-height:100%;align-items:center;padding:6px 0;--card-w:min(17vw,max(79px,27vh),calc((100vw - 330px)/2))}
@@ -5116,8 +5074,7 @@ html[data-ui-theme="dark"] #lib-editor .ed-scene { background: color-mix(in srgb
 }
 
 @media (min-height:530px) and (max-height:639px) and (max-width:519px) {
-  .bk-stage {position:sticky;top:0;z-index:5;--card-w:101px;padding:10px 0}
-  #lib-back .bk-prefs * {scroll-margin-top:180px}
+  .bk-stage {--card-w:101px;padding:10px 0}
 }
 @media (prefers-reduced-motion:reduce) {
   .tcard-inner.has-depth > .tcard-side.is-edge, .bk-card .tcard-side.is-edge {transition:none}

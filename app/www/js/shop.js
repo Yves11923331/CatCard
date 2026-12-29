@@ -94,7 +94,7 @@
       const paper = D.normalizePaper(deck.paper);
       if (JSON.stringify(paper) !== JSON.stringify(D.normalizePaper())) payload.paper = paper;
     }
-    return fnv1a(JSON.stringify(payload));
+    return D.storeHashWithRadius(fnv1a(JSON.stringify(payload)), deck);
   }
   function verParts(v) {
     return String(v == null ? '' : v).split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -628,13 +628,13 @@
     if (info.legacy) return '安装（另存副本）';
     return '免费下载并安装';
   }
-  function badgeHTML(d, info) {
+  function badgeHTML(info) {
     let cls = '', text = '';
     if (info.managed) {
       const v = info.version ? ' v' + info.version : '';
       if (info.newer) {
         cls = ' is-update';
-        text = info.modified ? '已修改 · 可更新' : ('可更新 → v' + (d.version || ''));
+        text = info.modified ? '已修改 · 可更新' : '可更新';
       } else if (info.modified) {
         cls = ' is-modified';
         text = '已安装' + v + ' · 已修改';
@@ -718,19 +718,28 @@
     const disabled = !!job || state.loading || offline();
     const hint = d.localOnly ? '这副牌已保存在本机，当前清单未收录。' : requires ? '需要猫卡 '+d.minAppVersion+' 或更高版本。' : hintFor(d,info);
     const extra = d.localOnly ? '仅本机' : fmtSize(d.size);
-    const ver = info.managed ? (info.newer ? ' · 已装 v'+info.version : '') : ' · v'+(d.version||'1.0.0');
+    const ver = info.managed ? '' : '<span class="shop-tag">v'+UI.esc(d.version||'1.0.0')+'</span>';
+    const badge = badgeHTML(info);
+    const title = `<span class="shop-deck-name">${name}</span>`;
+    const versions = info.newer ? `<span class="shop-versions">
+      <span>v${UI.esc(info.version)}</span>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 8h14m-5-5 5 5-5 5"/></svg>
+      <span class="shop-version-new">v${UI.esc(d.version)}</span>
+    </span>` : '';
+    const image = cover ? '<img src="'+UI.esc(cover)+'" alt="">' : '';
     return `<article class="shop-deck${open?' is-open':''}" data-store-id="${id}">
-      <button type="button" class="shop-deck-head" data-shop-toggle="${id}" aria-expanded="${open}">
-        <span class="shop-deck-cover">${cover?'<img src="'+UI.esc(cover)+'" alt="">':''}</span>
+      <button type="button" class="shop-deck-head" data-shop-toggle="${id}" aria-expanded="${open}"${open?' aria-controls="shop-expanded"':''}>
+        <span class="shop-fan" aria-hidden="true"><span class="shop-wing">${image}</span><span class="shop-wing">${image}</span><span class="shop-deck-cover">${image}</span></span>
         <span class="shop-deck-info">
-          <span class="shop-deck-name">${name}</span>
-          <span class="shop-deck-meta">${Number(d.cardCount)} 张 · ${extra}${UI.esc(ver)}</span>
-          <span class="shop-deck-tags">${badgeHTML(d,info) || tags}</span>
+          <span class="shop-deck-title">${title}${badge}</span>
+          <span class="shop-deck-meta">${Number(d.cardCount)} 张 · ${extra}</span>
+          ${versions}
         </span>
         <span class="shop-chevron${open?' is-open':''}">${CHEV}</span>
       </button>
       ${busy&&!open ? progressHTML(job) : ''}
-      ${open ? `<div class="shop-deck-detail">
+      ${open ? `<div class="shop-deck-detail" id="shop-expanded">
+        <div class="shop-deck-tags"><strong>${name}</strong>${ver}${tags}</div>
         ${controlsHTML(d,info)}
         ${d.summary ? '<div class="shop-desc-h">牌组简介</div><p class="shop-desc">'+UI.esc(d.summary)+'</p>' : ''}
         ${rightsHTML(d)}
@@ -785,7 +794,7 @@
       page.addEventListener('toggle', e=>{
         if (e.target.matches('.shop-rights') && e.target.isConnected) state.rights=e.target.open ? state.expanded : null;
       }, true);
-      page.addEventListener('error', e=>{ if (e.target.matches('.shop-deck-cover img')) e.target.remove(); }, true);
+      page.addEventListener('error', e=>{ if (e.target.matches('.shop-fan img')) e.target.remove(); }, true);
       for (const name of ['online','offline']) global.addEventListener(name,()=>{ if (state.open) render(); });
     }
     return page;
@@ -821,8 +830,13 @@
     const head=document.querySelector('[data-shop-toggle="'+id+'"]');
     if (!head) return;
     const scroll=head.closest('.shop-scroll');
-    const b=head.parentNode.getBoundingClientRect(), box=scroll.getBoundingClientRect();
-    if (b.top<box.top || b.bottom>box.bottom) scroll.scrollTop+=b.top-box.top-10;
+    const b=head.getBoundingClientRect(), box=scroll.getBoundingClientRect();
+    const detail=head.parentNode.querySelector('.shop-deck-detail');
+    const bottom=detail ? detail.getBoundingClientRect().bottom : b.bottom;
+    if (b.top<box.top || bottom>box.bottom) {
+      const top=detail && box.height-b.height<160 ? detail.getBoundingClientRect().top : b.top;
+      scroll.scrollTop+=top-box.top-10;
+    }
     head.focus({preventScroll:true});
   }
   function onPageClick(e) {

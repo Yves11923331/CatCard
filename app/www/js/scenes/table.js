@@ -71,7 +71,7 @@
       if (item) onPileItemClick(item.dataset.id);
     });
     bindTableTools();
-    applyTableMode();
+    refreshCloth();
     /* ⚠ 2026-09-21 修的坑：这里原来还有一条
          els.btnCoverAction.addEventListener('click', function () { hideCover(); resetSession(true); });
        而 showCover() 每次都把主按钮的动作写成 `btnCoverAction.onclick = onAction` ——
@@ -140,6 +140,7 @@
       }
       return fieldRect;
     }
+    if (els.cloth && (r.width !== fieldRect?.width || r.height !== fieldRect?.height)) sizeCloth(r);
     fieldRect = r;
     return fieldRect;
   }
@@ -203,10 +204,7 @@
     // 一个都不勾：桌上有牌就只给引导（★不动已发出的牌），桌上没牌才走 renderNoDeck（它会清桌）
     if (!merged.length) {
       if (session.tableCards.length) {
-        if (els.pileStrip) els.pileStrip.innerHTML = '<div class="pile-empty">到「牌库」勾选要上桌的牌组</div>';
-        showCover('✦', '还没有上桌的牌组', '到「牌库」把要上占卜桌的牌组勾上（牌组右上角那个圆圈）', '去牌库勾选', function () {
-          global.MoKa.app && global.MoKa.app.gotoScene('library');
-        });
+        promptForDeck(false);
       } else {
         renderNoDeck();
       }
@@ -218,6 +216,7 @@
   }
 
   function refreshCardPaper(tc, deck) {
+    UI.setCardRadius(tc.el, deck);
     if (tc.paper === deck.paper && tc.faceEdge === deck.faceEdge && tc.backEdge === deck.backEdge) return;
     tc.paper = deck.paper;
     tc.faceEdge = deck.faceEdge;
@@ -353,6 +352,7 @@
     measureField();
     if (!session.piles.length) return;
     resetCamera(false);
+    if (!viewLocked && els.cloth) anchorCloth();
     const p = activePile();
     if (p && p.cardCount === 0) {
       showCover('✦', '这个牌堆是空的', '去牌库给它添加几张猫卡再来占卜吧。', '去牌库添加', function () {
@@ -386,18 +386,15 @@
 
   function renderNoDeck() {
     clearTableCards();
-    const noneAtAll = !D.listDeckSummaries().length;
+    promptForDeck(!D.listDeckSummaries().length);
+  }
+  function promptForDeck(noneAtAll) {
     if (els.pileStrip) els.pileStrip.innerHTML = '<div class="pile-empty">' +
-      (noneAtAll ? '先去「牌库」新建一副牌' : '到「牌库」勾选要上桌的牌组') + '</div>';
-    if (noneAtAll) {
-      showCover('✦', '还没有牌组', '请先到「牌库」新建一个牌堆并添加猫卡', '去牌库', function () {
-        global.MoKa.app && global.MoKa.app.gotoScene('library');
-      });
-    } else {
-      showCover('✦', '还没有上桌的牌组', '到「牌库」把要上占卜桌的牌组勾上（牌组右上角那个圆圈）', '去牌库勾选', function () {
-        global.MoKa.app && global.MoKa.app.gotoScene('library');
-      });
-    }
+      (noneAtAll ? '去牌库新建牌组' : '去牌库选择上桌的牌组') + '</div>';
+    showCover('✦', noneAtAll ? '还没有牌组' : '还没有牌组上桌',
+      noneAtAll ? '在牌库新建牌组，再添加猫卡。' : '点一下牌组右上角的圆圈，即可上桌。',
+      '去牌库', function () { global.MoKa.app && global.MoKa.app.gotoScene('library'); });
+    els.cover.classList.add('needs-deck');
   }
 
   function screenToWorld(sx, sy) {
@@ -439,7 +436,28 @@
       minX = Math.min(minX, tc.x); minY = Math.min(minY, tc.y);
       maxX = Math.max(maxX, tc.x + tc.w); maxY = Math.max(maxY, tc.y + tc.h);
     });
-    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, w: maxX - minX, h: maxY - minY };
+  }
+
+  // 切入绒布只调镜头，不重排牌。设置页里桌面不可见，沿用最后一次有效尺寸。
+  function fitClothView() {
+    if (!session) return; // 冷启动由 init / startSession 负责第一次测量与定位。
+    if (!session.tableCards.length) {
+      session.spawnOrigin = null;
+      resetCamera(false);
+      return;
+    }
+    const box = centerOfCards();
+    const side = clothSide(fieldRect);
+    if (cam.scale === 1 && Math.abs(cam.x - box.x) * 2 + box.w <= side &&
+        Math.abs(cam.y - box.y) * 2 + box.h <= side) return;
+    const fit = Math.min(1, side / Math.max(box.w, box.h));
+    // 牌分散到极远时，最小倍率也装不下，避免锁在两组牌之间的空白处。
+    const last = session.tableCards[session.tableCards.length - 1];
+    cam.x = fit < SCALE_MIN ? last.x + last.w / 2 : box.x;
+    cam.y = fit < SCALE_MIN ? last.y + last.h / 2 : box.y;
+    cam.scale = fit;
+    clampCam(); applyCam();
   }
 
   function bindViewportGestures() {
@@ -511,6 +529,65 @@
   // 默认固界，只锁镜头；两种模式下牌都可以拖动、翻面。
   let viewLocked = true;
 
+  function clothSide(rect) {
+    return Math.max(0, Math.min(rect.width, rect.height) - 2 * PAD);
+  }
+
+  // 与发牌共用同一个有效视口，不把顶栏、牌堆和底栏算进布面。
+  function sizeCloth(rect) {
+    if (!rect) return;
+    els.playfield.style.setProperty('--cloth-size', clothSide(rect) + 'px');
+  }
+
+  // 开放时只锚定一次，平移和缩放直接复用牌的世界坐标变换。换花色不改变锚点。
+  function anchorCloth() {
+    const side = Math.max(3 * clothSide(fieldRect), Math.max(fieldRect.width, fieldRect.height) * 1.15) / cam.scale;
+    els.cloth.style.setProperty('--wide-side', side + 'px');
+    els.cloth.style.setProperty('--wide-x', (cam.x - side / 2) + 'px');
+    els.cloth.style.setProperty('--wide-y', (cam.y - side / 2) + 'px');
+  }
+
+  function placeCloth() {
+    els.playfield.classList.toggle('wide-cloth', !!els.cloth && !viewLocked);
+    if (!els.cloth) return;
+    if (viewLocked) {
+      els.playfield.prepend(els.cloth);
+      sizeCloth(fieldRect);
+      fitClothView();
+    } else {
+      anchorCloth();
+      els.ground.after(els.cloth);
+    }
+  }
+
+  function refreshCloth() {
+    if (!els.playfield) return;
+    const key = global.MoKa.settings?.getCloth?.() || 'default';
+    const active = key !== 'default';
+    if (active) {
+      if (!els.cloth) {
+        els.cloth = document.createElement('span');
+        els.cloth.id = 'table-cloth';
+        els.cloth.className = 'velvet-surface';
+        els.cloth.innerHTML = '<span class="cloth-print"></span>';
+        els.cloth.setAttribute('aria-hidden', 'true');
+        placeCloth();
+      }
+      els.cloth.dataset.cloth = key;
+      const image = key === 'custom' && global.MoKa.settings.clothImage();
+      if (image) els.cloth.style.setProperty('--cloth-image', 'url("' + image + '")');
+      else els.cloth.style.removeProperty('--cloth-image');
+      els.cloth.hidden = key === 'custom' && !image;
+    } else if (els.cloth) {
+      els.cloth.remove();
+      els.playfield.style.removeProperty('--cloth-size');
+      els.cloth = null;
+      els.playfield.classList.remove('wide-cloth');
+    }
+    els.playfield.classList.toggle('has-cloth', active);
+    applyTableMode();
+  }
+
   function applyTableMode() {
     els.btnNavLock.setAttribute('aria-pressed', String(viewLocked));
     els.btnNavLock.setAttribute('aria-label', viewLocked ? '当前固界，点击切换到开放' : '当前开放，点击切换到固界');
@@ -519,6 +596,7 @@
   function bindTableTools() {
     els.btnNavLock.addEventListener('click', function () {
       viewLocked = !viewLocked;
+      if (els.cloth) placeCloth();
       applyTableMode();
       UI.toast(viewLocked ? '固界模式' : '开放模式');
     });
@@ -854,6 +932,13 @@
     }
     // 只有自动发牌才占错位格；先锚定再取计数，镜头移动时会重置计数。
     const org = ensureOrigin();
+    // 固界时下一格装不下整张牌就从中心重新起叠，开放模式仍可沿桌面铺开。
+    if (els.cloth && viewLocked) {
+      const side = clothSide(fieldRect) / cam.scale;
+      if (w + 2 * session.spawnCount * 10 > side || h + 2 * session.spawnCount * 14 > side) {
+        session.spawnCount = 0;
+      }
+    }
     const n = session.spawnCount++;
     return { x: org.x + n * 10, y: org.y + n * 14 };
   }
@@ -882,6 +967,7 @@
     el.className = 'tcard' + (animate ? ' is-spawn' : '') + (isRev ? ' rev' : '');
     const faceOpt = { turnable: true, edge: srcDeck ? (srcDeck.faceEdge !== false) : true, deck: srcDeck };   // 牌面纸边 + 徽记身份
     el.innerHTML = '<div class="tcard-inner">' + UI.faceHTML(card, faceOpt) + UI.backHTML('猫卡', back) + '</div>';
+    UI.setCardRadius(el, srcDeck);
     UI.setCardDepth(el, srcDeck || {});
     tcard.el = el;
     session.tableCards.push(tcard);
@@ -1073,6 +1159,7 @@
     const { card, rev, deckId } = tc;
     const layer = els.meaningLayer;
     const dk = deckId ? D.findDeck(deckId) : null;
+    UI.setCardRadius(layer, dk);
     _meaningOpenedAt = Date.now();
     // 注意: 牌义是用户自由输入 / 可随牌组 ZIP 从外部导入的文本,
     // 必须 esc 后再入模板 —— 否则 <b> 之类会被当 HTML 解析(导入的牌组可以借此注入标签)。
@@ -1174,7 +1261,7 @@
       '<button type="button" class="tray-card' + edgeCls + '" data-id="' + UI.esc(id) +
       '" aria-label="抽牌">' + backMark + '</button>').join('');
     trayOpen = true;
-    global.MoKa.fan.show(els.trayLayer);
+    global.MoKa.fan.show(els.trayLayer, deck);
   }
 
   // 每副牌堆每局第一次展开时洗一次。
@@ -1218,6 +1305,7 @@
 
   /* ---------- 引导覆盖层 ---------- */
   function showCover(icon, title, sub, actionText, onAction, secondaryText) {
+    els.cover.classList.remove('needs-deck');
     els.coverIcon.textContent = icon || '✦';
     els.coverTitle.textContent = title || '';
     els.coverSub.textContent = sub || '';
@@ -1248,7 +1336,7 @@
     _tutLockMs: TUT_LOCK_MS,                                  // 走查断言用
     _tutUnlockNow: function () { tutLockUntil = 0; tutRender(); },  // 走查里把 5 秒拨过去
     trayOpen_: trayOpen_, trayClose, refreshTray, relayoutDesk, dealToDesk, refreshCardSize,
-    resetCamera, renderPileStrip,
+    resetCamera, refreshCloth, renderPileStrip,
     // 自跑测试用：只读快照（下划线结尾 = 本项目的测试钩子约定，和 trayOpen_ 一样）
     snapshot_: function () {
       if (!session) return null;

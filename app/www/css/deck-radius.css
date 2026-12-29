@@ -1,0 +1,18 @@
+/* 牌组容器提供 --card-r。覆盖各缩略场景的固定圆角，不改变尺寸或纸边材质。 */
+.tcard,
+#lib-editor #ec-proof {
+  border-radius: var(--card-r, 8px);
+}
+
+/* 底栏缩略图使用独立的牌堆圆角，不跟随牌组。 */
+.tray-grid .tray-card,
+#lib-home .deck-box-back,
+#lib-deck .deck-grid:not(.mg-list) .deck-card,
+#lib-deck .mg-face,
+#lib-deck .mg-face .tcard-face,
+.ch-bub .ch-card .tcard-side {
+  border-radius: var(--card-r, 8px) !important;
+}
+
+/* 预览的纸边从 .tcard-side 继承，轮廓应与负责裁切的外壳一致。 */
+.cv-card .tcard-side { border-radius: inherit !important; }
