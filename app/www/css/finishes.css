@@ -72,7 +72,7 @@
   letter-spacing: .05em;
 }
 .cr-editing #cr-palette .cr-sets { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
-.cr-editing #cr-palette .cr-finishes { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px; }
+.cr-editing #cr-palette .cr-finishes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
 .cr-editing #cr-palette :is(.cr-sets,.cr-inks,.cr-finishes) button {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -84,6 +84,13 @@
   gap: 4px;
   font-size: 12px;
   padding: 5px 0;
+}
+.cr-editing #cr-palette .cr-finishes button {
+  display: grid;
+  min-height: 0;
+  justify-items: center;
+  gap: 4px;
+  padding: 5px;
 }
 .cr-editing #cr-palette .cr-sets span { padding: 0; gap: 1px; }
 .cr-editing #cr-palette .cr-sets i {
@@ -97,11 +104,14 @@
     var(--swatch);
 }
 .cr-editing #cr-palette .cr-finishes canvas {
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
-  border: 1px solid #ffecc5ac;
-  box-shadow: 0 1px 5px #06031d80;
+  display: block;
+  width: min(100%,78px);
+  height: auto;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
 }
 .cr-editing #cr-palette button[aria-pressed="true"],
 .cr-editing #cr-palette :is(.cr-targets,.cr-sets,.cr-inks,.cr-finishes) button[aria-pressed="true"] {
@@ -136,9 +146,9 @@
   .cr-editing #cr-palette { gap: 6px; padding: 8px; }
   .cr-editing #cr-palette .cr-studio { gap: 5px; }
   .cr-editing #cr-palette .cr-sets { gap: 4px; }
-  .cr-editing #cr-palette .cr-finishes { gap: 3px; }
-  .cr-editing #cr-palette :is(.cr-sets,.cr-finishes) button { min-height: 44px; gap: 3px; padding-block: 4px; }
-  .cr-editing #cr-palette .cr-finishes canvas { width: 23px; height: 23px; }
+   .cr-editing #cr-palette .cr-finishes { gap: 5px; }
+   .cr-editing #cr-palette :is(.cr-sets,.cr-finishes) button { min-height: 0; gap: 3px; padding: 4px; }
+   .cr-editing #cr-palette .cr-finishes canvas { width: min(100%,68px); height: auto; }
   .cr-editing #cr-palette .cr-glass button { padding-inline: 5px; font-size: 12px; }
   .cr-editing #cr-palette .cr-glass label { padding-left: 0; gap: 4px; }
   .cr-editing #cr-palette .cr-tools button { padding-inline: 5px; }

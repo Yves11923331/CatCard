@@ -18,12 +18,31 @@
     ['海盐蓝', ['#82f9ff','#0885bf'], ['#68c2ff','#3430c2'], ['#56ffcd','#06588e']],
     ['鸢尾梦', ['#ff98ea','#7e28cb'], ['#ddaeff','#4132b4'], ['#97bcff','#7b1ec6']],
     ['翡翠林', ['#d9f863','#32894e'], ['#6dffc2','#046154'], ['#ffc479','#ac5229']],
-    ['夜火山', ['#ff643d','#6c0c32'], ['#ffb150','#b92d11'], ['#9572b8','#220e38']]
+    ['夜火山', ['#ff643d','#6c0c32'], ['#ffb150','#b92d11'], ['#9572b8','#220e38']],
+    ['月潮花庭', ['#ffddb1','#df2667'], ['#edb8ff','#7838cd'], ['#95ffdb','#0a84b1']],
+    ['极光棱镜', ['#19ffae','#04667e'], ['#51c0ff','#330acd'], ['#ff55ba','#761297']],
+    ['日蚀星仪', ['#c24854','#380f39'], ['#565bcc','#12173d'], ['#178f97','#062338']],
+    ['金缮云岫', ['#ffe4bb','#bf533e'], ['#d4fff4','#007978'], ['#d8eeff','#174884']],
+    ['霓虹机芯', ['#ff6e23','#cc0936'], ['#1ffffb','#0740ce'], ['#db64ff','#6700d6']],
+    ['蝶翼彩窗', ['#fff13e','#de1629'], ['#ff58b8','#7212df'], ['#31fbbb','#1154e8']]
   ];
   const finishes = [
     ['prism','晶钻'], ['pearl','珠光'], ['agate','玛瑙'],
-    ['gilt','暗金'], ['nebula','星砂'], ['frost','雾凇']
+    ['gilt','暗金'], ['nebula','星砂'], ['frost','雾凇'],
+    ['bloom','花釉'], ['aurora','极光'], ['eclipse','星仪'],
+    ['kintsugi','金缮'], ['circuit','机芯'], ['wing','彩窗']
   ];
+  const looks = [
+    {suite:12, finish:'bloom', transparency:[19,23,22]},
+    {suite:13, finish:'aurora', transparency:[32,28,29]},
+    {suite:14, finish:'eclipse', transparency:[9,12,10]},
+    {suite:15, finish:'kintsugi', transparency:[4,6,5]},
+    {suite:16, finish:'circuit', transparency:[7,8,8]},
+    {suite:17, finish:'wing', transparency:[16,15,18]},
+    {suite:0, finish:'prism', transparency:[38,38,38]},
+    {suite:3, finish:'pearl', transparency:[28,28,28]},
+    {suite:7, finish:'gilt', transparency:[15,15,15]}
+  ].map(look=>({...look,name:suites[look.suite][0]}));
   const inks = [['松烟','#272927'],['朱砂','#ae392d'],['黛青','#264d60'],['松石','#266350'],['赭石','#884b32'],['雅紫','#634569']];
   const defaults = [...suites[0].slice(1).map(pair=>pair[0]), inks[0][1]];
   const valid = s => typeof s === 'string' && /^#[\da-f]{6}$/i.test(s);
@@ -198,10 +217,12 @@
   function mark(ctx,k,value,ink,scale,weight) {
     ctx.save();
     ctx.scale(scale/12,scale/12);
-    ctx.strokeStyle = ctx.fillStyle = ink;
     ctx.lineWidth = weight;
+    if (k<2) ctx.translate(-12,-12);
+    // 渐变字在 24×24 字形坐标中取样，避免缩放后只剩末色。
+    const y=k<2 ? 12 : 0;
+    ctx.strokeStyle=ctx.fillStyle=Array.isArray(ink) ? gradient(ctx,0,y-10,0,y+10,ink) : ink;
     if (k<2) {
-      ctx.translate(-12,-12);
       ctx.stroke(glyphs[k][value]);
     } else {
       ctx.font = 'bold 22px Georgia, serif';
@@ -212,14 +233,38 @@
     ctx.restore();
   }
 
+  // 独立面纹自带内框；反射、共边和字面仍在投影之后按光向绘制。
+  const inlays={
+    kintsugi:{
+      // 金缮只留下窄而有起伏的金属边，避免缩图时变成一圈粗黑描边。
+      spec:.24, width:.014, bevel:.022, shadow:'#7c381a58',
+      edge:[[0,'#be6b17'],[.24,'#fff4ac'],[.41,'#ba6014'],[.58,'#fff6b4'],[.87,'#b75d11'],[1,'#fffabe']],
+      light:[[0,'#fffdf8c2'],[.38,'#fffff62a'],[.77,'#502a2910'],[1,'#ffe5b141']],
+      ink:'#15223a', relief:'#fffdf3', scale:.57
+    },
+    circuit:{
+      // 机芯边缘是深色装甲缝，不是黑色粗框。
+      spec:.18, width:.010, bevel:.028, shadow:'#08071a64',
+      edge:[[0,'#ffffff'],[.17,'#94aecb'],[.34,'#14122d'],[.55,'#aec6e5'],[.69,'#322e48'],[1,'#858cad']],
+      light:[[0,'#d7eaff49'],[.23,'#bfc7ff10'],[.24,'#04002712'],[.83,'#00011752'],[1,'#b4e6ff30']],
+      ink:'#f7ffff', relief:'#00001c', scale:.55
+    },
+    wing:{
+      spec:.46, width:.007, bevel:.024, shadow:'#180e2c58',
+      edge:[[0,'#fffbe0'],[.39,'#774681'],[.52,'#fff3a1'],[.76,'#463559'],[1,'#9df6ff']],
+      light:[[0,'#b2faff89'],[.29,'#fff1ef11'],[.67,'#26053137'],[1,'#ffda4e46']],
+      ink:[[0,'#fffde5'],[.52,'#ffde99'],[1,'#fffef2']], relief:'#100524', scale:.54
+    }
+  };
+
   // 用屏幕坐标填充完整五边形，即使侧面几乎平行视线也不依赖接近奇异的变换矩阵。
-  function glassSurface(ctx,points,k,base,end,nx,ny,nz) {
+  function glassSurface(ctx,points,base,end,nx,ny,nz,finish,alpha) {
     const dark=[10,5,39], white=[255,250,255];
     const key = -.48*nx-.76*ny+.42*nz;
     const depth = .07+.36*(1-nz)+.45*Math.max(0,-key);
     polygon(ctx,points);
     // 用同一空间渐变贯穿各面；只降低玻璃的覆盖率，金属字、棱线和镜面光保持清晰。
-    ctx.globalAlpha=1-transparency[k]/100;
+    ctx.globalAlpha=1-alpha/100;
     ctx.fillStyle=gradient(ctx,-.285,-.866,.285,.866,[
       [0,mix(base,white,.37+.28*key)], [.31,mix(base,white,Math.max(0,.09*key))],
       [.71,mix(end,dark,depth)], [.86,mix(end,dark,depth+.07)], [1,mix(end,white,.56)]
@@ -230,7 +275,7 @@
     const spec=Math.max(0,-.35*nx-.44*ny+.825*nz)**12;
     if(spec>.012) {
       ctx.fillStyle=gradient(ctx,-.7,-.35,.45,.35,[[0,'#fff0'],[.25,'#fffd'],[.48,'#fff9'],[.49,'#fff0'],[.53,'#fff0'],[.54,'#fff9'],[1,'#fff0']]);
-      ctx.globalAlpha=spec*(finish==='frost'?.18:.76);ctx.fill();ctx.globalAlpha=1;
+      ctx.globalAlpha=spec*(inlays[finish]?.spec ?? (finish==='frost' ? .18 : finish==='eclipse' ? .24 : .76));ctx.fill();ctx.globalAlpha=1;
     }
   }
 
@@ -252,7 +297,145 @@
       g.addColorStop(0,color); g.addColorStop(1,color.slice(0,7)+'00');
       dot(c,x,y,r,g);
     }
-    if(id==='prism') {
+    if(id==='kintsugi') {
+      // 瓷胎透出套色。用三层有留白的山脊压住底边，金缮沿断面分叉。
+      wash(gradient(c,0,-1,0,1,[[0,'#fffcebc9'],[.43,'#fffef9a4'],[.8,'#fff2ce33'],[1,'#deb97854']]));
+      // 朱砂是断面印记而非大色块：保留一枚小而克制的手工点。
+      dot(c,-.36,-.49,.125,'#ffeadb'); dot(c,-.36,-.49,.103,'#df5a3d');
+      for(let j=0;j<3;j++) {
+        c.beginPath(); c.moveTo(-1,1);
+        for(let i=0;i<=100;i++) {
+          const x=i/50-1, y=.33+j*.17-.55*x*x+.13*sin(7*x+j*4)+.065*cos(14*x+j*3)+noise()*.041;
+          c.lineTo(x,y);
+        }
+        c.lineTo(1,1); c.closePath();
+        c.fillStyle=gradient(c,0,.1+j*.17,0,.69+j*.17,[[0,['#204961a6','#124864ce','#081933f2'][j]],[1,'#f4ffed4a']]); c.fill();
+        c.lineWidth=.014; c.strokeStyle='#ffffecc0'; c.stroke();
+      }
+      halo(0,0,.66,'#fffdf1ff');
+      c.lineJoin='round'; c.lineCap='round';
+      const gold=gradient(c,-.7,-.56,.8,.5,[[0,'#b35507'],[.36,'#ffdc6c'],[.6,'#ac5518'],[.85,'#ffe386'],[1,'#ca6b1a']]);
+      for(const [d,w] of [
+        ['M.16 -1L.12 -.74 .28 -.62 .46 -.57 .51 -.32 .72 -.14 .65 .06 .78 .27',.051],
+        ['M.46 -.57L.7 -.47 .75 -.55M.65 .06L.52 .25 .57 .38 .43 .55 .36 .9',.025],
+        ['M-1 -.07L-.71 .06 -.77 .24 -.52 .4 -.47 .58 -.2 .71 -.17 .95',.043],
+        ['M-.52 .4L-.34 .46 -.29 .56M-.71 .06L-.59 -.1 -.66 -.26',.02]
+      ]) {
+        const crack=new Path2D(d);
+        c.lineWidth=w+.011; c.strokeStyle='#8d411d72'; c.stroke(crack);
+        c.lineWidth=w; c.strokeStyle=gold; c.stroke(crack);
+        c.lineWidth=w*.2; c.strokeStyle='#fff2a8cc'; c.stroke(crack);
+      }
+    } else if(id==='circuit') {
+      // 错层装甲下留出通电的色槽。角部金属插片与两端的细小灯条交错。
+      wash('#04091f62');
+      const shell=gradient(c,-.2,-.94,.15,-.58,[[0,'#939db4'],[.18,'#303445'],[.52,'#101120'],[.55,'#555e78'],[1,'#080719']]);
+      const core=c.createRadialGradient(0,0,0,0,0,.68);
+      core.addColorStop(0,'#080821f9'); core.addColorStop(.63,'#090827cb'); core.addColorStop(1,'#05022200');
+      wash(core); c.lineJoin='round';
+      for(let i=0;i<4;i++) {
+        polygon(c,[[0,-1],[.38,-.735],[.23,-.6],[.16,-.62],[.09,-.54],[-.18,-.54],[-.27,-.66],[-.41,-.706]]);
+        c.fillStyle=shell; c.fill(); c.lineWidth=.025; c.strokeStyle='#0406169c'; c.stroke();
+        polygon(c,[[-.33,-.7],[-.065,-.9],[.06,-.9],[.24,-.77],[.1,-.8],[-.12,-.62],[-.21,-.62]]);
+        c.fillStyle='#c2d4fc92'; c.fill();
+        for(const x of [-.11,-.03,.05]) {
+          c.fillStyle='#080a20'; c.fillRect(x,-.758,.056,.092);
+          c.fillStyle='#ffffffa3'; c.fillRect(x,-.758,.056,.015);
+        }
+        c.rotate(PI/5);
+        c.beginPath(); c.moveTo(-.23,-.61); c.lineTo(-.14,-.676); c.lineTo(.14,-.676); c.lineTo(.23,-.61);
+        c.lineWidth=.11; c.strokeStyle='#100d2480'; c.stroke();
+        c.lineWidth=.072; c.strokeStyle='#000'; c.globalCompositeOperation='destination-out'; c.stroke();
+        c.globalCompositeOperation='source-over'; c.lineWidth=.024; c.strokeStyle='#d9f7ffcc'; c.stroke();
+        dot(c,0,-.546,.022,'#fff'); c.rotate(PI/5);
+      }
+    } else if(id==='wing') {
+      // 左右蝶翼以弧形铅条分格。透色窗保留底釉，边缘用错落的白斑收束。
+      halo(0,0,.79,'#10052dfd');
+      c.lineJoin='round';
+      for(const side of [-1,1]) {
+        c.save(); c.scale(side,1);
+        for(const [d,color] of [
+          ['M0 -.99Q.05 -.56 .47 -.23Q.44 -.64 0 -.99Z','#ffdb4ab5'],
+          ['M0 -.99Q.48 -.69 .47 -.23Q.72 -.43 .67 -.56Z','#fff7be49'],
+          ['M.67 -.56Q.71 -.43 .47 -.23Q.66 -.07 .94 -.31Z','#ff526685'],
+          ['M.94 -.31Q.82 -.15 .47 -.23Q.48 .1 .82 .14Z','#7fffee79'],
+          ['M.82 .14Q.52 .08 .47 -.23Q.43 .22 .72 .46Z','#ffadd25c'],
+          ['M.72 .46Q.43 .22 .47 -.23Q.38 .48 .5 .69Z','#fff48886'],
+          ['M.5 .69Q.39 .45 .47 .13Q.17 .54 .06 .75Z','#79dfff75']
+        ]) {
+          const pane=new Path2D(d);
+          c.fillStyle=color; c.fill(pane); c.strokeStyle='#1c0b2c99'; c.lineWidth=.028; c.stroke(pane);
+        }
+        c.strokeStyle='#140b2575'; c.lineWidth=.064;
+        c.stroke(new Path2D('M0 -1L.951 -.309 .588 .81 0 .81'));
+        for(const [x,y] of [[.16,-.831],[.38,-.67],[.74,-.41],[.86,-.22],[.69,.31],[.55,.68],[.27,.76]]) dot(c,x,y,.026,'#fffde6d9');
+        c.restore();
+      }
+    } else if(id==='bloom') {
+      // 五瓣贝母花窗。瓣尖沿五条顶角展开，珠光釉心把花纹与深色字分开。
+      wash(gradient(c,0,-1,0,1,[[0,'#d13f8240'],[.36,'#fff0e812'],[.86,'#6c005f19'],[1,'#ffb46170']]));
+      halo(0,0,.71,'#fffce6d8');
+      c.lineJoin='round';
+      for(let i=0;i<5;i++) {
+        c.beginPath(); c.moveTo(0,-.91);
+        c.bezierCurveTo(.29,-.82,.18,-.61,0,-.5);
+        c.bezierCurveTo(-.18,-.61,-.29,-.82,0,-.91);
+        c.fillStyle=gradient(c,-.15,-.7,.15,-.7,[[0,'#f253ac72'],[.44,'#fff3de'],[.54,'#fdffffed'],[1,'#a55c9eb0']]);
+        c.fill(); c.strokeStyle='#fff8e2'; c.lineWidth=.018; c.stroke();
+        dot(c,0,-.72,.066,'#ab416a'); dot(c,0,-.735,.051,'#ffd688'); dot(c,-.016,-.752,.028,'#fff');
+        c.rotate(PI/5);
+        for(const side of [-1,1]) {
+          c.save(); c.scale(side,1);
+          c.beginPath(); c.moveTo(0,-.55); c.quadraticCurveTo(.065,-.77,.265,-.724);
+          c.quadraticCurveTo(.227,-.52,0,-.55);
+          c.fillStyle=gradient(c,.025,-.54,.23,-.74,[[0,'#afbbf55c'],[.48,'#dbffffc1'],[1,'#fff1c993']]);
+           c.fill(); c.strokeStyle='#fff8e260'; c.lineWidth=.014; c.stroke(); c.restore();
+        }
+        dot(c,0,-.706,.04,'#fffff5'); c.rotate(PI/5);
+      }
+    } else if(id==='aurora') {
+      // 透晶下不同深度的极光帘，上半偏青，下半呈紫；小棱面折射出断续亮带。
+      wash('#15045425');
+      for(let j=0;j<2;j++) {
+        const y=j ? .57 : -.24;
+        for(let i=0;i<128;i++) {
+          const x=i/64-1, foot=y-.42*x+.155*sin(x*5+j*3), h=.34+.38*noise();
+          c.fillStyle=gradient(c,x,foot,x-.16,foot-h,[[0,'#f0fffece'],[.075,j?'#ef7bffbd':'#52ffcfde'],[.32,j?'#bf15ef8c':'#00fecba5'],[1,'#1646bc00']]);
+          polygon(c,[[x,foot],[x+.025,foot],[x-.14,foot-h],[x-.16,foot-h]]); c.fill();
+        }
+      }
+      halo(-.38,-.21,.55,'#0ef7ff87'); halo(.52,.45,.47,'#c357ff96');
+      for(let i=0;i<36;i++) dot(c,noise()*2-1,noise()*2-1,.005+noise()*.011,'#dbfffabf');
+      for(let i=0;i<5;i++) {
+        polygon(c,[[0,-.99],[.4,-.7],[.22,-.43],[-.15,-.53]]);
+        c.fillStyle=gradient(c,0,-.98,.1,-.45,[[0,'#fcffffc2'],[.51,'#8ca8ff66'],[.53,'#28028265'],[1,'#08076b48']]); c.fill();
+        polygon(c,[[0,-.99],[-.55,-.59],[-.15,-.53]]);
+        c.fillStyle=i%2 ? '#632ad38f' : '#0042ad91'; c.fill();
+        polygon(c,[[0,-.99],[-.15,-.53],[-.122,-.6]]); c.fillStyle='#ddfffece'; c.fill();
+        c.rotate(TAU/5);
+      }
+      halo(0,0,.68,'#0e054bd6');
+    } else if(id==='eclipse') {
+      // 深色珐琅上的星仪：日冕刻度、双层黄铜轨道，交点嵌五颗猫眼石。
+      wash('#08052b5e');
+      const brass=gradient(c,-.63,-.75,.63,.75,[[0,'#ffb44d'],[.21,'#fff4af'],[.38,'#b65f26'],[.52,'#ffe299'],[.67,'#ffb950'],[.86,'#fff8ba'],[1,'#9a4618']]);
+      c.strokeStyle=brass;
+      for(let i=0;i<60;i++) {
+        const length=i%12===0 ? .91 : i%3===0 ? .75 : .68;
+        c.beginPath(); c.moveTo(0,-.623); c.lineTo(0,-length);
+        c.lineWidth=i%12===0 ? .024 : i%3===0 ? .018 : .009; c.stroke(); c.rotate(TAU/60);
+      }
+      for(const r of [.59,.79]) {
+        c.beginPath(); c.arc(0,0,r,0,TAU); c.lineWidth=r===.59 ? .031 : .014; c.stroke();
+      }
+      halo(0,0,.65,'#06032fe9');
+      for(let i=0;i<5;i++) {
+        polygon(c,[[0,-.97],[.138,-.74],[0,-.55],[-.138,-.74]]); c.fillStyle=brass; c.fill();
+        dot(c,0,-.739,.064,'#421124'); dot(c,0,-.75,.047,'#d95b3e'); dot(c,-.012,-.767,.022,'#fffab7');
+        c.rotate(TAU/5);
+      }
+    } else if(id==='prism') {
       // 截角、色散与反射的窄亮边，中心保留一块透窗。
       const corners=twelve.local.map(([x,y])=>[x/twelve.r,y/twelve.r]);
       for(let i=0;i<5;i++) {
@@ -333,21 +516,24 @@
   }
 
   // 光源方向来自世界坐标；转动时反射带掠过随骰面旋转的纹理。
-  function jewelFace(ctx,k,value,base,end,u,v,nz,flash) {
+  function jewelFace(ctx,k,value,base,end,u,v,nz,flash,finish,alpha) {
     const {local,r}=twelve;
     const lx = u[0]*.56+u[1]*.83, ly = v[0]*.56+v[1]*.83;
+    const bloom=finish==='bloom', aurora=finish==='aurora', eclipse=finish==='eclipse';
     const main = nz>.86, metal=finish==='gilt', pearl=finish==='pearl';
-    const lightness=(luminance(base)+luminance(end))*(1-transparency[k]/100);
-    const bright = !metal && (pearl || lightness>(finish==='frost' ? 204 : 306));
-    const tile=texture(finish);
+    const lightness=(luminance(base)+luminance(end))*(1-alpha/100);
+    const bright = bloom || (!aurora && !eclipse && !metal && (pearl || lightness>(finish==='frost' ? 204 : 306)));
+    const tile=texture(finish), inlay=inlays[finish];
     if(tile && nz>.06) {
       ctx.save();
-      if(!pearl && !metal) ctx.rotate((value+k)*TAU/5);
-      ctx.globalAlpha=(1-transparency[k]*.003)*(main ? 1 : .9);
+      if(!pearl && !metal && !bloom && !eclipse && !inlay) ctx.rotate((value+k)*TAU/5);
+      ctx.globalAlpha=(1-alpha*.003)*(main ? 1 : .9);
       ctx.drawImage(tile,-r,-r,2*r,2*r); ctx.restore();
     }
     polygon(ctx,local);
-    ctx.fillStyle=gradient(ctx,-lx*r,-ly*r,lx*r,ly*r,metal ?
+    ctx.fillStyle=gradient(ctx,-lx*r,-ly*r,lx*r,ly*r,inlay ? inlay.light : eclipse ?
+      [[0,'#fff6bf73'],[.19,'#ffd2811a'],[.35,'#ffc24800'],[.68,'#04002133'],[1,'#d68f3145']] : aurora ?
+      [[0,'#d9ffffce'],[.21,'#98fff73e'],[.26,'#b6f5ff09'],[.64,'#17015733'],[1,'#2affef6c']] : metal ?
       [[0,'#fff3c629'],[.21,'#ffe58b88'],[.33,'#fffbe507'],[.76,'#10040a52'],[1,'#ffdc7e97']] :
       [[0,'#ffffffa0'],[.22,pearl ? '#fff8e97e':'#ffffff23'],[.32,'#ffffff08'],[.7,'#11042827'],[1,'#dfffff67']]);
     ctx.fill();
@@ -355,34 +541,56 @@
       const offset=flash*2.3-1.15;
       ctx.fillStyle=gradient(ctx,offset-.3,0,offset+.3,.16,[[0,'#fff0'],[.47,'#fff7e879'],[1,'#fff0']]); ctx.fill();
     }
-    for(let i=0;i<5;i++) {
+    if(inlay) {
+      if(nz<.09) return;
+      const scale=r*(main ? inlay.scale : .5);
+      ctx.globalAlpha=main ? 1 : .07+.37*nz;
+      if(main && finish==='circuit') {
+        mark(ctx,k,value,mix(base,end,.29),scale,4.5);
+      }
+      ctx.save(); ctx.translate(0,.014);
+      mark(ctx,k,value,inlay.relief,scale,2.35); ctx.restore();
+      mark(ctx,k,value,inlay.ink,scale,2.05);
+      return;
+    }
+    // 花窗和星仪的珠钉已嵌在纹理里；避免再叠通用金点和边框。
+    if(!eclipse && !bloom) for(let i=0;i<5;i++) {
       const [ax,ay]=local[i], [bx,by]=local[(i+1)%5];
       const shine = (1-(ax+bx)*lx-(ay+by)*ly)*.5;
       polygon(ctx,[[ax,ay],[bx,by],[bx*.855,by*.855],[ax*.855,ay*.855]]);
       ctx.fillStyle=metal ? (shine>.5 ? '#ffe59bc9' : '#ac6717b0') : `rgba(255,251,238,${.04+.67*shine**3})`; ctx.fill();
-      if(main) {
+      if(main && !aurora) {
         dot(ctx,ax*.72,ay*.72,.018,'#fff3c9');
         dot(ctx,ax*.625,ay*.625,.007,'#fff3c9');
       }
     }
-    polygon(ctx,local,.858); ctx.lineWidth=metal ? .019 : .008; ctx.strokeStyle=metal ? '#ffe7a4' : '#fff4e1bc'; ctx.stroke();
+    if(!eclipse && !bloom) {
+      polygon(ctx,local,.858); ctx.lineWidth=metal ? .019 : .008;
+      ctx.strokeStyle=metal ? '#ffe7a4' : aurora ? '#baffff97' : '#fff4e1bc'; ctx.stroke();
+    }
     if(nz<.09) return;
-    ctx.globalAlpha=main ? 1 : .11+.44*nz;
-    const scale=r*(main ? .61 : .51);
+    ctx.globalAlpha=main ? 1 : (eclipse || bloom || aurora ? .06+.37*nz : .11+.44*nz);
+    const scale=r*(main ? (eclipse ? .53 : bloom ? .57 : .61) : .51);
     ctx.save(); ctx.translate(0,.015);
-    mark(ctx,k,value,bright ? '#fff9f1ea':'#100622ea',scale,3.35); ctx.restore();
-    mark(ctx,k,value,bright ? '#1b1738' : gradient(ctx,0,-.3,0,.31,[[0,'#fffff8'],[.64,metal ? '#ffda77' : '#ffe8b9'],[1,'#fff9db']]),scale,2.12);
+      mark(ctx,k,value,bright ? '#fff9f1dc':'#100622c8',scale,2.45); ctx.restore();
+    const ink=bloom ? '#4c1e52' : aurora ? [[0,'#ffffff'],[.6,'#baffff'],[1,'#efffff']] :
+      eclipse ? [[0,'#ffffdf'],[.35,'#fff1ad'],[.65,'#ffca61'],[1,'#fffbdb']] :
+      bright ? '#1b1738' : gradient(ctx,0,-.3,0,.31,[[0,'#fffff8'],[.64,metal ? '#ffda77' : '#ffe8b9'],[1,'#fff9db']]);
+     mark(ctx,k,value,ink,scale,bloom || eclipse || aurora ? 2.12 : 1.92);
   }
 
-  function drawEdges(ctx,points,projected,k) {
+  function drawEdges(ctx,points,projected,k,finish) {
     ctx.beginPath();
     for(const {a,b,neighbors} of mesh.edges) {
       if(!neighbors.some(i=>projected[i].n[2]>0)) continue;
       ctx.moveTo(points[a][0],points[a][1]); ctx.lineTo(points[b][0],points[b][1]);
     }
-    ctx.lineWidth=.018; ctx.strokeStyle='#36153872'; ctx.stroke();
-    ctx.lineWidth=finish==='gilt' ? .026 : .014;
-    ctx.strokeStyle=gradient(ctx,-.45,-.95,.45,.95,finish==='frost' || finish==='pearl' ?
+    const inlay=inlays[finish];
+     ctx.lineWidth=inlay ? inlay.bevel : .011; ctx.strokeStyle=inlay ? inlay.shadow : '#3615384c'; ctx.stroke();
+     ctx.lineWidth=inlay ? inlay.width : finish==='gilt' || finish==='eclipse' ? .021 : .011;
+    ctx.strokeStyle=gradient(ctx,-.45,-.95,.45,.95,inlay ? inlay.edge : finish==='aurora' ?
+      [[0,'#f2ffff'],[.23,'#72fff5'],[.42,'#989bff'],[.56,'#ffffff'],[.79,'#59f2ff'],[1,'#a765ff']] : finish==='bloom' ?
+      [[0,'#fff9ce'],[.23,'#eb999a'],[.43,'#fffee2'],[.6,'#fcb696'],[.84,'#9d5077'],[1,'#fff9e6']] : finish==='frost' || finish==='pearl' ?
       [[0,'#ffffff'],[.23,'#b6fbff'],[.43,'#94aff8'],[.6,'#fff5fc'],[.84,'#c2daff'],[1,'#ffffff']] :
       [[0,'#fffdea'],[.23,'#ffdba0'],[.43,'#cd9469'],[.6,'#fff4ca'],[.84,'#ce9f6b'],[1,'#fff8e6']]);
     ctx.stroke();
@@ -399,7 +607,7 @@
     }
   }
 
-  function draw(canvas,k,from,to,t,flash=0,orientation=null) {
+  function draw(canvas,k,from,to,t,flash=0,orientation=null,look=null) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const cube = k === 3, {faces,z} = cube ? six : twelve;
@@ -414,7 +622,10 @@
           return rx(ry(rest, airborne*.5), -airborne);
         }
       : orientation || (p => ry(rx(rz(rx(rz(ry(p,y+spin),b+(k%2 ? spin : -spin)),x),twist),tilt),-tilt));
-    const base=rgb(colors[k]), end=cube ? null : rgb(endColor(k));
+    const surface=look ? look.finish : finish, alpha=(look ? look.transparency : transparency)[k];
+    const primary=look ? suites[look.suite][k+1][0] : colors[k];
+    const secondary=cube ? null : look ? suites[look.suite][k+1][1] : endColor(k);
+    const base=rgb(primary), end=cube ? null : rgb(secondary);
     ctx.clearRect(0,0,320,320);
     ctx.save();
     ctx.translate(160,160);
@@ -425,13 +636,13 @@
     const projected=faces.map(f=>({f,n:turn(f.normal)}));
     const points=cube ? null : mesh.vertices.map(turn);
     // 透过正面能看见背棱与内层色散；不画背面的反字，避免干扰读数。
-    if(!cube && transparency[k]) {
-      const back=gradient(ctx,-.45,-.72,.45,.72,[[0,mix(end,[255,255,255],.74)],[.5,colors[k]],[1,endColor(k)]]);
+    if(!cube && alpha) {
+      const back=gradient(ctx,-.45,-.72,.45,.72,[[0,mix(end,[255,255,255],.74)],[.5,primary],[1,secondary]]);
       ctx.save();
       for (const {f,n} of projected) {
         if(n[2]>=0) continue;
         polygon(ctx,f.indices.map(i=>points[i]));
-        ctx.globalAlpha=1; ctx.lineWidth=.009; ctx.strokeStyle=finish==='prism' ? '#b6edff62' : '#b6edff1c'; ctx.stroke();
+        ctx.globalAlpha=1; ctx.lineWidth=.009; ctx.strokeStyle=surface==='prism' ? '#b6edff62' : '#b6edff1c'; ctx.stroke();
         ctx.globalAlpha=.52; ctx.fillStyle=back; ctx.fill();
       }
       ctx.restore();
@@ -440,15 +651,25 @@
     for (const {f,n:[nx,ny,nz]} of visible) {
       const u=turn(f.u), v=turn(f.v);
       ctx.save();
-      if(!cube) glassSurface(ctx,f.indices.map(i=>points[i]),k,base,end,nx,ny,nz);
+      if(!cube) glassSurface(ctx,f.indices.map(i=>points[i]),base,end,nx,ny,nz,surface,alpha);
       if(nz>.001) {
         ctx.transform(u[0],u[1],v[0],v[1],nx*z,ny*z);
         if(cube) porcelainFace(ctx,f.value+1,base,nx,ny,nz);
-        else jewelFace(ctx,k,f.value,base,end,u,v,nz,flash);
+        else jewelFace(ctx,k,f.value,base,end,u,v,nz,flash,surface,alpha);
       }
       ctx.restore();
     }
-    if(!cube) drawEdges(ctx,points,projected,k);
+    if(!cube) drawEdges(ctx,points,projected,k,surface);
+    ctx.restore();
+  }
+
+  // 与调色台的正视角相同，缩图只读预设，不切换任何正在编辑的参数。
+  function drawLook(canvas,look,k=1,value=4) {
+    const ctx=canvas.getContext('2d');
+    if(!ctx) return;
+    ctx.save();
+    ctx.scale(canvas.width/320,canvas.height/320);
+    draw(canvas,k,value,value,1,0,M.diceMotion.pose(twelve.faces[value].angles,0),look);
     ctx.restore();
   }
 
@@ -470,31 +691,17 @@
     const all=sel=>Array.from(panel.querySelectorAll(sel));
     const swatch=c=>`<i style="--swatch:${c}"></i>`;
     const duo=([a,b])=>`linear-gradient(145deg,${a} 16%,${b} 90%)`;
-    panel.innerHTML=`<div class="cr-targets" role="group" aria-label="单骰调色">${ids.map((id,i)=>`<button type="button" data-target="${id}">${swatch(colors[i])}${labels[i]}</button>`).join('')}</div>
-      <div class="cr-studio">
-        <div class="cr-caption">三骰套色<small class="cr-suite-name"></small></div>
-        <div class="cr-sets" role="group" aria-label="三骰套色">${suites.map(([name,...cs],i)=>
-          `<button type="button" data-suite="${i}"><span>${cs.map(pair=>swatch(duo(pair))).join('')}</span>${name}</button>`).join('')}</div>
-        <div class="cr-caption">三骰材质<small class="cr-finish-name"></small></div>
-        <div class="cr-finishes" role="group" aria-label="三骰材质">${finishes.map(([id,name])=>
-          `<button type="button" data-finish="${id}"><canvas width="64" height="64" aria-hidden="true"></canvas>${name}</button>`).join('')}</div>
-      </div>
-      <div class="cr-inks" role="group" aria-label="周易墨色" hidden>${inks.map(([name,c])=>`<button type="button" data-ink="${c}">${swatch(c)}${name}</button>`).join('')}</div>
-      <div class="cr-caption cr-edit-name"></div>
-      <div class="cr-glass">
-        <button type="button" class="cr-start">${swatch(colors[0])}主色</button>
-        <button type="button" class="cr-end">${swatch(endColor(0))}渐变</button>
-        <label>透明度<input type="range" min="0" max="80" class="cr-alpha"><output></output></label>
-      </div>
-      <div class="cr-sv" tabindex="0" role="group" aria-label="左右调饱和度，上下调明度"><i></i></div>
-      <input type="range" class="cr-hue" min="0" max="360" aria-label="色相">
-      <div class="cr-tools">
-        <div class="cr-sample">${ids.map((id,i)=>`<input type="color" aria-label="系统选色：${labels[i]}" data-color="${id}" value="${colors[i]}">`).join('')}</div>
-        <input type="text" class="cr-hex" spellcheck="false" autocomplete="off" autocapitalize="characters" maxlength="7" aria-label="十六进制色值">
-        <button type="button" class="cr-undo">撤销</button><button type="button" class="cr-reset">重置本骰</button>
-      </div>`;
+    panel.innerHTML=`<nav class="cr-panes" aria-label="调色方式">${[['looks','一键风格'],['sets','12 套色'],['finishes','6 材质'],['fine','微调']].map(([id,n],i)=>`<button type="button" data-pane="${id}" aria-pressed="${i===0}">${n}</button>`).join('')}</nav>
+      <section class="cr-pane" data-page="looks"><div class="cr-look-grid" role="group" aria-label="一键风格">${looks.map((look,i)=>`<button type="button" data-look="${i}" aria-pressed="false"><canvas width="320" height="320" aria-hidden="true"></canvas><span>${look.name}</span></button>`).join('')}</div><p class="cr-hint">点选即预览 · 完成保存，取消还原</p></section>
+      <section class="cr-pane" data-page="sets" hidden><div class="cr-caption">三骰套色<small class="cr-suite-name"></small></div><div class="cr-sets" role="group" aria-label="三骰套色">${suites.slice(0,12).map(([name,...cs],i)=>`<button type="button" data-suite="${i}"><span>${cs.map(pair=>swatch(duo(pair))).join('')}</span>${name}</button>`).join('')}</div></section>
+      <section class="cr-pane" data-page="finishes" hidden><div class="cr-caption">真实材质预览<small class="cr-finish-name"></small></div><div class="cr-finishes" role="group" aria-label="三骰材质">${finishes.slice(0,6).map(([id,name])=>`<button type="button" data-finish="${id}"><canvas width="320" height="320" aria-hidden="true"></canvas>${name}</button>`).join('')}</div></section>
+      <section class="cr-pane" data-page="fine" hidden><div class="cr-targets" role="group" aria-label="单骰调色">${ids.map((id,i)=>`<button type="button" data-target="${id}">${swatch(colors[i])}${labels[i]}</button>`).join('')}</div>
+      <div class="cr-inks" role="group" aria-label="周易墨色" hidden>${inks.map(([name,c])=>`<button type="button" data-ink="${c}">${swatch(c)}${name}</button>`).join('')}</div><div class="cr-caption cr-edit-name"></div>
+      <div class="cr-glass"><button type="button" class="cr-start">${swatch(colors[0])}主色</button><button type="button" class="cr-end">${swatch(endColor(0))}渐变</button><label>透明度<input type="range" min="0" max="80" class="cr-alpha"><output></output></label></div>
+      <div class="cr-sv" tabindex="0" role="group" aria-label="左右调饱和度，上下调明度"><i></i></div><input type="range" class="cr-hue" min="0" max="360" aria-label="色相">
+      <div class="cr-tools"><div class="cr-sample">${ids.map((id,i)=>`<input type="color" aria-label="系统选色：${labels[i]}" data-color="${id}" value="${colors[i]}">`).join('')}</div><input type="text" class="cr-hex" spellcheck="false" autocomplete="off" autocapitalize="characters" maxlength="7" aria-label="十六进制色值"><button type="button" class="cr-undo">撤销</button><button type="button" class="cr-reset">重置本骰</button></div></section>`;
     const inputs=all('[data-color]'), targets=all('[data-target]'), sets=all('[data-suite]'), pigments=all('[data-ink]');
-    const surfaces=all('[data-finish]');
+    const surfaces=all('[data-finish]'), lookButtons=all('[data-look]'), paneButtons=all('[data-pane]');
     const field=el('.cr-hex'), hue=el('.cr-hue'), sv=el('.cr-sv');
     const sky=root.querySelector('.cr-sky'), sample=root.querySelector('.cr-preview');
     const glass=el('.cr-glass'), alpha=el('.cr-alpha'), start=el('.cr-start'), end=el('.cr-end');
@@ -512,20 +719,27 @@
     // 缩略图共用同一底色，直接叠加实物纹理以便横向比较。首次打开时才生成。
     function surfaceSamples() {
       surfaces.forEach(btn=>{
-        const ctx=btn.querySelector('canvas').getContext('2d');
-        if(!ctx) return;
-        ctx.fillStyle=gradient(ctx,8,4,50,61,[[0,'#b5fffe'],[.4,'#387cba'],[1,'#521875']]);
-        ctx.fillRect(0,0,64,64);
-        const tile=texture(btn.dataset.finish);
-        if(tile) ctx.drawImage(tile,0,0,64,64);
+        const look={...looks[0],suite:0,finish:btn.dataset.finish};
+        drawLook(btn.querySelector('canvas'),look);
       });
+      lookButtons.forEach((btn,i)=>drawLook(btn.querySelector('canvas'),looks[i]));
     }
+    function showPane(name) {
+      panel.dataset.page=name;
+      panel.querySelectorAll('[data-page]').forEach(p=>p.hidden=p.dataset.page!==name);
+      paneButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pane===name)));
+    }
+    paneButtons.forEach(b=>b.onclick=()=>{
+      const name=b.dataset.pane;
+      if(name!=='fine' && active===3) { active=0; editingEnd=false; }
+      showPane(name); sync();
+    });
     function sync(fromHex=true,onlyActive=false) {
       const c=current();
       if(fromHex) [h,s,v]=hsv(c,h);
       const yao=active===3;
       sample.hidden=!yao; sky.hidden=yao;
-      el('.cr-studio').hidden=yao; el('.cr-inks').hidden=!yao;
+      el('.cr-inks').hidden=!yao;
       el('.cr-edit-name').textContent=yao ? '周易墨色' : labels[active]+'调色';
       glass.hidden=yao;
       if(!yao) {
@@ -543,12 +757,13 @@
       const selected=suites.findIndex(suite=>matches(suite.slice(1)));
       sets.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===selected)));
       el('.cr-suite-name').textContent=selected<0 ? '自定义' : suites[selected][0];
-      surfaces.forEach((btn,i)=>{
-        const chosen=btn.dataset.finish===finish;
-        btn.setAttribute('aria-pressed',String(chosen));
-        if(chosen) el('.cr-finish-name').textContent=finishes[i][1];
-      });
+      surfaces.forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.finish===finish)));
+      el('.cr-finish-name').textContent=finishes.find(([id])=>id===finish)?.[1]||'自定义';
       pigments.forEach(button=>button.setAttribute('aria-pressed',String(c===button.dataset.ink)));
+      lookButtons.forEach((button,i)=>{
+        const look=looks[i], chosen=!!look && look.suite===selected && look.finish===finish && look.transparency.every((n,k)=>n===transparency[k]);
+        button.setAttribute('aria-pressed',String(chosen));
+      });
       sv.style.backgroundColor=toHex(h,1,1);
       sv.firstElementChild.style.left=s*100+'%'; sv.firstElementChild.style.top=(1-v)*100+'%';
       sv.firstElementChild.style.backgroundColor=c;
@@ -579,6 +794,13 @@
     surfaces.forEach(btn=>btn.onclick=()=>{
       if(finish!==btn.dataset.finish) { remember(); finish=btn.dataset.finish; sync(); }
     });
+    lookButtons.forEach((btn,i)=>btn.onclick=()=>{
+      const look=looks[i]; if(!look) return;
+      if(!lookButtonSelected(btn)) remember();
+      const suite=suites[look.suite]; suite.slice(1).forEach(([a,b],k)=>{colors[k]=a;ends[k]=b;transparency[k]=look.transparency[k];});
+      finish=look.finish; editingEnd=false; sync();
+    });
+    function lookButtonSelected(btn) { return btn.getAttribute('aria-pressed')==='true'; }
     pigments.forEach(btn=>btn.onclick=()=>setColor(btn.dataset.ink));
     inputs.forEach((input,i)=>input.oninput=input.onchange=()=>{ active=i; setColor(input.value); });
     function pick(e) {
@@ -616,7 +838,7 @@
     return (open,commit)=>{
       if(open) {
         if(!original) surfaceSamples();
-        original=snapshot(); history.length=0; active=0; editingEnd=false; sync();
+        original=snapshot(); history.length=0; active=0; editingEnd=false; showPane('looks'); sync();
       }
       else {
         sky.hidden=false; sample.hidden=true;
@@ -629,15 +851,77 @@
 
   // 词典与投掷分别保存位置，查词不触发掷骰。
   const roles = ['动力','方式','领域'];
+  // 词条引题图：克制的线描小图，随词条类别变化，不使用 emoji 或外部资源。
+  // 十二星座用可辨识的象征物线稿，而非虚构连线；每幅共享柔和圆形底衬和星芒。
+  const zodiacArt = [
+    '<path d="M28 52q-9-18 7-25 7-3 13 5 6-8 13-5 16 7 7 25M38 35q-4-11-13-10m33 10q4-11 13-10M48 32v31"/>',
+    '<path d="M48 63V36m0 0q-8-16-20-7 3 13 20 7m0 0q8-16 20-7-3 13-20 7M34 63h28"/>',
+    '<path d="M34 27v38m28-38v38M27 34q7-8 14 0m14 0q7-8 14 0M27 65h14m14 0h14"/>',
+    '<path d="M28 51q-1-18 20-18t20 18q0 12-20 12t-20-12Zm20-18V25m-9 11-9-8m27 8 9-8M28 51l-9 5m49-5 9 5M36 60l-5 9m29-9 5 9"/>',
+    '<path d="M48 27q-18-8-25 10 4 3 8 2-9 9-4 19 8-1 11-8 3 12 10 16 7-4 10-16 3 7 11 8 5-10-4-19 4 1 8-2-7-18-25-10Zm0 0v39"/>',
+    '<path d="M29 65q8-22 19-37 11 15 19 37M36 51h24M40 43h16M33 59h30"/><path d="M48 28v-9m0 0-4 5m4-5 4 5"/>',
+    '<path d="M48 28v35M25 35h46M25 35l-8 25h16l-8-25m46 0-8 25h16l-8-25M25 35h46M39 66h18"/>',
+    '<path d="M31 55q-8-18 7-27 6-3 10 4 5-7 11-4 15 9 6 27-5 9-17 9t-17-9Zm30 0q7-8 13-3 4 4-1 8-8 6-14-1M48 32v32M48 64l-7 8m7-8 7 8"/>',
+    '<path d="M26 62q8-18 20-31 12 13 24 31M29 37q9 7 17-6 8 13 17 6M48 31v31M35 62h26"/>',
+    '<path d="M25 37q13-14 23-7 10-7 23 7-13-2-23 7-10-9-23-7Zm0 0q-5 7 3 13 8 5 20-6 12 11 20 6 8-6 3-13M48 37v27"/>',
+    '<path d="M28 33q10-9 20 2 10-11 20-2M28 50q10-9 20 2 10-11 20-2M28 33q-6 8 0 17m40-17q6 8 0 17M48 35v25"/>',
+    '<path d="M48 24q-9 8-4 18-4 12 4 28 8-16 4-28 5-10-4-18Zm0 18q-10-8-18 0 8 10 18 2 10 8 18-2-8-8-18 0Z"/>'
+  ];
+  const starMarks='<path class="diagram-star" d="M18 25v7m-3.5-3.5h7M78 65v7m-3.5-3.5h7"/>';
+  const polar = (r,a,c=48) => [c+r*Math.cos(a),c+r*Math.sin(a)];
+  function illustration(k,v) {
+    if (k===1) {
+      return `<svg class="cr-diagram cr-zodiac" viewBox="0 0 96 96" role="img" aria-label="${lexicon[k][v].name}象征物线稿"><circle class="zodiac-backdrop" cx="48" cy="48" r="39"/>${starMarks}<g>${zodiacArt[v]}</g></svg>`;
+    }
+    if (k===2) {
+      // 第一宫从左侧九点起向下，按逆时针编号；第十宫位于上方。
+      const a=Math.PI-v*Math.PI/6, b=a-Math.PI/6;
+      const [x1,y1]=polar(37,a), [x2,y2]=polar(37,b);
+      const wedge=`M48 48L${x1.toFixed(2)} ${y1.toFixed(2)}A37 37 0 0 0 ${x2.toFixed(2)} ${y2.toFixed(2)}Z`;
+      const spokes=Array.from({length:12},(_,i)=>{const [x,y]=polar(37,Math.PI-i*Math.PI/6);return `<line x1="48" y1="48" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}"/>`;}).join('');
+      return `<svg class="cr-diagram cr-house-wheel" viewBox="0 0 96 96" role="img" aria-label="第${v+1}宫扇区示意"><circle class="wheel-fill" cx="48" cy="48" r="37"/><path class="wheel-hit" d="${wedge}"/><circle class="wheel-ring" cx="48" cy="48" r="37"/><g class="wheel-spokes">${spokes}</g><circle class="wheel-center" cx="48" cy="48" r="3"/></svg>`;
+    }
+    if (k!==0) return '';
+    const common='<circle class="planet-body" cx="48" cy="48" r="19"/><path class="planet-shade" d="M30 43q18-11 36 0"/>';
+    const shapes=[
+      '<circle class="planet-body" cx="48" cy="48" r="18"/><g class="planet-rays">'+Array.from({length:8},(_,i)=>{const a=i*Math.PI/4,[x1,y1]=polar(25,a),[x2,y2]=polar(33,a);return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;}).join('')+'</g>',
+      '<path class="planet-moon" d="M59 28a21 21 0 1 0 0 40 16 16 0 1 1 0-40Z"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="13"/><path class="planet-orbit" d="M18 48a30 16 0 1 0 60 0a30 16 0 1 0-60 0Z"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="16"/><path class="planet-cross" d="M48 64v16M40 72h16"/>',
+      '<circle class="planet-body" cx="45" cy="51" r="15"/><path class="planet-arrow" d="M55 39l17-17m0 0v10m0-10H62"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="20"/><path class="planet-bands" d="M31 40q17 7 34 0M29 49q19 7 38 0M32 58q16 6 32 0"/>',
+      '<ellipse class="planet-ring" cx="48" cy="48" rx="31" ry="10"/><circle class="planet-body" cx="48" cy="48" r="16"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="17"/><ellipse class="planet-ring" cx="48" cy="48" rx="25" ry="10" transform="rotate(-28 48 48)"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="18"/><path class="planet-wave" d="M32 50q8-8 16 0t16 0"/>',
+      '<circle class="planet-body" cx="48" cy="48" r="11"/><path class="planet-orbit" d="M16 48a32 19 0 1 0 64 0a32 19 0 1 0-64 0Z"/>',
+      '<circle class="node-dot" cx="48" cy="48" r="7"/><path class="node-arrow" d="M28 67Q48 57 68 29M68 29l-2 11m2-11-11 2"/>',
+      '<circle class="node-dot" cx="48" cy="48" r="7"/><path class="node-arrow" d="M28 29Q48 39 68 67M68 67l-2-11m2 11-11-2"/>'
+    ];
+    return `<svg class="cr-diagram cr-planet" viewBox="0 0 96 96" role="img" aria-label="${lexicon[k][v].name}线描示意"><g>${shapes[v]||common}</g></svg>`;
+  }
+  function wordGroups(item) {
+    const chips=words=>words.map(w=>`<span>${w}</span>`).join('');
+    const context=item.context.replace(/。(?=问)/g,'。<br>');
+    return `<div class="cr-words">
+      <div class="cr-primary"><b>先看</b>${chips(item.primary)}</div>
+      <section class="cr-context">${context}</section>
+      <div class="cr-secondary"><b>按需</b>${chips(item.words.filter(w=>!item.primary.includes(w)))}</div>
+    </div>`;
+  }
+  const wordHint='「先看」是选词建议，不代表命中率。问题越具体，越优先用贴合情境的词。';
   // 三骰只是阅读线索，不把随机组合写成确定预言。
   function reading(values) {
-    const [p,s,h]=values.map((v,k)=>lexicon[k][v]);
+    const items=values.map((v,k)=>lexicon[k][v]);
     const info=M.astroGuide.read(...values);
-    return `<div class="cr-reading"><h3>${p.name} · ${s.name} · ${h.name}</h3>
+    return `<div class="cr-reading"><h3>${items.map(it=>it.name).join(' · ')}</h3>
+      <p>${wordHint}</p>
+      ${[2,0,1].map(k=>`<button type="button" data-read="${k}">
+        <b>${items[k].name}<small>${roles[k]} ›</small></b>
+        <span><b>${items[k].primary.join(' · ')}</b>${items[k].context}</span></button>`).join('')}
+      <h3>行星与星座</h3>
       ${info.badges.length?`<b class="cr-dignity">${info.badges.join(' · ')}</b>`:''}
       <p>${info.note}</p>
       ${info.echo?`<h3>${info.echo.title} · 自然对应</h3><p>${info.echo.text}</p>`:''}
-      ${[h,p,s].map((item,i)=>`<button type="button" data-read="${[2,0,1][i]}"><b>${item.name}</b><span>${item.plain}</span></button>`).join('')}
       <h3>星座守护</h3><p>${info.ruler}</p><h3>宫位轴线</h3><p>${info.axis}</p></div>`;
   }
   function symbol(k, v) {
@@ -663,10 +947,10 @@
       book.querySelectorAll('[data-group]').forEach((b,i)=>b.setAttribute('aria-pressed',String(k===i)));
       get('.cr-symbols').innerHTML = lexicon[k].map((it,i)=>
         `<button type="button" data-meaning="${i}" aria-pressed="${i===v}">${symbol(k,i)}${it.name}</button>`).join('');
-      get('.cr-definition').innerHTML = `<div class="cr-term">${symbol(k,v)}<h2>${item.name}</h2><span>${item.cue}</span>${hit?'<small>本次</small>':''}</div>
+       get('.cr-definition').innerHTML = `<div class="cr-term"><div class="cr-term-visual">${illustration(k,v)}</div><div class="cr-term-copy">${symbol(k,v)}<h2>${item.name}</h2><span>${item.cue}</span>${hit?'<small>本次</small>':''}</div></div>
+        ${wordGroups(item)}
         <p class="cr-plain">${item.plain}</p>
         <div class="cr-level">${['入门','进阶'].map((t,i)=>`<button type="button" data-level="${i}" aria-pressed="${advanced===!!i}">${t}</button>`).join('')}</div>
-        <div class="cr-words">${item.words.map(w=>'<span>'+w+'</span>').join('')}</div>
         <div ${advanced?'hidden':''}><p>${item.meaning}</p>
           <h3>日常情境</h3><p>${item.example}</p>
           <h3>另一面</h3><p>${item.shadow}</p></div>
@@ -706,7 +990,11 @@
       get('.cr-colors').hidden=true;
       get('.lib-title').textContent='星骰词典';
       guide.innerHTML=`<summary>${hasRoll()?'本次三骰联读':'读骰入门'}</summary>`+(hasRoll()?reading(values):
-        '<div class="cr-reading"><h3>先看领域，再看动力和方式</h3><p>宫位说事情发生在哪里，行星说什么在推动它，星座说它如何表现。点下方符号，先读「入门」里的情境，再切到「进阶」对照相近的含义。</p><h3>例如 · 水星 × 白羊座 × 第七宫</h3><p>第七宫把场景放在一对一的合作里。水星提示信息交换，白羊座偏向直接开口。三者合在一起，可以指合伙人当面谈清分工，而不是靠猜测来安排工作。</p></div>');
+        `<div class="cr-reading"><h3>先看领域，再看动力和方式</h3>
+          <p>宫位说事情发生在哪里，行星说什么在推动它，星座说它如何表现。${wordHint}</p>
+          <h3>同一投 · 水星 × 白羊座 × 第七宫</h3>
+          <p>问「怎么跟合伙人谈分工？」第七宫取合伙，水星取提问，白羊座取率直。可以直接问「谁负责验收？」</p>
+          <p>换成「客户为什么理解错了？」第七宫取客户，水星看措辞，白羊座看说得太快时，有没有漏讲条件。</p></div>`);
       guide.open=explain;
       show(k,selected[k]);
       get(explain?'.cr-guide summary':'[data-group="'+k+'"]').focus({preventScroll:true});
@@ -991,6 +1279,8 @@
   function save() {
     const data = {ends,transparency,finish};
     ids.forEach((id,i) => { data[id] = colors[i]; });
+    // 周易墨色与星骰同属一份偏好；一键风格只改前三颗，手动改墨色则写入当前值。
+    data.yao=colors[3];
     try { win.localStorage.setItem(key,JSON.stringify(data)); } catch (_) {
       if (M.ui) M.ui.toast('当前颜色仅本次有效');
     }

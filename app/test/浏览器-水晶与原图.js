@@ -30,9 +30,24 @@ const shots = process.env.SHOT_DIR;
     const wait=ms=>p.waitForTimeout(ms);
     const snap=async name=>{if(shots){ await wait(350);await p.screenshot({path:path.join(shots,name+'.png')}); }};
     const go=n=>p.evaluate(n=>MoKa.app.gotoScene(n),n);
-    await p.goto('http://localhost/');await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(2800);
-    await go('dice');
-    const coverage=await p.evaluate(()=>{
+     await p.goto('http://localhost/');await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(2800);
+     await go('dice');
+      // 老版本只有单色主色，没有 ends/transparency；主色改动须仍生成有效渐变，周易自定义墨色不能被改写。
+      await p.evaluate(()=>localStorage.setItem('moka.crystal.v1',JSON.stringify({
+        planet:'#123456',sign:'#654321',house:'#336699',yao:'#13579b',finish:'agate'
+      })));
+      await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(1000);await go('dice');
+      await p.click('.cr-colors');
+      await p.click('[data-pane="fine"]');
+      assert.deepEqual(await p.locator('[data-color]').evaluateAll(es=>es.map(e=>e.value)),['#123456','#654321','#336699','#13579b'],'旧单色设置含自定义墨色仍能读回');
+      await p.click('[data-target="planet"]');await p.click('.cr-end');
+      const legacyEnd=await p.inputValue('.cr-hex');assert.match(legacyEnd,/^#[0-9A-F]{6}$/,'旧单色设置自动补有效渐变色');
+      await p.click('.cr-start');await p.fill('.cr-hex','#123abc');await p.click('.cr-end');
+      assert.notEqual(await p.inputValue('.cr-hex'),legacyEnd,'旧单色自动渐变随主色改动重算');
+      await p.click('.cr-back');
+      assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('moka.crystal.v1')).yao),'#13579b','旧设置中的自定义周易墨色保持不变');
+     await p.evaluate(()=>localStorage.removeItem('moka.crystal.v1'));await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(1000);await go('dice');
+     const coverage=await p.evaluate(()=>{
       const {mesh,twelve,draw,transparency}=window.checkMesh;
       const canvas=document.createElement('canvas');canvas.width=canvas.height=320;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -71,7 +86,7 @@ const shots = process.env.SHOT_DIR;
     const palette=()=>p.locator('#cr-palette [data-color]').evaluateAll(nodes=>nodes.map(n=>n.value));
     const values=()=>p.locator('.cr-sky canvas').evaluateAll(nodes=>nodes.map(n=>n.dataset.value));
     const before=await palette(), rolled=await values();
-    await p.click('.cr-colors');
+     await p.click('.cr-colors');await p.click('[data-pane="fine"]');
     // 单像素可能恰落在不透明的随机符号上，改为比较正面区域的平均覆盖率。
     const opacity=()=>p.evaluate(()=>{
       const pixels=document.querySelector('.cr-sky canvas').getContext('2d').getImageData(110,110,100,100).data;
@@ -82,31 +97,102 @@ const shots = process.env.SHOT_DIR;
     await p.click('.cr-undo');assert.equal(await opacity(),originalAlpha);
     await p.click('.cr-end');await p.fill('.cr-hex','#fe5412');
     await p.click('.cr-start');assert.deepEqual(await palette(),before);
-    await p.click('[data-suite="2"]');
+    await p.click('[data-pane="sets"]');await p.click('[data-suite="2"]');
     const selected=await palette();assert.equal(selected[3],before[3]);assert.notDeepEqual(selected,before);
-    await p.click('[data-target="yao"]');await p.click('[data-ink="#ae392d"]');
+    await p.click('[data-pane="fine"]');await p.click('[data-target="yao"]');await p.click('[data-ink="#ae392d"]');
     assert(await p.isVisible('.cr-preview'));assert.deepEqual(await palette(),[...selected.slice(0,3),'#ae392d']);
     await snap('ink');await p.click('.cr-undo');assert.deepEqual(await palette(),selected);
     await p.click('.cr-back');assert.deepEqual(await palette(),before);
     assert.equal(await p.evaluate(()=>localStorage.getItem('moka.crystal.v1')),null);
-    await p.click('.cr-colors');await p.click('[data-target="sign"]');
+     await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('[data-target="sign"]');
     await p.fill('.cr-hex','ZZZZZZ');assert.deepEqual(await palette(),before);
     await p.fill('.cr-hex','#123abc');assert.equal((await palette())[1],'#123abc');
     const rect=await p.locator('.cr-sv').boundingBox();
     await p.mouse.move(rect.x+5,rect.y+5);await p.mouse.down();
     await p.mouse.move(rect.x+rect.width*.7,rect.y+rect.height*.6,{steps:4});await p.mouse.up();
     assert.notEqual((await palette())[1],'#123abc');await p.click('.cr-undo');assert.equal((await palette())[1],'#123abc');
-    await p.click('.cr-reset');assert.deepEqual(await palette(),before);
-    await p.click('[data-target="planet"]');await snap('colors');
-    await p.locator('[data-color="planet"]').evaluate(el=>{el.value='#34a789';el.dispatchEvent(new Event('input'));});
-    await p.click('.cr-end');await p.fill('.cr-hex','#be78dc');await p.locator('.cr-alpha').press('ArrowRight');
-    await p.click('.cr-colors');assert.deepEqual(await values(),rolled);
-    assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
-    await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(3000);
-    assert.equal(await p.inputValue('[data-color="planet"]'),'#34a789');assert.equal(await p.evaluate(()=>localStorage.getItem('moka.dice')),'old');
-    await go('dice');await p.emulateMedia({reducedMotion:'reduce'});
-    await p.click('.cr-colors');await p.click('.cr-end');
-    assert.equal(await p.inputValue('.cr-hex'),'#BE78DC');assert.equal(await p.inputValue('.cr-alpha'),'39');
+     await p.click('.cr-reset');assert.deepEqual(await palette(),before);
+     await p.click('[data-target="planet"]');await snap('colors');
+      await p.locator('[data-color="planet"]').evaluate(el=>{el.value='#34a789';el.dispatchEvent(new Event('input'));});
+      await p.click('.cr-end');await p.fill('.cr-hex','#be78dc');await p.locator('.cr-alpha').press('ArrowRight');
+      await p.click('.cr-colors');assert.deepEqual(await values(),rolled);
+      assert.deepEqual(await p.evaluate(()=>window.diceCalls),[12,12,12]);
+      await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(1000);await go('dice');
+      assert.equal(await p.inputValue('[data-color="planet"]'),'#34a789','自定义主色重启回读');
+      assert.equal(await p.evaluate(()=>localStorage.getItem('moka.dice')),'old','旧版骰型标记兼容且不被覆盖');
+      await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('.cr-end');
+      assert.equal(await p.inputValue('.cr-hex'),'#BE78DC','自定义十六进制渐变重启回读');
+      assert.equal(await p.inputValue('.cr-alpha'),'39','透明度重启回读');await p.click('.cr-colors');
+
+      // 六个梦幻风格预设 + 三个经典一键预设：取消不得落盘；完成保存真实参数且不碰 yao。
+      const looks=[
+        {name:'月潮花庭',finish:'bloom',alpha:[19,23,22]},
+        {name:'极光棱镜',finish:'aurora',alpha:[32,28,29]},
+        {name:'日蚀星仪',finish:'eclipse',alpha:[9,12,10]},
+        {name:'金缮云岫',finish:'kintsugi',alpha:[4,6,5]},
+        {name:'霓虹机芯',finish:'circuit',alpha:[7,8,8]},
+        {name:'蝶翼彩窗',finish:'wing',alpha:[16,15,18]},
+        {name:'星云焰',finish:'prism',alpha:[38,38,38]},
+        {name:'月光石',finish:'pearl',alpha:[28,28,28]},
+        {name:'熔金蚀',finish:'gilt',alpha:[15,15,15]}
+      ];
+      await p.click('.cr-colors');
+      assert.deepEqual(await p.locator('[data-pane]').evaluateAll(es=>es.map(e=>e.dataset.pane)),['looks','sets','finishes','fine'],'调色四页入口顺序固定');
+      await p.click('[data-pane="sets"]');assert.equal(await p.locator('[data-suite]').count(),12,'套色页保持十二套旧选项');
+      await p.click('[data-pane="finishes"]');assert.equal(await p.locator('[data-finish]').count(),6,'材质页保留六款旧材质');
+      await p.click('[data-pane="looks"]');
+      assert.equal(await p.locator('[data-look]').count(),9,'六项梦幻与三项经典风格预设齐全');
+      await p.click('.cr-colors');
+      const customInk='#13579b';
+      await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('[data-target="yao"]');
+      await p.fill('.cr-hex',customInk);await p.click('.cr-colors');
+      let finalLook;
+      for(const [i,look] of looks.entries()) {
+        finalLook=look;
+        await p.click('.cr-colors');
+        const beforeCancel=await p.evaluate(()=>localStorage.getItem('moka.crystal.v1'));
+       await p.click(`[data-look="${i}"]`);
+       assert.equal(await p.locator(`[data-look="${i}"]`).getAttribute('aria-pressed'),'true');
+       await p.click('.cr-back');
+       assert.equal(await p.evaluate(()=>localStorage.getItem('moka.crystal.v1')),beforeCancel,'取消风格不保存');
+        await p.click('.cr-colors');await p.click(`[data-look="${i}"]`);await p.click('.cr-colors');
+       const savedLook=await p.evaluate(()=>JSON.parse(localStorage.getItem('moka.crystal.v1')));
+       assert.equal(savedLook.finish,look.finish,look.name+' 材质已保存');
+       assert.deepEqual(savedLook.transparency,look.alpha,look.name+' 三骰透明度已保存');
+       assert(Array.isArray(savedLook.ends)&&savedLook.ends.length===3&&savedLook.ends.every(c=>/^#[0-9a-f]{6}$/i.test(c)),look.name+' 保存三条渐变 ends');
+        assert.equal(savedLook.yao,customInk,'风格不改周易墨色');
+       await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(1000);await go('dice');await p.click('.cr-colors');
+        assert.equal(await p.locator('[data-pane="looks"]').getAttribute('aria-pressed'),'true','重开默认回到风格页');
+       assert.equal(await p.locator(`[data-look="${i}"]`).getAttribute('aria-pressed'),'true',look.name+' 重开选中');
+        await p.click('[data-pane="fine"]');await p.click('[data-target="planet"]');assert.equal(await p.inputValue('.cr-alpha'),String(look.alpha[0]),look.name+' 主骰透明度回显');
+       await p.click('.cr-colors');
+      }
+      // 自定义墨色提交后，再套一键风格并重启：风格只改占星三骰，不应覆盖墨色。
+      await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('[data-target="yao"]');
+      await p.fill('.cr-hex',customInk);await p.click('.cr-colors');
+      assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('moka.crystal.v1')).yao),customInk,'自定义墨色提交落盘');
+      await p.click('.cr-colors');await p.click('[data-pane="looks"]');await p.click('[data-look="0"]');await p.click('.cr-colors');
+      await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(1000);await go('dice');
+      let persisted=await p.evaluate(()=>JSON.parse(localStorage.getItem('moka.crystal.v1')));
+      assert.equal(persisted.yao,customInk,'切一键风格并重启后自定义墨色不变');
+      assert.equal(persisted.finish,looks[0].finish,'切换的一键风格重启后保留材质');
+      assert.deepEqual(persisted.transparency,looks[0].alpha,'切换的一键风格重启后保留透明度');
+      await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('[data-target="yao"]');
+      assert.equal(await p.inputValue('[data-color="yao"]'),customInk,'重启后微调页回读自定义墨色');await p.click('.cr-colors');
+      await p.click('.cr-colors');await p.click('[data-pane="looks"]');await p.click(`[data-look="${looks.length-1}"]`);await p.click('.cr-colors');
+      // 查词只读：打开词典、切换主次层级后，三骰值和已保存风格都必须不变。
+     const stable=await p.evaluate(()=>({v:[...document.querySelectorAll('.cr-sky canvas')].map(e=>e.dataset.value),s:localStorage.getItem('moka.crystal.v1')}));
+     await p.click('.cr-lookup');await p.click('[data-group="1"]');await p.click('[data-meaning="4"]');await p.click('[data-level="1"]');await p.click('[data-level="0"]');
+     assert.deepEqual(await p.evaluate(()=>({v:[...document.querySelectorAll('.cr-sky canvas')].map(e=>e.dataset.value),s:localStorage.getItem('moka.crystal.v1')})),stable,'查词不改变骰值和风格设置');
+     await p.click('.cr-back');
+     await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(3000);
+     assert.equal(await p.evaluate(()=>localStorage.getItem('moka.dice')),'old');
+     const finalSaved=await p.evaluate(()=>JSON.parse(localStorage.getItem('moka.crystal.v1')));
+     assert.equal(finalSaved.finish,finalLook.finish,'最后选择的风格重启后保留材质');
+     assert.deepEqual(finalSaved.transparency,finalLook.alpha,'最后选择的风格重启后保留透明度');
+     await go('dice');await p.emulateMedia({reducedMotion:'reduce'});
+     await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('.cr-end');
+     assert.equal(await p.inputValue('.cr-alpha'),String(finalLook.alpha[0]));
     await p.click('.cr-back');
     for(const [width,height] of [[320,568],[568,320],[412,915],[1280,720]]) {
       await p.setViewportSize({width,height});

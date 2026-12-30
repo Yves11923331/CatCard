@@ -21,16 +21,18 @@ python3 tools/验证.py --清单        # 范围 ↔ 跑什么（含按文件推
 
 ## 离线商店与星骰词典
 
-在 `app/` 下运行。请安装 `playwright-core` 并将 `CHROMIUM` 指向本地 Chromium 可执行文件。`CATCARD_STORE` 指向包含清单和安装包的 CatCard-Store 工作树。可将 `SHOT_DIR` 指向已有目录以保存截图。
+在 `app/` 下运行，指定本地 Chromium 和安装了 `playwright-core` 的模块路径。`CATCARD_STORE` 指向 CatCard-Store 工作树。`SHOT_DIR` 可选，设为已存在的目录时保存截图。
 
 ```bash
-export CATCARD_STORE="$(realpath ../../CatCard-Store)"
-python3 tools/同步商店.py "$CATCARD_STORE" --check
+python3 tools/同步商店.py --check
 node test/浏览器-商店与词典.js
 node test/浏览器-水晶与原图.js
+NODE_PATH=<已安装 playwright-core 的 node_modules> CHROMIUM=<浏览器路径> SHOT_DIR=/tmp/moka-shots node test/预览-星骰升级/验收.js
 ```
 
-第一套检查全部词条、六种视口、首次离线、下载故障、管理与更新。第二套覆盖原图分片、队列恢复、投掷和调色。两套均使用本地牌包，模拟网络与 Android 桥。更新测试使用临时版本号，不会发布牌组。
+前一套检查词典、六种窗口、首次离线、下载故障、管理与更新。后一套覆盖实际原图分片、队列恢复、投掷和调色。测试用本地牌包，模拟网络与 Android 桥。更新测试使用临时版本号，不会发布牌组。
+预览脚本只读本地 `app/www`，保留原有输出，并生成调色四 pane、九款风格、浅/深色词条与 320px 掷后联读/进阶对照截图；同时实测 36 条词目可读入门/进阶/对照、窄屏词典触区（≥44px）及内容横向溢出，不替代上述断言专项。
+`浏览器-水晶与原图.js` 保留原覆盖，并明确回归旧单色渐变补全、自定义墨色持久化、切换一键风格后自定义墨色不变，以及自定义十六进制渐变和透明度的重启回读；风格数量按 `data-look` 实测，不依赖材质内部下标。
 
 ## 浏览器真实排版（可选，需 Playwright）
 
@@ -107,21 +109,28 @@ cd app
 NODE_PATH=<已安装 jsdom 的 node_modules> node test/走查-牌组商店.js
 ```
 
-## 占卜桌与牌扇
+## 占卜桌选牌台（`走查-占卜桌选牌台.js`）
 
-在 `app/` 下安装 jsdom 后运行 `node test/走查-占卜桌选牌台.js`。包内页面也可以用 `WWW=/path/to/assets` 指定。
-
-触摸测试另需 playwright-core、Chromium：
+用 jsdom 把 `www/` 真跑起来（含 `library.js` 的牌背设定页），断言选牌台、顶栏模式按钮、立体效果与导航的行为。
+**不依赖真机、不依赖浏览器。**
 
 ```bash
-node test/浏览器-手势引导.js
-node test/浏览器-手势切换.js
-node test/浏览器-牌扇.js
-node test/浏览器-翻牌不透明.js
-node test/浏览器-预览侧面.js
+mkdir -p /tmp/jt && cd /tmp/jt && npm install jsdom        # 首次
+cp /sdcard/魔门有仙气/猫卡/app/test/走查-占卜桌选牌台.js /tmp/jt/test_shuffle.js
+node /tmp/jt/test_shuffle.js
 ```
 
-切换测试会检查两桌的正反面操作、双击撤回原堆、扇面顺序、真实空白收扇、重启后偏好与牌库完整性。以下分组以脚本实际输出为准：
+★ 包内那份**不再是固定动作**（2026-10-12 用户定）。只有排查"源码改了但没进包"这类怀疑时，
+才临时解包单独验一次：
+
+```bash
+cd /tmp && rm -rf pkg && mkdir pkg && cd pkg && unzip -o -q <APK路径>
+WWW=/tmp/pkg/assets node /tmp/jt/test_shuffle.js
+```
+
+> 交付前的固定动作 = **源码三套走查 + `tools/门禁.py`**（`diff -r app/www /tmp/pkg/assets` 也已取消）。
+
+覆盖的断言（**条数以脚本输出为准**；当前：732 占卜桌 + 549 内置牌组 + 100 壳层与丢图 + 126 牌组商店 + 4 页手感冒烟；下面的编号是"组"）：
 
 0. **CSS 体检**：花括号平衡 + 注释外不许有裸中文（防"注释提前闭合把规则整条吞掉"）+ 牌面阴影标尺齐全 + **没有裸的 `1fr`**（列宽必须 `minmax(0, 1fr)`，防长文字撑宽整列）+ **没有「`flex:1`+`nowrap` 却没写 `min-width:0`」的元素**（长文字会把整行顶开）；
 1. 进桌与会话建立；2. 打开选牌台自动洗牌；3. 洗出来的顺序 ≠ 牌堆原顺序；
@@ -211,7 +220,7 @@ node test/浏览器-预览侧面.js
 - **注册表 ↔ `decks/*.json`**：现在按 `app/decks/不打包.txt` 过滤后再比份数（隔壁会话在做的牌组不进本包、也不进注册表）；
   Aegis 那几条断言**在包里就跑、不在包里就跳过**（`console.log('  ↳ 跳过：…')`），两边各自都跑得通。
 
-测试计数以当前源码运行结果为准。
+当前条数（源码）：**230**（内置牌组，跳 1）+ **363**（占卜桌）+ **42**（壳层与丢图）+ 4 页冒烟。
 
 
 ---

@@ -22,7 +22,7 @@ const {pathToFileURL}=require('node:url'),{chromium}=require('playwright-core');
     const pixels={};
     for(const [name,suite,theme] of [['mixed',0,'light'],['rose',5,'light'],['blue',8,'light'],['green',10,'light'],['night',10,'dark']]){
       await p.evaluate(t=>document.documentElement.dataset.uiTheme=t,theme);
-      await p.click('.cr-colors');await p.click(`[data-suite="${suite}"]`);await p.click('.cr-colors');
+       await p.click('.cr-colors');await p.click('[data-pane="sets"]');await p.click(`[data-suite="${suite}"]`);await p.click('.cr-colors');
       const [download]=await Promise.all([p.waitForEvent('download'),p.click('.cr-shot')]);
       assert.match(download.suggestedFilename(),/^猫卡-星骰-\d{8}-\d{4}\.png$/);
       const file=await download.path();

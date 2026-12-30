@@ -102,19 +102,39 @@ const shotDir = process.env.SHOT_DIR;
         for(let i=0;i<12;i++) {
           document.querySelector('[data-meaning="'+i+'"]').click();
           const article=document.querySelector('.cr-definition');
-          const title=article.querySelector('h2').textContent;
-          const words=article.querySelectorAll('.cr-words span').length;
-          const basic=article.querySelectorAll('div:not([hidden]) > p').length;
+           const title=article.querySelector('h2').textContent;
+           const words=article.querySelectorAll('.cr-words span').length;
+           const primary=article.querySelectorAll('.cr-words .cr-primary span').length;
+           const secondary=article.querySelectorAll('.cr-words .cr-secondary span').length;
+           const context=article.querySelector('.cr-context')?.textContent.trim() || '';
+           const basic=article.querySelectorAll('div:not([hidden]) > p').length;
           article.querySelector('[data-level="1"]').click();
           const advanced=article.querySelector('.cr-tech').offsetHeight>0 && article.querySelector('.cr-pair').offsetHeight>0;
           article.querySelector('[data-level="0"]').click();
-          found.push([title,words,basic,advanced]);
+           found.push([title,words,primary,secondary,context,basic,advanced]);
         }
       }
       return found;
     });
     assert.equal(new Set(terms.map(t=>t[0])).size,36);
-    assert(terms.every(t=>t[1]===10 && t[2]===3 && t[3]));
+    assert(terms.every(t=>t[1]===10 && t[2]===3 && t[3]===7 && t[4] && t[5]===3 && t[6]),'每个词条保留十词并标出三主七辅及问法提示');
+    // 联读仍按宫位→行星→星座给出主词与问法，不因查词切换而丢失三骰结果。
+    await click('.cr-back');
+    await page.evaluate(()=>{ window.draws=[3,7,6]; MoKa.random.int=()=>window.draws.shift(); });
+    await click('.cr-roll');
+    assert.equal(await page.textContent('.cr-roll'),'投掷');
+    await click('.cr-roll'); await page.waitForSelector('#crystal-dice[aria-busy="false"]');
+    await click('.cr-explain');
+    const reading=await page.locator('.cr-reading [data-read]').evaluateAll(es=>es.map(e=>({k:e.dataset.read,text:e.innerText})));
+    assert.deepEqual(reading.map(x=>Number(x.k)),[2,0,1],'三骰联读顺序保持宫位、行星、星座');
+    const expectedReading=await page.evaluate(()=>[2,0,1].map(k=>{
+      const item=MoKa.diceLexicon[k][[3,7,6][k]];
+      return {k,primary:item.primary,context:item.context};
+    }));
+    assert(reading.every(x=>{
+      const item=expectedReading.find(e=>e.k===Number(x.k));
+      return item.primary.every(word=>x.text.includes(word))&&x.text.includes(item.context);
+    }),'联读每项包含对应三主词与具体问法');
     await click('.cr-back');
     const skyBeforeRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
     await page.evaluate(()=>{window.draws=[10,8,11];MoKa.random.int=()=>window.draws.shift();});

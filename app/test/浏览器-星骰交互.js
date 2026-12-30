@@ -67,17 +67,21 @@ const path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('n
         for(let i=0;i<2;i++){
           document.querySelector(`[data-level="${i}"]`).click();
           const art=document.querySelector('.cr-definition');
-          if(art.querySelector('h2').innerText===entry.name && art.innerText.includes(i?entry.contrast:entry.example) && art.querySelectorAll('.cr-words span').length===10)hits++;
+          if(art.querySelector('h2').innerText===entry.name && art.innerText.includes(i?entry.contrast:entry.example) &&
+             art.querySelectorAll('.cr-words span').length===10 && art.querySelectorAll('.cr-primary span').length===3 &&
+             art.querySelectorAll('.cr-secondary span').length===7 && art.querySelector('.cr-context')?.textContent.trim()) hits++;
         }
       }
     }return hits;
   });assert.equal(count,72);await click('.cr-back');await click('.cr-colors');
-  const hashes=[];for(const name of ['prism','pearl','agate','gilt','nebula','frost']){
+   await click('[data-pane="finishes"]');
+   const hashes=[];for(const name of ['prism','pearl','agate','gilt','nebula','frost']){
     await click(`[data-finish="${name}"]`);hashes.push(await p.locator('.cr-sky canvas').first().evaluate(e=>e.toDataURL()));
   }assert.equal(new Set(hashes).size,6);assert.equal(await p.locator('[data-suite]').count(),12);
-  await click('[data-suite="3"]');await click('.cr-undo');assert(await p.isVisible('[data-suite="0"][aria-pressed=true]'));
+   await click('[data-pane="sets"]');await click('[data-suite="3"]');await click('[data-pane="fine"]');await click('.cr-undo');
+   await click('[data-pane="sets"]');assert(await p.isVisible('[data-suite="0"][aria-pressed=true]'));
   await click('.cr-back');assert.equal(await p.evaluate(()=>localStorage.getItem('moka.crystal.v1')),null);
-  await click('.cr-colors');await click('[data-suite="1"]');await click('[data-finish="agate"]');await snap('materials');await click('.cr-colors');
+   await click('.cr-colors');await click('[data-pane="sets"]');await click('[data-suite="1"]');await click('[data-pane="finishes"]');await click('[data-finish="agate"]');await snap('materials');await click('.cr-colors');
   const [download]=await Promise.all([p.waitForEvent('download'),click('.cr-shot')]);
   if(process.env.SHOT_DIR)await download.saveAs(path.join(process.env.SHOT_DIR,'export.png'));
   const img=fs.readFileSync(await download.path());assert.equal(img.readUInt32BE(16),1760);assert.equal(img.readUInt32BE(20),1020);
@@ -86,7 +90,8 @@ const path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('n
   const [night]=await Promise.all([p.waitForEvent('download'),click('.cr-shot')]);
   if(process.env.SHOT_DIR)await night.saveAs(path.join(process.env.SHOT_DIR,'export-dark.png'));
   await p.reload();await ready();await p.evaluate(()=>document.documentElement.dataset.uiTheme='dark');await snap('dark');
-  await click('.cr-colors');assert(await p.isVisible('[data-finish="agate"][aria-pressed=true]'));assert(await p.isVisible('[data-suite="1"][aria-pressed=true]'));await click('.cr-back');
+   await click('.cr-colors');await click('[data-pane="finishes"]');assert(await p.isVisible('[data-finish="agate"][aria-pressed=true]'));
+   await click('[data-pane="sets"]');assert(await p.isVisible('[data-suite="1"][aria-pressed=true]'));await click('.cr-back');
   await p.evaluate(()=>{window.fastDraws=0;MoKa.random.int=()=>fastDraws++%12;MoKa.dice.roll();MoKa.dice.roll();MoKa.dice.roll();});
   assert.equal(await p.evaluate(()=>fastDraws),0,'收骰动画结束前不能从终点瞬移起掷');
   await p.waitForFunction(()=>fastDraws===3);await stopped();

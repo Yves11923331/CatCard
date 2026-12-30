@@ -355,7 +355,18 @@ body { color: var(--ink); }
   box-shadow: var(--card-shadow-sm) !important;   /* 小卡：外投影 */
   color: var(--back-ink) !important;
 }
-#pile-strip .pile-stack .ps-face { border: 0 !important; }
+/* 两桌都用牌面内侧细框；单独画在面层上方，避免边框占尺寸或与纸边叠成双框。
+   border-radius 继承每桌实际牌堆圆角；不参与牌堆厚度与下方激活短棒。 */
+.pile-strip .pile-stack .ps-face { border: 0 !important; }
+.pile-strip .pile-stack .ps-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid var(--back-line);
+  border-radius: inherit;
+  pointer-events: none;
+}
 /* 厚度层：颜色 = **这副牌自己的牌背主色朝白调**（--ps-tint / --ps-shade 由 ui.js 内联，
    见 UI.pileStackHTML），一道很淡的暗缝。
    ★ 曾经这里写死成 --back-1/--back-2 的全局墨色 —— 四副牌都垫同一条黑边，
