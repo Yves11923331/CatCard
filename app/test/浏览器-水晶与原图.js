@@ -180,9 +180,13 @@ const shots = process.env.SHOT_DIR;
       await p.click('.cr-colors');await p.click('[data-pane="fine"]');await p.click('[data-target="yao"]');
       assert.equal(await p.inputValue('[data-color="yao"]'),customInk,'重启后微调页回读自定义墨色');await p.click('.cr-colors');
       await p.click('.cr-colors');await p.click('[data-pane="looks"]');await p.click(`[data-look="${looks.length-1}"]`);await p.click('.cr-colors');
-      // 查词只读：打开词典、切换主次层级后，三骰值和已保存风格都必须不变。
+      // 查词只读：展开辅词、查占星基础后，三骰值和已保存风格都必须不变。
      const stable=await p.evaluate(()=>({v:[...document.querySelectorAll('.cr-sky canvas')].map(e=>e.dataset.value),s:localStorage.getItem('moka.crystal.v1')}));
-     await p.click('.cr-lookup');await p.click('[data-group="1"]');await p.click('[data-meaning="4"]');await p.click('[data-level="1"]');await p.click('[data-level="0"]');
+     await p.click('.cr-lookup');await p.click('[data-group="1"]');await p.click('[data-meaning="4"]');
+     await p.click('.cr-definition .keywords summary');assert(await p.isVisible('.cr-definition .keywords .more'));
+     await p.click('.cr-definition .facts');await p.click('.cr-glossary[open] .row button');
+     assert(await p.isVisible('.cr-definition .keywords .more'),'退出占星基础保留展开状态');
+     await p.click('.cr-definition .keywords summary');assert(!await p.isVisible('.cr-definition .keywords .more'));
      assert.deepEqual(await p.evaluate(()=>({v:[...document.querySelectorAll('.cr-sky canvas')].map(e=>e.dataset.value),s:localStorage.getItem('moka.crystal.v1')})),stable,'查词不改变骰值和风格设置');
      await p.click('.cr-back');
      await p.reload();await p.waitForSelector('#crystal-dice .cr-roll',{state:'attached'});await wait(3000);

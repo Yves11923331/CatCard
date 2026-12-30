@@ -193,93 +193,13 @@ html[data-ui-theme="dark"] .cr-bar { background: var(--panel); }
 .cr-trio button strong { display:flex; align-items:center; justify-content:center; gap:5px; }
 .cr-trio button strong::after { content:''; width:6px; height:6px; border:solid var(--ink-2); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
 .cr-trio button:active { background:var(--fill); }
-.cr-book svg, .cr-lookup svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-.cr-book { overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; }
-.cr-book a { color:inherit; text-decoration:none; }
-.cr-book-inner { width:min(100%,620px); margin:0 auto; padding:clamp(12px,4vw,20px); display:grid; gap:18px; }
-/* 词典先给联读与基础入口，再进入索引和正文，首屏即可看到原生展开入口。 */
-.cr-index { order:1; }
-.cr-definition { order:2; }
-.cr-guides { order:0; }
-.cr-groups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; padding:3px; border:1px solid var(--line); border-radius:12px; background:var(--fill); }
-.cr-symbols { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; margin-top:10px; }
-.cr-book button {
-  display:flex; align-items:center; justify-content:center; min-height:44px; gap:5px;
-  background:transparent; border:0; border-radius:10px; font:inherit; font-size:14px;
-  padding:4px 2px; color:var(--ink-2); cursor:pointer; touch-action:manipulation;
-}
-.cr-groups small { font-size:12px; font-weight:400; }
-.cr-groups [aria-pressed=true] { color:var(--ink); font-weight:650; background:var(--panel); box-shadow:var(--shadow-sm); }
-.cr-symbols button { min-width:0; flex-direction:column; gap:2px; background:transparent; font-size:14px; line-height:1.25; }
-.cr-symbols button svg { width:22px; height:22px; }
-.cr-symbols button:hover, .cr-symbols button:focus-visible { background:var(--fill); outline:none; }
-.cr-symbols [aria-pressed=true] { color:var(--ink); font-weight:650; background:var(--accent-soft); }
-.cr-number { width:auto; min-width:22px; text-align:center; font:600 18px/1.2 Georgia,serif; }
-.cr-definition { min-width:0; background:transparent; padding:0 0 8px; border-radius:0; border:0; }
-.cr-term { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:center; gap:12px; }
-.cr-term-visual { width:88px; height:88px; display:grid; place-items:center; color:var(--ink-2); }
-.cr-term-visual .cr-diagram { width:88px; height:88px; overflow:visible; fill:none; stroke:currentColor; stroke-width:1.45; stroke-linecap:round; stroke-linejoin:round; }
-.cr-diagram circle, .cr-diagram ellipse { vector-effect:non-scaling-stroke; }
-.cr-zodiac { color:var(--ink-2); }
-.cr-zodiac .zodiac-backdrop { fill:var(--accent-soft); stroke:none; }
-.cr-zodiac g { stroke:var(--ink-2); stroke-width:1.35; }
-.cr-zodiac .diagram-star { stroke:var(--accent); stroke-width:1; }
-.cr-house-wheel .wheel-fill { fill:var(--accent-soft); stroke:none; }
-.cr-house-wheel .wheel-hit { fill:var(--accent-soft); stroke:var(--accent); stroke-width:2; }
-.cr-house-wheel .wheel-ring { stroke:var(--ink-2); }
-.cr-house-wheel .wheel-spokes { stroke:var(--line-hard); stroke-width:.8; }
-.cr-house-wheel .wheel-center { fill:var(--ink-2); stroke:none; }
-.cr-planet .planet-body { fill:var(--accent-soft); stroke:var(--ink-2); }
-.cr-planet .planet-shade, .cr-planet .planet-bands, .cr-planet .planet-wave { stroke:var(--ink-2); stroke-width:1; }
-.cr-planet .planet-rays, .cr-planet .planet-cross, .cr-planet .planet-arrow, .cr-planet .planet-orbit, .cr-planet .planet-ring { stroke:var(--ink-2); }
-.cr-planet .planet-moon { fill:var(--accent-soft); stroke:var(--ink-2); }
-.cr-planet .node-dot { fill:var(--accent); stroke:var(--ink-2); }
-.cr-planet .node-arrow { stroke:var(--ink-2); }
-.cr-term-copy { min-width:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.cr-term h2 { font-size:22px; line-height:1.4; margin:0; }
-.cr-term svg { width:26px; height:26px; }
-.cr-term .cr-number { width:26px; font-size:25px; }
-.cr-term span:not(.cr-number), .cr-term small { color:var(--ink-2); font-size:13px; }
-.cr-term small { margin-left:auto; background:var(--accent-soft); color:var(--ink); border-radius:7px; padding:4px 8px; }
-.cr-words { margin:12px 0; color:var(--ink-2); font-size:14px; line-height:1.7; }
-.cr-primary, .cr-secondary { display:block; }
-.cr-words b { display:inline-block; margin-right:6px; font-weight:500; color:var(--ink-2); }
-.cr-words span { display:inline-block; padding:0; line-height:inherit; border-radius:0; background:none; white-space:nowrap; }
-.cr-primary { color:var(--ink); }
-.cr-primary span { font-size:15px; font-weight:600; color:var(--ink); }
-.cr-primary span + span::before, .cr-secondary span + span::before { content:'·'; margin:0 3px; color:var(--ink-2); font-weight:400; }
-.cr-secondary { margin-top:4px; }
-.cr-context { margin:10px 0 12px; font-size:16px; line-height:1.75; color:var(--ink); }
-.cr-definition p { font-size:16px; line-height:1.8; margin:0; }
-.cr-definition h3 { font-size:13px; color:var(--ink-2); line-height:1.6; margin:13px 0 3px; }
+.cr-lookup svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 @media(max-width:350px) {
-  .cr-book button { font-size:13px; gap:3px; }
-  .cr-symbols button svg { width:20px; height:20px; }
-  .cr-number { min-width:20px; font-size:17px; }
   .cr-trio button span { font-size:12px; }
-}
-@media(max-width:340px) {
-  .cr-book-inner { padding-inline:10px; gap:10px; }
-  .cr-symbols { grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; }
-  .cr-symbols button { font-size:12px; }
-}
-@media(min-width:700px), (min-width:540px) and (max-height:460px) {
-  .cr-book-inner { width:min(100%,870px); grid-template-columns: minmax(280px,1fr) minmax(0,1.23fr); align-items:start; }
-  .cr-index { position:sticky; top:12px; }
-  .cr-book-inner { padding:clamp(10px,2.5vw,24px); }
 }
 @media(max-height:460px) and (min-width:540px) {
   #crystal-dice:not(.cr-editing) .cr-body { align-content:center; }
   #crystal-dice:not(.cr-editing) .cr-sky { max-width:max(190px,67vh); justify-self:center; }
-  .cr-index { position:static; }
-  .cr-definition { padding:13px 0; }
-  .cr-term { gap:5px; }
-  .cr-term h2 { font-size:17px; }
-  .cr-term span:not(.cr-number), .cr-term small { font-size:12px; }
-}
-@media(max-width:350px) {
-  .cr-term { grid-template-columns:72px minmax(0,1fr); gap:8px; }
-  .cr-term-visual, .cr-term-visual .cr-diagram { width:72px; height:72px; }
 }
 .cr-trio small { display:inline-flex; gap:6px; align-items:center; }
 .cr-trio small i { width:9px;height:9px;border-radius:50%;background:linear-gradient(140deg,var(--start),var(--end)); }
@@ -289,31 +209,6 @@ html[data-ui-theme="dark"] .cr-bar { background: var(--panel); }
 .cr-body .cr-trio button { min-height:76px; }
 .cr-ready {height:138px;display:grid;place-items:center;color:var(--ink-2);font-size:15px;}
 @media(max-height:700px) { .cr-ready {height:120px;} }
-.cr-guides {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;}
-.cr-guides>details {flex:1 1 45%;min-width:0;background:var(--fill);border:0;border-radius:10px;padding:0 10px;}
-.cr-guides>details[open] {flex-basis:100%;}
-.cr-guides summary {display:flex;align-items:center;min-height:44px;padding:8px 0;cursor:pointer;font-weight:600;font-size:14px;list-style:none;}
-.cr-guides summary::-webkit-details-marker { display:none; }
-.cr-guides>details>summary::after { content:'›'; margin-left:auto; color:var(--ink-2); font-size:18px; line-height:1; font-weight:400; }
-.cr-guides>details[open]>summary::after { content:'⌄'; }
-.cr-guides summary::marker {color:var(--ink-2);font-size:12px;}
-.cr-glossary details {margin:0;padding:0 0 2px;border:0;}
-.cr-glossary details + details {border-top:1px solid var(--line);}
-.cr-glossary details summary {min-height:44px;padding-inline:0;}
-.cr-glossary details p {margin:0 0 14px;line-height:1.85;font-size:15px;color:var(--ink-2);}
-.cr-reading {padding:0 4px 12px;font-size:14px;line-height:1.8;}
-.cr-reading h3 {font-size:15px;margin:6px 0;}
-.cr-reading p {color:var(--ink-2);margin:4px 0 10px;}
-.cr-reading button {width:100%;min-height:44px;display:grid;grid-template-columns:68px minmax(0,1fr);align-items:start;text-align:left;padding:10px 0;border-top:1px solid var(--line);border-radius:0;line-height:1.6;}
-.cr-reading b {color:var(--ink);}
-.cr-reading button small {display:block;font-size:13px;font-weight:400;color:var(--ink-2);}
-.cr-reading button span b {display:block;margin-bottom:3px;}
-.cr-definition .cr-plain {margin:14px 0 10px;}
-.cr-level {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--fill);padding:3px;border-radius:12px;margin:16px 0 12px;}
-.cr-level button {min-height:44px;border-radius:9px;}
-.cr-level [aria-pressed=true] {background:var(--panel);font-weight:600;color:var(--ink);box-shadow:var(--shadow-sm);}
-.cr-definition .cr-tech {font-size:14px;font-weight:600;}
-.cr-definition .cr-pair {width:100%;justify-content:flex-start;min-height:44px;margin-top:10px;padding:8px 2px;color:var(--ink);background:transparent;border-top:1px solid var(--line);border-radius:0;font-weight:600;}
 #crystal-dice.cr-editing .cr-sky {aspect-ratio:2.85; width:min(100%,47vh);min-width:0;}
 #crystal-dice.cr-editing .cr-body {justify-content:flex-start;}
 #crystal-dice.cr-editing .cr-sky, #crystal-dice.cr-editing .cr-preview {position:sticky;top:0;z-index:4;background:var(--bg);box-shadow:0 -12px 0 12px var(--bg);border-radius:0;}
@@ -353,4 +248,147 @@ html[data-ui-theme="dark"] #cr-palette .cr-finishes button { background:var(--pa
   #crystal-dice:not(.cr-editing) .cr-body {display:grid; width:min(100%,960px);grid-template-columns:48% minmax(0,1fr);gap:0;padding:0 10px;}
   #crystal-dice:not(.cr-editing) .cr-sky {width:min(100%,max(174px,100vh - 145px));min-width:0;max-width:none;justify-self:center;}
   .cr-trio button strong {font-size:16px;gap:3px;}
+}
+
+/* 星骰词典：顶栏留在滚动区外，索引与词条共用一个滚动区。 */
+#crystal-dice.is-book {
+  --cr-blue:var(--accent);
+  width:min(100%,520px); margin-inline:auto; font-size:16px; line-height:1.6;
+}
+html[data-ui-theme="dark"] #crystal-dice.is-book { --cr-blue:#a4b5ff; }
+#crystal-dice.is-book .lib-head {
+  padding:env(safe-area-inset-top,0px) 14px 0; min-height:calc(var(--bar-h) + env(safe-area-inset-top,0px));
+  background:var(--panel) !important;
+}
+#crystal-dice.is-book .lib-head .btn-mini {
+  font-family:inherit; line-height:1.6; padding:0 5px !important; touch-action:manipulation;
+}
+.cr-book { overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; scrollbar-width:none; }
+.cr-book-inner { padding:15px clamp(12px,4vw,20px) calc(20px + env(safe-area-inset-bottom,0px)); }
+.cr-book :is(button,summary) {
+  color:inherit; background:none; border:0; cursor:pointer; font:inherit; font-size:14px;
+  min-height:44px; min-width:44px; padding:0; display:flex; align-items:center;
+  justify-content:center; gap:6px; touch-action:manipulation;
+}
+#crystal-dice.is-book :is(button,summary):active { opacity:.58; transform:none !important; }
+#crystal-dice.is-book :is(button,summary):focus-visible { outline:2px solid var(--cr-blue); outline-offset:-2px; }
+.cr-book svg {
+  display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75;
+  stroke-linecap:round; stroke-linejoin:round; flex:none;
+}
+.cr-book .cr-number { font:600 19px/21px Georgia,serif; width:20px; text-align:center; }
+.cr-groups {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px;
+  background:var(--fill); border-radius:12px; padding:3px;
+}
+.cr-groups button { font-size:15px; color:var(--ink-2); border-radius:9px; letter-spacing:1px; }
+.cr-groups [aria-pressed=true] { background:var(--panel); color:var(--ink); font-weight:650; box-shadow:var(--shadow-sm); }
+.cr-symbols { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px 6px; margin:16px 0 20px; }
+.cr-symbols button {
+  font-size:13px; line-height:1.4; color:var(--ink-2); flex-direction:column; gap:5px;
+  min-height:55px; border-radius:10px;
+}
+.cr-symbols svg { width:21px; height:21px; stroke-width:1.7; }
+.cr-symbols [aria-pressed=true] { color:var(--cr-blue); background:var(--accent-soft); font-weight:650; }
+
+/* 释义与底部面板共用正文、折叠和箭头样式。 */
+.cr-book :is(h1,h3,p) { margin:0; }
+.cr-book h3 { font-size:16px; }
+.cr-book p { line-height:1.8; text-wrap:pretty; }
+.cr-book small, .cr-book .sub { font-size:13px; color:var(--ink-2); font-weight:400; }
+.cr-book .note { color:var(--ink-2); font-size:14px; line-height:1.85; }
+.cr-book .note span { white-space:nowrap; }
+.cr-book .chev { width:16px; height:16px; color:var(--ink-2); }
+.cr-book details { border-top:1px solid var(--line); }
+.cr-book summary { width:100%; justify-content:space-between; font-size:15px; font-weight:550; min-height:56px; }
+.cr-book summary::-webkit-details-marker { display:none; }
+.cr-book details[open] > summary svg { transform:rotate(90deg); }
+.cr-book .more { padding-bottom:18px; }
+.cr-definition {
+  --edge:clamp(16px,5vw,24px);
+  background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px var(--edge) 2px;
+}
+.cr-definition h1 {
+  display:flex; align-items:center; font-size:24px; letter-spacing:.3px; line-height:1.35; gap:10px; min-height:40px;
+}
+.cr-definition h1 .sub { display:flex; align-items:center; gap:8px; font-size:14px; letter-spacing:0; }
+.cr-definition h1 :is(.stamp,.cr-home) { margin-left:auto; font-weight:500; letter-spacing:0; }
+.cr-definition .stamp { font-size:12px; color:var(--ink-2); background:var(--fill); border-radius:6px; padding:3px 8px; }
+.cr-definition .cr-home { color:var(--cr-blue); font-size:13px; margin-block:-2px; }
+.cr-definition summary { font-weight:500; min-height:53px; }
+.cr-definition details:not(.keywords)[open] > summary { color:var(--cr-blue); }
+.cr-definition summary .chev { width:15px; }
+.cr-definition .keywords { border:0; margin:0 0 7px; }
+.cr-definition .keywords summary { justify-content:start; gap:7px; width:max-content; max-width:100%; min-height:44px; }
+.cr-definition .keys {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:16px; font-weight:600; line-height:1.5;
+}
+.cr-definition .keys i { width:3px; height:3px; border-radius:50%; background:var(--ink-3); }
+.cr-definition .keywords svg { transform:rotate(90deg); height:15px; }
+.cr-definition .keywords[open] > summary svg { transform:rotate(-90deg); }
+.cr-definition .keywords .more { padding-bottom:5px; }
+.cr-definition .definition { font-size:16px; line-height:1.85; text-align:justify; }
+.cr-definition .facts {
+  gap:8px; margin:6px 0 13px; width:100%; text-align:left; font-size:13px;
+  color:var(--ink-2); justify-content:flex-start; line-height:1.7;
+}
+.cr-definition .facts span { flex:1; }
+.cr-definition .facts svg { height:17px; width:17px; stroke-width:1.55; }
+.cr-definition .more p { font-size:15px; line-height:1.85; }
+.cr-definition .more .note { font-size:14px; }
+.cr-definition .more p + p { margin-top:7px; }
+.cr-definition .pair { width:100%; justify-content:space-between; font-weight:550; color:var(--cr-blue); margin:8px 0 -8px; }
+.cr-definition .pair svg { stroke:var(--cr-blue); }
+
+/* 本次联读 / 占星基础 */
+.cr-book dialog {
+  color:inherit; background:var(--panel); border:0; width:min(100%,520px); max-width:none;
+  max-height:88vh; max-height:88dvh; margin:auto auto 0; padding:0;
+  border-radius:20px 20px 0 0; overscroll-behavior:contain;
+}
+.cr-book dialog::backdrop { background:rgba(9,15,28,.32); }
+.cr-book dialog > .row {
+  display:flex; align-items:center; justify-content:space-between; padding:7px 12px 7px 22px;
+  position:sticky; top:0; background:var(--panel); z-index:2; border-bottom:1px solid var(--line);
+}
+.cr-book .row b { font-size:17px; }
+.cr-book .row button { font-size:22px; color:var(--ink-2); }
+.cr-book .sheetbody { padding:16px clamp(16px,5.6vw,26px) calc(24px + env(safe-area-inset-bottom,0px)); }
+.cr-book .sheetbody > p { margin:7px 0 12px; }
+.cr-book .sheetbody > h3 { margin-top:15px; }
+.cr-book .sheetbody > h3:first-child { margin-top:0; }
+.cr-book .cr-dignity { display:block; margin-top:7px; font-size:14px; font-weight:550; color:var(--ink-2); }
+.cr-book .sheetbody > details:first-child { border:0; }
+.cr-book .nav {
+  display:block; text-align:left; padding:10px 0; width:100%; min-height:56px;
+  font-size:15px; border-bottom:1px solid var(--line);
+}
+.cr-book .nav b { display:flex; align-items:center; gap:9px; margin-bottom:5px; }
+.cr-book .nav svg { color:var(--ink-2); }
+.cr-book .nav b svg:last-child { margin-left:auto; }
+.cr-book .nav span.note { display:block; }
+@media(max-width:355px), (max-height:715px) {
+  .cr-book-inner { padding-top:10px; }
+  .cr-symbols { gap:3px 4px; margin:9px 0 12px; }
+  .cr-symbols button { min-height:50px; gap:3px; }
+  .cr-groups button { font-size:14px; }
+  .cr-definition { padding-top:11px; --edge:14px; }
+  .cr-definition h1 { font-size:22px; gap:7px; }
+  .cr-definition h1 .sub { font-size:13px; }
+  .cr-definition .keys { font-size:15px; gap:7px; }
+  .cr-definition .keywords { margin-bottom:3px; }
+  .cr-definition .facts { margin-bottom:7px; }
+  .cr-definition details:not(.keywords) > summary { min-height:48px; }
+}
+@media(min-width:500px) and (max-height:500px) {
+  #crystal-dice.is-book { width:min(100%,900px); }
+  .cr-book-inner { display:grid; grid-template-columns:minmax(225px,.85fr) minmax(0,1.15fr); gap:14px; align-items:start; }
+  .cr-index { position:sticky; top:10px; }
+  .cr-symbols { gap:2px; }
+  .cr-symbols button { font-size:12px; }
+  .cr-definition { --edge:14px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .cr-symbols button, .cr-groups button { transition:background-color .14s,color .14s; }
+  .cr-book .chev { transition:transform .15s; }
 }

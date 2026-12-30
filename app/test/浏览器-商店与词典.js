@@ -3,6 +3,7 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {chromium} = require('playwright-core');
+const {verifyEntries,currentTitle} = require('./星骰词典断言');
 const www = path.resolve(__dirname,'../www'), store = process.env.CATCARD_STORE || path.resolve(www,'../../../CatCard-Store');
 const catalog = JSON.parse(fs.readFileSync(path.join(store,'catalog.json')));
 const demo = catalog.decks.find(d=>d.id==='ziwei28');
@@ -78,7 +79,7 @@ const shotDir = process.env.SHOT_DIR;
     const verify=async label=>{
       const bad=await page.evaluate(()=>{
         const active=document.querySelector('.scene.is-active');
-        return [active,...active.querySelectorAll('button, .cr-book, .cr-scroll, .cr-term, .shop-scroll, .shop-deck, .shop-deck-detail, .cr-definition, .cr-words, .cr-symbols')]
+        return [active,...active.querySelectorAll('button, .cr-book, .cr-scroll, .cr-book-inner, .shop-scroll, .shop-deck, .shop-deck-detail, .cr-definition, .cr-definition .keywords, .cr-symbols, .cr-book .sheetbody')]
           .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1)
           .map(el=>[el.className,el.clientWidth,el.scrollWidth]);
       });
@@ -95,46 +96,33 @@ const shotDir = process.env.SHOT_DIR;
     }),'星骰底部有截图 / 投掷 / 词典；未投掷时截图不可用');
     await click('.cr-lookup');
     assert.equal(await page.isVisible('.cr-bar'),false,'词典页不显示底部操作条');
-    const terms=await page.evaluate(()=>{
-      const found=[];
-      for(let k=0;k<3;k++) {
-        document.querySelector('[data-group="'+k+'"]').click();
-        for(let i=0;i<12;i++) {
-          document.querySelector('[data-meaning="'+i+'"]').click();
-          const article=document.querySelector('.cr-definition');
-           const title=article.querySelector('h2').textContent;
-           const words=article.querySelectorAll('.cr-words span').length;
-           const primary=article.querySelectorAll('.cr-words .cr-primary span').length;
-           const secondary=article.querySelectorAll('.cr-words .cr-secondary span').length;
-           const context=article.querySelector('.cr-context')?.textContent.trim() || '';
-           const basic=article.querySelectorAll('div:not([hidden]) > p').length;
-          article.querySelector('[data-level="1"]').click();
-          const advanced=article.querySelector('.cr-tech').offsetHeight>0 && article.querySelector('.cr-pair').offsetHeight>0;
-          article.querySelector('[data-level="0"]').click();
-           found.push([title,words,primary,secondary,context,basic,advanced]);
-        }
-      }
-      return found;
-    });
-    assert.equal(new Set(terms.map(t=>t[0])).size,36);
-    assert(terms.every(t=>t[1]===10 && t[2]===3 && t[3]===7 && t[4] && t[5]===3 && t[6]),'每个词条保留十词并标出三主七辅及问法提示');
-    // 联读仍按宫位→行星→星座给出主词与问法，不因查词切换而丢失三骰结果。
+    assert(!await page.isVisible('.cr-definition .stamp, .cr-definition .cr-home'),'未投掷不显示本次标识或回本次');
+    await click('.cr-guide-btn');
+    assert.match(await page.innerText('.cr-guide[open] .row'),/入门/);
+    assert.equal(await page.locator('.cr-guide [data-read]').count(),0,'入门不展示虚构的本次骰值');
+    await click('.cr-guide .row button');
+    await verifyEntries(page);
+    // 联读按宫位→行星→星座展示本次三项词义，不受先前浏览过的词条影响。
     await click('.cr-back');
     await page.evaluate(()=>{ window.draws=[3,7,6]; MoKa.random.int=()=>window.draws.shift(); });
     await click('.cr-roll');
     assert.equal(await page.textContent('.cr-roll'),'投掷');
     await click('.cr-roll'); await page.waitForSelector('#crystal-dice[aria-busy="false"]');
     await click('.cr-explain');
-    const reading=await page.locator('.cr-reading [data-read]').evaluateAll(es=>es.map(e=>({k:e.dataset.read,text:e.innerText})));
+    const reading=await page.locator('.cr-guide[open] [data-read]').evaluateAll(es=>es.map(e=>({k:e.dataset.read,text:e.innerText})));
     assert.deepEqual(reading.map(x=>Number(x.k)),[2,0,1],'三骰联读顺序保持宫位、行星、星座');
     const expectedReading=await page.evaluate(()=>[2,0,1].map(k=>{
       const item=MoKa.diceLexicon[k][[3,7,6][k]];
-      return {k,primary:item.primary,context:item.context};
+      return {k,name:item.name,brief:item.def.split('。')[0]+'。'};
     }));
     assert(reading.every(x=>{
       const item=expectedReading.find(e=>e.k===Number(x.k));
-      return item.primary.every(word=>x.text.includes(word))&&x.text.includes(item.context);
-    }),'联读每项包含对应三主词与具体问法');
+      return x.text.includes(item.name)&&x.text.includes(item.brief);
+    }),'联读每项包含对应骰面及首句释义');
+    const guide=await page.innerText('.cr-guide .sheetbody');
+    assert(guide.includes(await page.evaluate(()=>MoKa.astroGuide.read(3,7,6).note)),'组合含义来自本次行星和星座');
+    await page.evaluate(()=>MoKa.app.back());
+    assert(!await page.isVisible('.cr-guide') && await page.isVisible('.cr-definition'),'返回先关联读，保留词典');
     await click('.cr-back');
     const skyBeforeRoll=await page.evaluate(()=>document.querySelector('.cr-sky').getBoundingClientRect().top);
     await page.evaluate(()=>{window.draws=[10,8,11];MoKa.random.int=()=>window.draws.shift();});
@@ -144,9 +132,14 @@ const shotDir = process.env.SHOT_DIR;
     assert.equal(await page.evaluate(()=>document.querySelector('.cr-shot').disabled),false,'投掷后截图可用');
     for(const [i,n] of ['北交点','射手座','第十二宫'].entries()) {
       await click('[data-lookup="'+i+'"]');
-      assert.equal(await page.textContent('.cr-term h2'),n);
-      await click('[data-meaning="0"]');await click('.cr-home');
-      assert.equal(await page.textContent('.cr-term h2'),n);
+      assert.equal(await currentTitle(page),n);
+      assert.equal(await page.innerText('.cr-definition h1 .stamp'),'本次');
+      await click('[data-meaning="0"]');
+      assert(!await page.isVisible('.cr-definition .stamp'));
+      await click('.cr-definition h1 .cr-home');
+      assert.equal(await currentTitle(page),n);
+      assert.equal(await page.innerText('.cr-definition h1 .stamp'),'本次');
+      assert(!await page.isVisible('.cr-home'));
       await page.evaluate(()=>MoKa.app.back());
       assert(await page.isVisible('.cr-roll'));
     }

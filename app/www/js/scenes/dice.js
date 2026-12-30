@@ -275,7 +275,7 @@
     const spec=Math.max(0,-.35*nx-.44*ny+.825*nz)**12;
     if(spec>.012) {
       ctx.fillStyle=gradient(ctx,-.7,-.35,.45,.35,[[0,'#fff0'],[.25,'#fffd'],[.48,'#fff9'],[.49,'#fff0'],[.53,'#fff0'],[.54,'#fff9'],[1,'#fff0']]);
-      ctx.globalAlpha=spec*(inlays[finish]?.spec ?? (finish==='frost' ? .18 : finish==='eclipse' ? .24 : .76));ctx.fill();ctx.globalAlpha=1;
+      ctx.globalAlpha=spec*(inlays[finish]?.spec ?? (finish==='frost' ? .18 : finish==='eclipse' ? .24 : finish==='bloom' ? .34 : .76));ctx.fill();ctx.globalAlpha=1;
     }
   }
 
@@ -371,28 +371,6 @@
         c.stroke(new Path2D('M0 -1L.951 -.309 .588 .81 0 .81'));
         for(const [x,y] of [[.16,-.831],[.38,-.67],[.74,-.41],[.86,-.22],[.69,.31],[.55,.68],[.27,.76]]) dot(c,x,y,.026,'#fffde6d9');
         c.restore();
-      }
-    } else if(id==='bloom') {
-      // 五瓣贝母花窗。瓣尖沿五条顶角展开，珠光釉心把花纹与深色字分开。
-      wash(gradient(c,0,-1,0,1,[[0,'#d13f8240'],[.36,'#fff0e812'],[.86,'#6c005f19'],[1,'#ffb46170']]));
-      halo(0,0,.71,'#fffce6d8');
-      c.lineJoin='round';
-      for(let i=0;i<5;i++) {
-        c.beginPath(); c.moveTo(0,-.91);
-        c.bezierCurveTo(.29,-.82,.18,-.61,0,-.5);
-        c.bezierCurveTo(-.18,-.61,-.29,-.82,0,-.91);
-        c.fillStyle=gradient(c,-.15,-.7,.15,-.7,[[0,'#f253ac72'],[.44,'#fff3de'],[.54,'#fdffffed'],[1,'#a55c9eb0']]);
-        c.fill(); c.strokeStyle='#fff8e2'; c.lineWidth=.018; c.stroke();
-        dot(c,0,-.72,.066,'#ab416a'); dot(c,0,-.735,.051,'#ffd688'); dot(c,-.016,-.752,.028,'#fff');
-        c.rotate(PI/5);
-        for(const side of [-1,1]) {
-          c.save(); c.scale(side,1);
-          c.beginPath(); c.moveTo(0,-.55); c.quadraticCurveTo(.065,-.77,.265,-.724);
-          c.quadraticCurveTo(.227,-.52,0,-.55);
-          c.fillStyle=gradient(c,.025,-.54,.23,-.74,[[0,'#afbbf55c'],[.48,'#dbffffc1'],[1,'#fff1c993']]);
-           c.fill(); c.strokeStyle='#fff8e260'; c.lineWidth=.014; c.stroke(); c.restore();
-        }
-        dot(c,0,-.706,.04,'#fffff5'); c.rotate(PI/5);
       }
     } else if(id==='aurora') {
       // 透晶下不同深度的极光帘，上半偏青，下半呈紫；小棱面折射出断续亮带。
@@ -515,18 +493,187 @@
     tiles.set(id,tile); return tile;
   }
 
+  // 月潮花庭。面心为原点，顶角半径 1000。花叶只绘制一次，珍珠按面内光向单独投光。
+  function shade(c,x,y,r,colors) {
+    const g=c.createRadialGradient(x,y,0,x,y,r);
+    for(const [t,color] of colors) g.addColorStop(t,color);
+    return g;
+  }
+  const roseGold=[[0,'#99512d'],[.16,'#ffe2a0'],[.28,'#fffce5'],[.47,'#d18a49'],[.69,'#fff0b5'],[.81,'#fffce7'],[1,'#be6e3c']];
+  function petals(large) {
+    // 桌面与翻滚共用小纹理；仅大图输出时保留高清底片。
+    if(!large) {
+      if(!tiles.has('bloom')) {
+        const small=document.createElement('canvas');small.width=small.height=320;
+        const brush=small.getContext('2d');brush.imageSmoothingQuality='high';
+        brush.drawImage(petals(true),0,0,320,320);
+        tiles.set('bloom',small);tiles.delete('garden');
+      }
+      return tiles.get('bloom');
+    }
+    if(tiles.has('garden')) return tiles.get('garden');
+    const tile=document.createElement('canvas');tile.width=tile.height=1152;
+    const c=tile.getContext('2d');c.translate(576,576);c.scale(.576,.576);
+    c.lineCap=c.lineJoin='round';
+    const line=(path,color,width)=>{c.lineWidth=width;c.strokeStyle=color;c.stroke(new Path2D(path))};
+    const fill=(path,color)=>{c.fillStyle=color;c.fill(new Path2D(path))};
+    const grad=(x,y,u,v,colors)=>gradient(c,x,y,u,v,colors);
+    // 柔光从贝母下透出，保留套色的冷暖过渡。
+    dot(c,0,0,980,shade(c,-60,-90,940,[[0,'#fffdf0ee'],[.34,'#fff3df9a'],[.58,'#ffc4b642'],[.8,'#b9255814'],[1,'#85113d6b']]));
+    // 花丝从叶根绕到珠托背后；先画这一层，不让接头穿过花瓣。
+    for(let i=0;i<5;i++) for(const s of [-1,1]) {
+      c.save();c.rotate((i+.5)*TAU/5);c.scale(s,1);
+      line('M0 -552 C144 -524 288 -570 353 -684','#aa465657',13);
+      line('M0 -555 C144 -527 288 -573 353 -687',grad(0,-555,360,-670,roseGold),7);
+      c.restore();
+    }
+    for(let i=0;i<5;i++) {
+      c.save();c.rotate(i*TAU/5);
+      const gold=grad(-170,-805,170,-665,roseGold);
+      // 两片内瓣在珠托下交叠。
+      const petal='M0 -555 C-48 -603 -158 -640 -151 -747 C-147 -816 -62 -879 0 -911 C62 -879 147 -816 151 -747 C158 -640 48 -603 0 -555Z';
+      line(petal,'#78214652',25);
+      fill(petal,grad(-150,-732,148,-780,[[0,'#9d2c65'],[.18,'#eb7299'],[.37,'#ffb1b5'],[.52,'#ffe8cc'],[.68,'#ff90a0'],[.86,'#db477a'],[1,'#822659']]));
+      for(const s of [-1,1]) {
+        c.save();c.scale(s,1);
+        fill('M0 -565 C33 -656 144 -723 87 -835 Q178 -719 0 -565Z',grad(10,-814,85,-625,[[0,'#fff8e9'],[.45,'#ffe6eb90'],[.8,'#eec8f8'],[1,'#ab3069']]));
+        fill('M0 -891 Q91 -795 18 -705 Q39 -800 0 -891Z','#fff1d2aa');
+        line('M9 -579 C51 -654 156 -702 99 -825','#fffbefc4',5);
+        line('M35 -632 Q119 -751 72 -824','#a52d544c',4);
+        line('M29 -603 Q168 -707 119 -788','#ffdee9b3',4);
+        c.restore();
+      }
+      line(petal,gold,13);
+      // 珠托的暗槽、反光内圈与花丝。
+      dot(c,0,-733,79,'#83154984');dot(c,0,-737,73,grad(-43,-801,20,-673,roseGold));
+      dot(c,0,-737,61,'#86374c');
+      c.rotate(PI/5);
+      for(const s of [-1,1]) {
+        c.save();c.scale(s,1);
+        const leaf='M0 -573 C52 -583 46 -730 264 -717 C200 -652 209 -573 0 -573Z';
+        line(leaf,'#67285759',16);
+        fill(leaf,grad(96,-727,181,-583,[[0,'#6d9dac'],[.28,'#8ddbd2'],[.54,'#f5ffe6'],[.74,'#b3dae3'],[1,'#c490c5']]));
+        fill('M0 -573 C110 -611 115 -689 264 -717 C200 -652 209 -573 0 -573Z','#58529f4c');
+        line('M27 -582 C110 -611 115 -689 255 -714','#ffffed',8);
+        line('M101 -628 Q149 -623 194 -664 M143 -665 Q157 -692 186 -706 M71 -602 Q102 -685 152 -694','#fffdecb0',4);
+        line(leaf,grad(0,-592,220,-730,roseGold),8);
+        c.restore();
+      }
+      const star='M0 -765 Q8 -711 52 -700 Q8 -689 0 -632 Q-8 -689 -52 -700 Q-8 -711 0 -765Z';
+      line(star,'#c86e4b9c',10);fill(star,'#fff9d9');
+      dot(c,0,-700,15,'#eda366');dot(c,-4,-705,7,'#fff');
+      c.restore();
+    }
+    tiles.set('garden',tile);return tile;
+  }
+
+  // 月牙两端收尖，太阳改用圆形日心。
+  const crescent=new Path2D('M17.6 2.95 C9.35 .3 1.3 4.9 1.3 12 C1.3 19.1 9.35 23.7 17.6 21.05 C7.1 18.1 7.1 5.9 17.6 2.95Z');
+  const sun=new Path2D('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z');
+  // 宫位用等线矢量字，避免系统字体替换；6、9 以短底线辨向。
+  const houseDigits=[
+    'M0 -8 C-6 -8 -6 8 0 8 S6 -8 0 -8Z', 'M-3 -5L0 -8V8M-3 8H3',
+    'M-4 -4C-4 -10 5 -9 4 -3Q4 -1 -4 8H4', 'M-4 -7C4 -11 7 -2 0 0C7 0 5 11 -4 7',
+    'M2 8V-8L-5 3H5', 'M4 -8H-3L-4 -1C7 -6 7 12 -4 7',
+    'M3 -8Q-5 -6 -4 4A4 4 0 1 0 4 4A4 4 0 0 0 -4 4', 'M-4 -8H4L-2 8',
+    'M0 0C-5 -1 -5 -8 0 -8S5 -1 0 0C-6 1 -6 8 0 8S6 1 0 0Z',
+    'M-3 8Q5 6 4 -4A4 4 0 1 0 -4 -4A4 4 0 0 0 4 -4'
+  ].map(d=>new Path2D(d));
+  const houseMarks=Array.from({length:12},(_,i)=>{
+    const path=new Path2D(), digits=String(i+1), under=i===5 || i===8;
+    [...digits].forEach((n,j)=>path.addPath(houseDigits[n],{e:digits.length===1?12:7+j*10,f:under?10.5:12}));
+    if(under){path.moveTo(10,22);path.lineTo(14,22);}
+    return path;
+  });
+  const gardenSizes=[
+    [41,39,38,40,36,39,39,38,38,38,38,38],
+    [38,38,39,38,38,37,39,36,36,37,38,38],
+    [48,48,48,48,48,42,48,48,42,38,40,38]
+  ];
+  const gardenInks=[['#311235','#74284f','#52163d','#2a1235','#63204a'],
+    ['#211539','#603479','#472361','#241337','#432269'],
+    ['#103342','#15576a','#123d5c','#10253e','#155364']];
+  function gardenMark(c,k,value,front) {
+    c.save();
+    const s=gardenSizes[k][value], ink=gardenInks[k];
+    const moon=k===0 && value===1, solar=k===0 && value===0;
+    c.scale(s,s);c.translate(moon?-10:-12,-12);
+    const shape=moon?crescent:solar?sun:k===2?houseMarks[value]:glyphs[k][value];
+    const draw=(color,width)=>{
+      c.strokeStyle=c.fillStyle=color;c.lineWidth=width;c.stroke(shape);
+      if(moon)c.fill(shape);
+      if(solar)dot(c,12,12,1+width/2,color);
+    };
+    c.save();c.translate(0,.37);draw('#73204977',moon?1.35:3.24);c.restore();
+    draw(gradient(c,4,1,17,23,roseGold),moon?1.02:2.97);
+    draw(gradient(c,6,1,15,23,[[0,ink[0]],[.26,ink[1]],[.44,ink[2]],[.77,ink[3]],[1,ink[4]]]),moon?.13:2.14);
+    if(front && moon) {
+      c.strokeStyle='#ffc4bf9c';c.lineWidth=.21;
+      c.stroke(new Path2D('M2.3 12C2.3 6.4 8 2.85 13 3.35 M11.6 19.7Q8.1 17.5 8.65 11.7'));
+      c.fillStyle='#ffeab6';c.fill(new Path2D('M5.12 9.3Q5.23 11.75 6.7 12Q5.23 12.25 5.12 14.7Q5 12.25 3.54 12Q5 11.75 5.12 9.3Z'));
+      dot(c,5.35,8.4,.21,'#fffce6');dot(c,5.46,15.65,.21,'#fffce6');
+    }
+    c.restore();
+  }
+  function gardenFace(c,k,value,nz,lx,ly,alpha,flash) {
+    if(nz<.055)return;
+    const {r,local}=twelve;
+    const front=clamp((nz-.72)/.22);
+    c.save();c.scale(r/1000,r/1000);
+    c.globalAlpha=(.64+.36*front)*(1-alpha*.002);
+    c.drawImage(petals(c.canvas.width>480),-1000,-1000,2000,2000);
+    c.globalAlpha=1;
+    for(let i=0;i<5;i++) {
+      const a=i*TAU/5,x=737*sin(a),y=-737*cos(a);
+      const u=x-lx*19,v=y-ly*19;
+      dot(c,x,y,56,shade(c,u,v,83,[[0,'#fff'],[.25,'#fffcea'],[.51,'#ffe1c4'],[.74,'#c48183'],[.88,'#f7abb1'],[1,'#ffe2a7']]));
+      dot(c,u-6,v-5,11,'#fff');
+    }
+    c.fillStyle=gradient(c,-900*lx,-900*ly,900*lx,900*ly,[[0,'#fffde979'],[.29,'#fffbec0d'],[.65,'#92043409'],[.9,'#52224c35'],[1,'#ffcc9c52']]);
+    c.fillRect(-1000,-1000,2000,2000);
+    if(flash>0 && flash<1) {
+      const x=(flash*2.3-1.15)*1000/r;
+      c.fillStyle=gradient(c,x-300/r,0,x+300/r,160/r,[[0,'#fff0'],[.47,'#fff7e879'],[1,'#fff0']]);
+      c.fillRect(-1000,-1000,2000,2000);
+    }
+    c.globalAlpha=.34+.66*front;
+    gardenMark(c,k,value,front>.9);
+    c.restore();
+    // 每条倒角随所在面的方向吃光；留出中央金线的宽度。
+    for(let i=0;i<5;i++) {
+      const [a,b]=local[i],[x,y]=local[(i+1)%5];
+      const key=-(a+x)*lx-(b+y)*ly;
+      polygon(c,[[a,b],[x,y],[x*.954,y*.954],[a*.954,b*.954]]);
+      c.fillStyle=gradient(c,a,b,x,y,key>0?[[0,'#fffad9cf'],[.46,'#ffe2aa8f'],[1,'#fff7eacd']]:[[0,'#76193467'],[.56,'#9c3d4a46'],[1,'#70264d6b']]);c.fill();
+    }
+    polygon(c,local,.95);c.lineWidth=.004;c.strokeStyle='#ffefd1c7';c.stroke();
+  }
+  function gardenEdges(c,points,projected,k) {
+    c.lineWidth=.016;c.strokeStyle='#8f434b';c.stroke();
+    c.lineWidth=.012;c.strokeStyle=gradient(c,-.48,-.9,.48,.9,roseGold);c.stroke();
+    c.lineWidth=.004;c.strokeStyle='#fffde7bb';c.stroke();
+    const front=projected.find(o=>o.n[2]>.8);
+    if(!front)return;
+    const [x,y]=points[front.f.indices[[4,2,1][k]]];
+    c.translate(x,y);c.globalAlpha=clamp((front.n[2]-.8)*5);
+    dot(c,0,0,.109,shade(c,0,0,.109,[[0,'#fff4ced9'],[1,'#ffdfab00']]));
+    c.fillStyle='#fffef7';c.fill(new Path2D('M0 -.093 Q.004 -.005 .078 0 Q.004 .005 0 .093 Q-.004 .005 -.078 0 Q-.004 -.005 0 -.093Z'));
+  }
+
+
   // 光源方向来自世界坐标；转动时反射带掠过随骰面旋转的纹理。
   function jewelFace(ctx,k,value,base,end,u,v,nz,flash,finish,alpha) {
     const {local,r}=twelve;
     const lx = u[0]*.56+u[1]*.83, ly = v[0]*.56+v[1]*.83;
-    const bloom=finish==='bloom', aurora=finish==='aurora', eclipse=finish==='eclipse';
+    if(finish==='bloom') return gardenFace(ctx,k,value,nz,lx,ly,alpha,flash);
+    const aurora=finish==='aurora', eclipse=finish==='eclipse';
     const main = nz>.86, metal=finish==='gilt', pearl=finish==='pearl';
     const lightness=(luminance(base)+luminance(end))*(1-alpha/100);
-    const bright = bloom || (!aurora && !eclipse && !metal && (pearl || lightness>(finish==='frost' ? 204 : 306)));
+    const bright = (!aurora && !eclipse && !metal && (pearl || lightness>(finish==='frost' ? 204 : 306)));
     const tile=texture(finish), inlay=inlays[finish];
     if(tile && nz>.06) {
       ctx.save();
-      if(!pearl && !metal && !bloom && !eclipse && !inlay) ctx.rotate((value+k)*TAU/5);
+      if(!pearl && !metal && !eclipse && !inlay) ctx.rotate((value+k)*TAU/5);
       ctx.globalAlpha=(1-alpha*.003)*(main ? 1 : .9);
       ctx.drawImage(tile,-r,-r,2*r,2*r); ctx.restore();
     }
@@ -553,8 +700,8 @@
       mark(ctx,k,value,inlay.ink,scale,2.05);
       return;
     }
-    // 花窗和星仪的珠钉已嵌在纹理里；避免再叠通用金点和边框。
-    if(!eclipse && !bloom) for(let i=0;i<5;i++) {
+    // 星仪的珠钉已嵌在纹理里；避免再叠通用金点和边框。
+    if(!eclipse) for(let i=0;i<5;i++) {
       const [ax,ay]=local[i], [bx,by]=local[(i+1)%5];
       const shine = (1-(ax+bx)*lx-(ay+by)*ly)*.5;
       polygon(ctx,[[ax,ay],[bx,by],[bx*.855,by*.855],[ax*.855,ay*.855]]);
@@ -564,19 +711,19 @@
         dot(ctx,ax*.625,ay*.625,.007,'#fff3c9');
       }
     }
-    if(!eclipse && !bloom) {
+    if(!eclipse) {
       polygon(ctx,local,.858); ctx.lineWidth=metal ? .019 : .008;
       ctx.strokeStyle=metal ? '#ffe7a4' : aurora ? '#baffff97' : '#fff4e1bc'; ctx.stroke();
     }
     if(nz<.09) return;
-    ctx.globalAlpha=main ? 1 : (eclipse || bloom || aurora ? .06+.37*nz : .11+.44*nz);
-    const scale=r*(main ? (eclipse ? .53 : bloom ? .57 : .61) : .51);
+    ctx.globalAlpha=main ? 1 : (eclipse || aurora ? .06+.37*nz : .11+.44*nz);
+    const scale=r*(main ? (eclipse ? .53 : .61) : .51);
     ctx.save(); ctx.translate(0,.015);
       mark(ctx,k,value,bright ? '#fff9f1dc':'#100622c8',scale,2.45); ctx.restore();
-    const ink=bloom ? '#4c1e52' : aurora ? [[0,'#ffffff'],[.6,'#baffff'],[1,'#efffff']] :
+    const ink=aurora ? [[0,'#ffffff'],[.6,'#baffff'],[1,'#efffff']] :
       eclipse ? [[0,'#ffffdf'],[.35,'#fff1ad'],[.65,'#ffca61'],[1,'#fffbdb']] :
       bright ? '#1b1738' : gradient(ctx,0,-.3,0,.31,[[0,'#fffff8'],[.64,metal ? '#ffda77' : '#ffe8b9'],[1,'#fff9db']]);
-     mark(ctx,k,value,ink,scale,bloom || eclipse || aurora ? 2.12 : 1.92);
+     mark(ctx,k,value,ink,scale,eclipse || aurora ? 2.12 : 1.92);
   }
 
   function drawEdges(ctx,points,projected,k,finish) {
@@ -585,12 +732,12 @@
       if(!neighbors.some(i=>projected[i].n[2]>0)) continue;
       ctx.moveTo(points[a][0],points[a][1]); ctx.lineTo(points[b][0],points[b][1]);
     }
+    if(finish==='bloom') return gardenEdges(ctx,points,projected,k);
     const inlay=inlays[finish];
      ctx.lineWidth=inlay ? inlay.bevel : .011; ctx.strokeStyle=inlay ? inlay.shadow : '#3615384c'; ctx.stroke();
      ctx.lineWidth=inlay ? inlay.width : finish==='gilt' || finish==='eclipse' ? .021 : .011;
     ctx.strokeStyle=gradient(ctx,-.45,-.95,.45,.95,inlay ? inlay.edge : finish==='aurora' ?
-      [[0,'#f2ffff'],[.23,'#72fff5'],[.42,'#989bff'],[.56,'#ffffff'],[.79,'#59f2ff'],[1,'#a765ff']] : finish==='bloom' ?
-      [[0,'#fff9ce'],[.23,'#eb999a'],[.43,'#fffee2'],[.6,'#fcb696'],[.84,'#9d5077'],[1,'#fff9e6']] : finish==='frost' || finish==='pearl' ?
+      [[0,'#f2ffff'],[.23,'#72fff5'],[.42,'#989bff'],[.56,'#ffffff'],[.79,'#59f2ff'],[1,'#a765ff']] : finish==='frost' || finish==='pearl' ?
       [[0,'#ffffff'],[.23,'#b6fbff'],[.43,'#94aff8'],[.6,'#fff5fc'],[.84,'#c2daff'],[1,'#ffffff']] :
       [[0,'#fffdea'],[.23,'#ffdba0'],[.43,'#cd9469'],[.6,'#fff4ca'],[.84,'#ce9f6b'],[1,'#fff8e6']]);
     ctx.stroke();
@@ -851,78 +998,28 @@
 
   // 词典与投掷分别保存位置，查词不触发掷骰。
   const roles = ['动力','方式','领域'];
-  // 词条引题图：克制的线描小图，随词条类别变化，不使用 emoji 或外部资源。
-  // 十二星座用可辨识的象征物线稿，而非虚构连线；每幅共享柔和圆形底衬和星芒。
-  const zodiacArt = [
-    '<path d="M28 52q-9-18 7-25 7-3 13 5 6-8 13-5 16 7 7 25M38 35q-4-11-13-10m33 10q4-11 13-10M48 32v31"/>',
-    '<path d="M48 63V36m0 0q-8-16-20-7 3 13 20 7m0 0q8-16 20-7-3 13-20 7M34 63h28"/>',
-    '<path d="M34 27v38m28-38v38M27 34q7-8 14 0m14 0q7-8 14 0M27 65h14m14 0h14"/>',
-    '<path d="M28 51q-1-18 20-18t20 18q0 12-20 12t-20-12Zm20-18V25m-9 11-9-8m27 8 9-8M28 51l-9 5m49-5 9 5M36 60l-5 9m29-9 5 9"/>',
-    '<path d="M48 27q-18-8-25 10 4 3 8 2-9 9-4 19 8-1 11-8 3 12 10 16 7-4 10-16 3 7 11 8 5-10-4-19 4 1 8-2-7-18-25-10Zm0 0v39"/>',
-    '<path d="M29 65q8-22 19-37 11 15 19 37M36 51h24M40 43h16M33 59h30"/><path d="M48 28v-9m0 0-4 5m4-5 4 5"/>',
-    '<path d="M48 28v35M25 35h46M25 35l-8 25h16l-8-25m46 0-8 25h16l-8-25M25 35h46M39 66h18"/>',
-    '<path d="M31 55q-8-18 7-27 6-3 10 4 5-7 11-4 15 9 6 27-5 9-17 9t-17-9Zm30 0q7-8 13-3 4 4-1 8-8 6-14-1M48 32v32M48 64l-7 8m7-8 7 8"/>',
-    '<path d="M26 62q8-18 20-31 12 13 24 31M29 37q9 7 17-6 8 13 17 6M48 31v31M35 62h26"/>',
-    '<path d="M25 37q13-14 23-7 10-7 23 7-13-2-23 7-10-9-23-7Zm0 0q-5 7 3 13 8 5 20-6 12 11 20 6 8-6 3-13M48 37v27"/>',
-    '<path d="M28 33q10-9 20 2 10-11 20-2M28 50q10-9 20 2 10-11 20-2M28 33q-6 8 0 17m40-17q6 8 0 17M48 35v25"/>',
-    '<path d="M48 24q-9 8-4 18-4 12 4 28 8-16 4-28 5-10-4-18Zm0 18q-10-8-18 0 8 10 18 2 10 8 18-2-8-8-18 0Z"/>'
-  ];
-  const starMarks='<path class="diagram-star" d="M18 25v7m-3.5-3.5h7M78 65v7m-3.5-3.5h7"/>';
-  const polar = (r,a,c=48) => [c+r*Math.cos(a),c+r*Math.sin(a)];
-  function illustration(k,v) {
-    if (k===1) {
-      return `<svg class="cr-diagram cr-zodiac" viewBox="0 0 96 96" role="img" aria-label="${lexicon[k][v].name}象征物线稿"><circle class="zodiac-backdrop" cx="48" cy="48" r="39"/>${starMarks}<g>${zodiacArt[v]}</g></svg>`;
-    }
-    if (k===2) {
-      // 第一宫从左侧九点起向下，按逆时针编号；第十宫位于上方。
-      const a=Math.PI-v*Math.PI/6, b=a-Math.PI/6;
-      const [x1,y1]=polar(37,a), [x2,y2]=polar(37,b);
-      const wedge=`M48 48L${x1.toFixed(2)} ${y1.toFixed(2)}A37 37 0 0 0 ${x2.toFixed(2)} ${y2.toFixed(2)}Z`;
-      const spokes=Array.from({length:12},(_,i)=>{const [x,y]=polar(37,Math.PI-i*Math.PI/6);return `<line x1="48" y1="48" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}"/>`;}).join('');
-      return `<svg class="cr-diagram cr-house-wheel" viewBox="0 0 96 96" role="img" aria-label="第${v+1}宫扇区示意"><circle class="wheel-fill" cx="48" cy="48" r="37"/><path class="wheel-hit" d="${wedge}"/><circle class="wheel-ring" cx="48" cy="48" r="37"/><g class="wheel-spokes">${spokes}</g><circle class="wheel-center" cx="48" cy="48" r="3"/></svg>`;
-    }
-    if (k!==0) return '';
-    const common='<circle class="planet-body" cx="48" cy="48" r="19"/><path class="planet-shade" d="M30 43q18-11 36 0"/>';
-    const shapes=[
-      '<circle class="planet-body" cx="48" cy="48" r="18"/><g class="planet-rays">'+Array.from({length:8},(_,i)=>{const a=i*Math.PI/4,[x1,y1]=polar(25,a),[x2,y2]=polar(33,a);return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;}).join('')+'</g>',
-      '<path class="planet-moon" d="M59 28a21 21 0 1 0 0 40 16 16 0 1 1 0-40Z"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="13"/><path class="planet-orbit" d="M18 48a30 16 0 1 0 60 0a30 16 0 1 0-60 0Z"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="16"/><path class="planet-cross" d="M48 64v16M40 72h16"/>',
-      '<circle class="planet-body" cx="45" cy="51" r="15"/><path class="planet-arrow" d="M55 39l17-17m0 0v10m0-10H62"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="20"/><path class="planet-bands" d="M31 40q17 7 34 0M29 49q19 7 38 0M32 58q16 6 32 0"/>',
-      '<ellipse class="planet-ring" cx="48" cy="48" rx="31" ry="10"/><circle class="planet-body" cx="48" cy="48" r="16"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="17"/><ellipse class="planet-ring" cx="48" cy="48" rx="25" ry="10" transform="rotate(-28 48 48)"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="18"/><path class="planet-wave" d="M32 50q8-8 16 0t16 0"/>',
-      '<circle class="planet-body" cx="48" cy="48" r="11"/><path class="planet-orbit" d="M16 48a32 19 0 1 0 64 0a32 19 0 1 0-64 0Z"/>',
-      '<circle class="node-dot" cx="48" cy="48" r="7"/><path class="node-arrow" d="M28 67Q48 57 68 29M68 29l-2 11m2-11-11 2"/>',
-      '<circle class="node-dot" cx="48" cy="48" r="7"/><path class="node-arrow" d="M28 29Q48 39 68 67M68 67l-2-11m2 11-11-2"/>'
-    ];
-    return `<svg class="cr-diagram cr-planet" viewBox="0 0 96 96" role="img" aria-label="${lexicon[k][v].name}线描示意"><g>${shapes[v]||common}</g></svg>`;
-  }
   function wordGroups(item) {
-    const chips=words=>words.map(w=>`<span>${w}</span>`).join('');
-    const context=item.context.replace(/。(?=问)/g,'。<br>');
-    return `<div class="cr-words">
-      <div class="cr-primary"><b>先看</b>${chips(item.primary)}</div>
-      <section class="cr-context">${context}</section>
-      <div class="cr-secondary"><b>按需</b>${chips(item.words.filter(w=>!item.primary.includes(w)))}</div>
-    </div>`;
+    const extra=item.words.filter(w=>!item.primary.includes(w));
+    return `<details class="keywords"><summary aria-label="${item.primary.join('、')}，更多关键词">
+      <span class="keys">${item.primary.join('<i></i>')}</span>${chev}</summary>
+      <div class="more"><p class="note">${extra.map(w=>`<span>${w}</span>`).join(' · ')}</p></div></details>`;
   }
-  const wordHint='「先看」是选词建议，不代表命中率。问题越具体，越优先用贴合情境的词。';
+  const chev='<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  function fold(title,body) {
+    return `<details><summary>${title}${chev}</summary><div class="more">${body}</div></details>`;
+  }
   // 三骰只是阅读线索，不把随机组合写成确定预言。
   function reading(values) {
     const items=values.map((v,k)=>lexicon[k][v]);
     const info=M.astroGuide.read(...values);
-    return `<div class="cr-reading"><h3>${items.map(it=>it.name).join(' · ')}</h3>
-      <p>${wordHint}</p>
-      ${[2,0,1].map(k=>`<button type="button" data-read="${k}">
-        <b>${items[k].name}<small>${roles[k]} ›</small></b>
-        <span><b>${items[k].primary.join(' · ')}</b>${items[k].context}</span></button>`).join('')}
-      <h3>行星与星座</h3>
+    return `${[2,0,1].map(k=>`<button type="button" class="nav" data-read="${k}">
+        <b>${symbol(k,values[k])}${items[k].name}<small>${roles[k]}</small>${chev}</b>
+        <span class="note">${items[k].def.split('。')[0]}。</span></button>`).join('')}
+      <h3>组合含义</h3>
       ${info.badges.length?`<b class="cr-dignity">${info.badges.join(' · ')}</b>`:''}
-      <p>${info.note}</p>
+      <p>${items[2].name}指向${items[2].cue}。${info.note}</p>
       ${info.echo?`<h3>${info.echo.title} · 自然对应</h3><p>${info.echo.text}</p>`:''}
-      <h3>星座守护</h3><p>${info.ruler}</p><h3>宫位轴线</h3><p>${info.axis}</p></div>`;
+      <h3>星座守护</h3><p>${info.ruler}</p><h3>宫位轴线</h3><p>${info.axis}</p>`;
   }
   function symbol(k, v) {
     return k === 2 ? '<span class="cr-number" aria-hidden="true">'+(v+1)+'</span>' :
@@ -931,56 +1028,67 @@
   function dictionary(root, values, hasRoll) {
     const get = s => root.querySelector(s), book = get('.cr-book'), panel = get('.cr-scroll');
     const selected = [0,0,0];
-    let group=0, source, offset, advanced=false;
-    const guide=get('.cr-guide');
-    const glossary=get('.cr-glossary');
-    glossary.innerHTML='<summary>占星基础</summary>'+M.astroGuide.terms.map(t=>
-      `<details><summary>${t.title}</summary><p>${t.body}</p></details>`).join('');
-    glossary.ontoggle=()=>{if(glossary.open)guide.open=false;};
-    guide.ontoggle=()=>{if(guide.open)glossary.open=false;};
-    function show(k, v, keepPosition=false) {
-      glossary.open=false;
+    let group=0, source, offset;
+    const guide=get('.cr-guide'), guideBtn=get('.cr-guide-btn'), glossary=get('.cr-glossary');
+    function sheet(dialog,title,body) {
+      dialog.setAttribute('aria-label',title);
+      dialog.innerHTML=`<div class="row"><b>${title}</b><button type="button" aria-label="关闭" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+        </button></div><div class="sheetbody">${body}</div>`;
+      dialog.showModal();
+      dialog.scrollTop=0;
+    }
+    guideBtn.onclick=()=>sheet(guide,guideBtn.textContent,hasRoll()?reading(values):
+      `<h3>先看领域，再看动力和方式</h3>
+       <p>宫位对应生活领域，行星代表推动事情的动力，星座描述这种动力的表达方式。</p>
+       <h3>读骰示例 · 水星 × 白羊座 × 第七宫</h3>
+       <p>第七宫代表一对一关系，水星代表沟通，白羊座的表达直接、迅速。</p>
+       <p>谈合伙分工时，这组符号可以理解为双方当面说明各自的职责。放在客户沟通中，则可能是说得太快，漏掉了重要条件。</p>`);
+    function show(k,v) {
       group=k; selected[k]=v;
-      const item=lexicon[k][v];
+      const item=lexicon[k][v], other=lexicon[k][item.pair];
       const hit = hasRoll() && values[k] === v;
-      get('.cr-home').hidden = !hasRoll() || hit;
+      const mark=hit?'<span class="stamp">本次</span>':hasRoll()?'<button type="button" class="cr-home link">回本次</button>':'';
       book.querySelectorAll('[data-group]').forEach((b,i)=>b.setAttribute('aria-pressed',String(k===i)));
       get('.cr-symbols').innerHTML = lexicon[k].map((it,i)=>
         `<button type="button" data-meaning="${i}" aria-pressed="${i===v}">${symbol(k,i)}${it.name}</button>`).join('');
-       get('.cr-definition').innerHTML = `<div class="cr-term"><div class="cr-term-visual">${illustration(k,v)}</div><div class="cr-term-copy">${symbol(k,v)}<h2>${item.name}</h2><span>${item.cue}</span>${hit?'<small>本次</small>':''}</div></div>
+      get('.cr-definition').innerHTML = `<h1>${item.name}<span class="sub">${item.cue}</span>${mark}</h1>
         ${wordGroups(item)}
-        <p class="cr-plain">${item.plain}</p>
-        <div class="cr-level">${['入门','进阶'].map((t,i)=>`<button type="button" data-level="${i}" aria-pressed="${advanced===!!i}">${t}</button>`).join('')}</div>
-        <div ${advanced?'hidden':''}><p>${item.meaning}</p>
-          <h3>日常情境</h3><p>${item.example}</p>
-          <h3>另一面</h3><p>${item.shadow}</p></div>
-        <div ${advanced?'':'hidden'}><p class="cr-tech">${item.tech}</p>
-          <h3>解读线索</h3><p>${item.focus}</p>
-          <h3>容易混淆</h3><p>${item.contrast}</p>
-          <button type="button" class="cr-pair" data-pair="${item.pair}">对照 · ${lexicon[k][item.pair].name} →</button></div>`;
-      if(!keepPosition) book.scrollTop=0;
+        <p class="definition">${item.def}</p>
+        <button type="button" class="facts" aria-label="${item.tech}，查看占星基础" aria-haspopup="dialog"><span>${item.tech}</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.2" stroke-width="2"/></svg></button>
+        ${fold('常见表现',`<p>${item.example}</p>`)}
+        ${fold(`与${other.name}的区别`,`<p>${item.name}侧重${item.cue}，${other.name}侧重${other.cue}。</p>
+          <p class="note">${other.def}</p><button type="button" class="pair" data-pair="${item.pair}">查看${other.name}${chev}</button>`)}`;
+      book.scrollTop=0;
     }
+    get('.cr-definition').addEventListener('toggle',e=>{
+      const detail=e.target;
+      if(!detail.matches('details[open]:not(.keywords)')) return;
+      const rect=detail.getBoundingClientRect(), viewport=book.getBoundingClientRect();
+      const gap=rect.bottom-viewport.bottom+14;
+      if(gap>0) book.scrollTop+=Math.max(0,Math.min(gap,rect.top-viewport.top));
+    },true);
     book.onclick=e=>{
-      const tab=e.target.closest('[data-group]'), btn=e.target.closest('[data-meaning]');
-      const level=e.target.closest('[data-level]'), pair=e.target.closest('[data-pair]'), read=e.target.closest('[data-read]');
-      if(level) {
-        advanced=level.dataset.level==='1'; show(group,selected[group],true);
-        get('.cr-level [aria-pressed=true]').focus({preventScroll:true});
+      if(e.target.matches('dialog')) {
+        const rect=e.target.getBoundingClientRect();
+        if(e.clientY<rect.top || e.clientX<rect.left || e.clientX>rect.right) e.target.close();
+        return;
       }
-      if(pair) {
-        show(group,+pair.dataset.pair);get('.cr-term').scrollIntoView({block:'nearest'});
-      }
-      if(read) {
-        guide.open=false; const k=+read.dataset.read; show(k,values[k]);
-      }
-      if(tab) { guide.open=false; const k=+tab.dataset.group; show(k,selected[k]); }
-      if(btn) {
-        guide.open=false;
-        show(group,+btn.dataset.meaning);
-        get('.cr-symbols [aria-pressed=true]').focus({preventScroll:true});
-      }
+      const btn=e.target.closest('button');
+      if(!btn) return;
+      if(btn.matches('.row button')) return btn.closest('dialog').close();
+      if(btn.matches('.facts')) return sheet(glossary,'占星基础',M.astroGuide.terms.map(t=>fold(t.title,`<p>${t.body}</p>`)).join(''));
+      const data=btn.dataset;
+      if(data.group!==undefined) return show(+data.group,selected[+data.group]);
+      if(data.read!==undefined) {
+        guide.close(); show(+data.read,values[+data.read]);
+      } else if(data.pair!==undefined) show(group,+data.pair);
+      else if(data.meaning!==undefined) show(group,+data.meaning);
+      else if(btn.matches('.cr-home')) show(group,values[group]);
+      else return;
+      get('.cr-symbols [aria-pressed=true]').focus({preventScroll:true});
     };
-    get('.cr-home').onclick=()=>{guide.open=false;show(group,values[group]);get('.cr-symbols [aria-pressed=true]').focus({preventScroll:true});};
     function open(k, btn, explain=false) {
       if (root.getAttribute('aria-busy')==='true') return;
       source=btn; offset=panel.scrollTop;
@@ -989,15 +1097,11 @@
       root.classList.add('is-book');
       get('.cr-colors').hidden=true;
       get('.lib-title').textContent='星骰词典';
-      guide.innerHTML=`<summary>${hasRoll()?'本次三骰联读':'读骰入门'}</summary>`+(hasRoll()?reading(values):
-        `<div class="cr-reading"><h3>先看领域，再看动力和方式</h3>
-          <p>宫位说事情发生在哪里，行星说什么在推动它，星座说它如何表现。${wordHint}</p>
-          <h3>同一投 · 水星 × 白羊座 × 第七宫</h3>
-          <p>问「怎么跟合伙人谈分工？」第七宫取合伙，水星取提问，白羊座取率直。可以直接问「谁负责验收？」</p>
-          <p>换成「客户为什么理解错了？」第七宫取客户，水星看措辞，白羊座看说得太快时，有没有漏讲条件。</p></div>`);
-      guide.open=explain;
+      guideBtn.hidden=false;
+      guideBtn.textContent=hasRoll()?'本次联读':'读骰入门';
       show(k,selected[k]);
-      get(explain?'.cr-guide summary':'[data-group="'+k+'"]').focus({preventScroll:true});
+      (explain?guideBtn:get(`[data-group="${k}"]`)).focus({preventScroll:true});
+      if(explain) guideBtn.click();
     }
     get('.cr-result').onclick=e=>{
       const btn=e.target.closest('[data-lookup]');
@@ -1006,11 +1110,16 @@
       if(help) open(0,help,true);
     };
     get('.cr-lookup').onclick=e=>open(0,e.currentTarget);
-    return ()=>{
+    return (all=false)=>{
       if(book.hidden) return false;
+      const active=book.querySelector('dialog[open]');
+      if(active) {
+        active.close();
+        if(!all) return true;
+      }
       book.hidden=true; panel.hidden=false;
       root.classList.remove('is-book');
-      get('.cr-colors').hidden=false; get('.cr-home').hidden=true;
+      get('.cr-colors').hidden=false; guideBtn.hidden=true;
       get('.lib-title').textContent='星骰'; panel.scrollTop=offset;
       if(source && source.isConnected && root.closest('.is-active')) source.focus({preventScroll:true});
       return true;
@@ -1036,7 +1145,7 @@
       else {
         root.innerHTML = `<div class="lib-head">
           <button type="button" class="btn-mini cr-back">‹ 返回</button><div class="lib-title">星骰</div>
-          <button type="button" class="btn-mini cr-home" hidden>看本次</button>
+          <button type="button" class="btn-mini cr-guide-btn" aria-haspopup="dialog" hidden>读骰入门</button>
           <button type="button" class="btn-mini cr-colors" aria-controls="cr-palette" aria-expanded="false">调色</button></div>
           <div class="cr-scroll"><div class="cr-body">
             <button type="button" class="cr-sky" aria-label="轻点收骰，快速滑动直接投掷">
@@ -1047,12 +1156,11 @@
             <div id="cr-palette" hidden></div>
           </div></div>
           <div class="cr-book" hidden><div class="cr-book-inner">
-            <div class="cr-guides"><details class="cr-guide"></details><details class="cr-glossary"></details></div>
             <div class="cr-index"><div class="cr-groups" role="group" aria-label="符号分类">
-              ${roles.map((r,i)=>`<button type="button" data-group="${i}">${labels[i]}<small>${r}</small></button>`).join('')}
+              ${roles.map((_,i)=>`<button type="button" data-group="${i}">${labels[i]}</button>`).join('')}
             </div><div class="cr-symbols" role="group" aria-label="选择符号"></div></div>
             <article class="cr-definition" aria-live="polite"></article>
-          </div></div>
+          </div><dialog class="cr-guide"></dialog><dialog class="cr-glossary"></dialog></div>
           <div class="cr-bar"><div class="cr-bar-inner">
             <button type="button" class="cr-shot" title="截图" aria-label="截图 · 存成一张图">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 18.4a1.9 1.9 0 0 1-1.9 1.9H3.9A1.9 1.9 0 0 1 2 18.4V8.7a1.9 1.9 0 0 1 1.9-1.9h3.4l1.7-2.6h6l1.7 2.6h3.4A1.9 1.9 0 0 1 22 8.7z"/><circle cx="12" cy="13.2" r="3.6"/></svg>
@@ -1272,7 +1380,7 @@
         settle();
       }
       M.sounds?.stop(yao ? 'zhouyi' : 'star-dice');
-      if (!yao && !keepDraft) back();
+      if (!yao && !keepDraft && !closeBook?.(true)) back();
     }
     return yao ? {init,render,roll,stop} : {init,render,roll,stop,back,shot};
   }

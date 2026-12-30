@@ -1,6 +1,7 @@
 // NODE_PATH=... CHROMIUM=... [SHOT_DIR=...] node test/浏览器-星骰交互.js
 'use strict';
 const {chromium}=require('playwright-core'), assert=require('node:assert/strict');
+const {verifyEntries,currentTitle}=require('./星骰词典断言');
 const path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('node:url');
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
@@ -49,31 +50,32 @@ const path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('n
   assert(state.notes.length>=4 && state.notes.every(([count,l,r])=>count===2&&l>0&&r>0));assert(!state.said.includes('star-dice-audio'));
   console.log('轻点 + 甩掷：',state.casts.map(c=>[c.frames,c.events]),'Web Audio 双声道触发',state.notes.length);
   assert.deepEqual(await p.locator('.cr-trio strong').allTextContents(),['北交点','射手座','第十二宫']);
-  await click('.cr-explain');assert(await p.isVisible('.cr-reading'));await snap('guide');await click('[data-read="2"]');
-  assert.equal(await p.textContent('.cr-term h2'),'第十二宫');await click('[data-level="1"]');await snap('advanced');
-  await click('.cr-pair');assert.equal(await p.textContent('.cr-term h2'),'第六宫');await click('.cr-home');
-  assert.equal(await p.textContent('.cr-term h2'),'第十二宫');
-  const check=async name=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#crystal-dice,.cr-book,.cr-scroll,.cr-definition,.cr-symbols,.cr-level,.cr-trio,.cr-reading,#cr-palette,#crystal-dice button')].filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.clientWidth,e.scrollWidth])),[],name);
+  await click('.cr-explain');assert(await p.isVisible('dialog.cr-guide[open]'));await snap('guide');await click('[data-read="2"]');
+  assert(!await p.isVisible('.cr-guide'));assert.equal(await currentTitle(p),'第十二宫');
+  await click('.cr-definition details:has([data-pair]) summary');await snap('contrast');
+  await click('.cr-definition .pair');assert.equal(await currentTitle(p),'第六宫');
+  assert.equal(await p.innerText('.cr-definition h1 .cr-home'),'回本次');await click('.cr-home');
+  assert.equal(await currentTitle(p),'第十二宫');
+  const check=async name=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#crystal-dice,.cr-book,.cr-scroll,.cr-book-inner,.cr-definition,.cr-symbols,.cr-definition details,.cr-trio,.cr-book dialog,.cr-book .sheetbody,#cr-palette,#crystal-dice button')].filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>[e.className,e.clientWidth,e.scrollWidth])),[],name);
+  const touch=async name=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('.cr-book button,.cr-book summary,.cr-guide-btn')]
+    .filter(e=>e.getClientRects().length && (e.offsetWidth<44 || e.offsetHeight<44))
+    .map(e=>[e.className,e.textContent.trim().slice(0,12),e.offsetWidth,e.offsetHeight])),[],name+'：触区至少 44px');
   const widths=[[320,568],[360,740],[390,844],[568,320],[768,1024],[1280,720]];
   for(const [width,height] of widths){await p.setViewportSize({width,height});await check('词典 '+width);await click('.cr-back');await check('主页 '+width);await click('.cr-colors');await check('调色 '+width);await click('.cr-back');await click('.cr-lookup');}
-  await p.setViewportSize({width:390,height:844});
-  const count=await p.evaluate(()=>{
-    let hits=0;
-    for(let k=0;k<3;k++){
-      document.querySelector(`[data-group="${k}"]`).click();
-      for(let v=0;v<12;v++){
-        document.querySelector(`[data-meaning="${v}"]`).click();
-        const entry=MoKa.diceLexicon[k][v];
-        for(let i=0;i<2;i++){
-          document.querySelector(`[data-level="${i}"]`).click();
-          const art=document.querySelector('.cr-definition');
-          if(art.querySelector('h2').innerText===entry.name && art.innerText.includes(i?entry.contrast:entry.example) &&
-             art.querySelectorAll('.cr-words span').length===10 && art.querySelectorAll('.cr-primary span').length===3 &&
-             art.querySelectorAll('.cr-secondary span').length===7 && art.querySelector('.cr-context')?.textContent.trim()) hits++;
-        }
-      }
-    }return hits;
-  });assert.equal(count,72);await click('.cr-back');await click('.cr-colors');
+  await p.setViewportSize({width:320,height:568});
+  await verifyEntries(p);
+  await click('.cr-guide-btn');await check('联读 320');await touch('联读 320');
+  assert(await p.locator('.cr-guide [data-read]').first().evaluate(e=>{
+    const r=e.getBoundingClientRect();return r.height>0 && r.top<innerHeight && r.bottom>0;
+  }),'联读首项进入视口');
+  await click('.cr-guide [data-read="1"]');assert.equal(await currentTitle(p),'射手座');
+  await click('[data-meaning="7"]');await click('.cr-definition .keywords summary');
+  await click('.cr-definition details:has([data-pair]) summary');
+  await check('词条展开 320');await touch('词条展开 320');
+  await click('.cr-definition .facts');await check('占星基础 320');await touch('占星基础 320');
+  await click('.cr-glossary .row button');await click('.cr-home');
+  assert.equal(await currentTitle(p),'射手座');
+  await p.setViewportSize({width:390,height:844});await click('.cr-back');await click('.cr-colors');
    await click('[data-pane="finishes"]');
    const hashes=[];for(const name of ['prism','pearl','agate','gilt','nebula','frost']){
     await click(`[data-finish="${name}"]`);hashes.push(await p.locator('.cr-sky canvas').first().evaluate(e=>e.toDataURL()));
@@ -101,7 +103,14 @@ const path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('n
   await p.emulateMedia({reducedMotion:'reduce'});await p.evaluate(()=>{MoKa.app.gotoScene('dice');document.documentElement.dataset.uiTheme='light';window.n=0;MoKa.random.int=()=>[4,0,0][n++%3];});
   await p.tap('.cr-sky');assert.equal(await p.evaluate(()=>n),0);await p.tap('.cr-sky');assert.equal(await p.evaluate(()=>n),3);
   await click('.cr-explain');assert.match(await p.textContent('.cr-guide'),/入庙/);assert.match(await p.textContent('.cr-guide'),/三项呼应/);await snap('echo');
-  await click('.cr-glossary>summary');assert.equal(await p.locator('.cr-glossary details').count(),21);await snap('terms');
-  assert.deepEqual(errors,[]);console.log('36 词条双层与对照、六视口、六材质、撤销/取消/保存/重启、30 词截图及停声通过');
+  await click('.cr-guide [data-read="0"]');assert.equal(await currentTitle(p),'火星');
+  await click('.cr-definition .facts');assert.match(await p.innerText('.cr-glossary[open] .row'),/占星基础/);
+  assert.equal(await p.locator('.cr-glossary details').count(),21);await snap('terms');
+  assert(await p.evaluate(()=>[...document.querySelectorAll('.cr-glossary details')].every((d,i)=>{
+    const t=MoKa.astroGuide.terms[i],summary=d.querySelector('summary');summary.click();
+    return d.open && summary.innerText.trim()===t.title && d.querySelector('.more').offsetHeight && d.innerText.includes(t.body);
+  })),'占星基础 21 条皆可展开阅读');
+  await p.evaluate(()=>MoKa.app.back());assert(!await p.isVisible('.cr-glossary'));assert.equal(await currentTitle(p),'火星');
+  assert.deepEqual(errors,[]);console.log('36 词条三主七辅与辨析、联读与占星基础、六视口、六材质、撤销/取消/保存/重启、30 词截图及停声通过');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
