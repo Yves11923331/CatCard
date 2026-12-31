@@ -152,7 +152,9 @@
     if (h2) h2.setAttribute('points', poly(3, 92, Math.PI / 2));
   })();
 
-  var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+  // 同一轮样式更新启动描线、收拢和出牌，不另加定时等待。
+  el.classList.add('is-ready');
+  var t0 = now();
   var wanted = false, gone = false;
 
   function now() {
@@ -181,6 +183,11 @@
     if (left > 0) setTimeout(fade, left);
     else fade();
   }
+
+  // Start the business app only after the final logo animation has landed.
+  // Keep the full splash visible while initialization completes and bootReveal
+  // performs its ordinary handoff; no blank gap or shortened visual sequence.
+  setTimeout(function () { window.dispatchEvent(new Event('moka:splash-init')); }, 2650);
 
   window.MoKaSplash = {
     hide: hide,

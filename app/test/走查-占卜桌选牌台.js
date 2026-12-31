@@ -410,7 +410,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 (async function () {
   console.log('\n【11】选牌台：主页面加载扇形布局和手势模块');
   const css = fs.readFileSync(path.join(WWW, 'css/v3.css'), 'utf8');
-  const scripts = [...doc.scripts].map(el => el.src);
+  const scripts = [...doc.querySelectorAll('script[src],script[type="text/x-catcard-deferred"][src]')].map(el => el.src);
   const fanIndex = scripts.findIndex(src => src.includes('/js/fan.js'));
   ok(fanIndex >= 0 && fanIndex < scripts.findIndex(src => src.includes('/js/scenes/table.js')), '扇形模块在牌桌前加载');
   ok(!!doc.querySelector('link[rel="stylesheet"][href*="css/fan.css"]'), '加载扇形样式');

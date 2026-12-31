@@ -320,7 +320,7 @@ def validate():
         err('index.html', '找不到')
     else:
         html = read(INDEX)
-        tags = re.findall(r'<script src="([^"]+)"', html)
+        tags = re.findall(r'<script(?: type="text/x-catcard-deferred")? src="([^"]+)"', html)
         if 'js/builtin-decks.js' not in tags:
             err('index.html', '没有引 <script src="js/builtin-decks.js">')
         elif tags.index('js/data.js') < tags.index('js/builtin-decks.js'):

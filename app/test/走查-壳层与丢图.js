@@ -142,7 +142,7 @@ function group(name) { console.log('\n== ' + name); }
     const setjs = fs.readFileSync(path.join(ROOT, 'js/scenes/settings.js'), 'utf8');
     // ★ 构建号是「装的是哪一次」的唯一指纹：这里钉死，换包忘了同步就红。
     //   （这条原来在 走查-卢恩牌组.js 里，2026-09-20 那份删掉后搬到这里，跟着构建号走。）
-    ok(/const BUILD = '426'/.test(setjs), '设置页显示构建号 BUILD = 426');
+    ok(/const BUILD = '428'/.test(setjs), '设置页显示构建号 BUILD = 428');
     /* ★★ 2026-10-05 修「关键词太长时文字冲出底色 / 块向右偏」的真凶 —— 钉在壳层上：
        Android WebView 的 **Minimum font size 默认 8px**。牌义弹窗里那张牌只有 --card-w:66px，
        关键词字号算下来才 4.89px → 被强制抬到 8px（1.64 倍）→ 文字比盒子宽，nowrap 又不让折
@@ -156,7 +156,7 @@ function group(name) { console.log('\n== ' + name); }
       '★ WebView 不跟随系统字体缩放（版面才稳定）');
     /* ★ 2026-10-25：279 出包时这条正则漏改（settings.js 已是 2.2.7），走查红 1 条。
        它是"同步点"，换版本时**正则和文案都要改**，查构建号.py 只扫文案、扫不到正则。 */
-    ok(/const VERSION = '3\.6\.6'/.test(setjs), '版本名 3.6.6（构建号只增不减）');
+    ok(/const VERSION = '3\.6\.8'/.test(setjs), '版本名 3.6.8（构建号只增不减）');
     ok(/<span>构建<\/span>/.test(setjs), '「关于」里真的有「构建」这一行');
     /* ★★ 2026-10-12（用户：「只写在项目记录里，似乎还不够」）：抽屉底部那处**写死的版本号**
        是典型漏网 —— index.html 里原本躺着「猫卡 2.1.0 · 239」，构建号滚到 241 它也不动
@@ -378,8 +378,8 @@ function group(name) { console.log('\n== ' + name); }
       '★★ bootReveal() 在 init 末尾调用（init 跑完、DOM 是最终形态才放行）');
     ok(/__bootArmed/.test(rawHtml) && /__bootArmed/.test(appjs),
       '★★ 2s 硬兜底与 init 用 __bootArmed 对齐（否则慢设备会被兜底提前放行成半成品）');
-    ok(/setTimeout\(\s*unboot\s*,\s*8000\s*\)/.test(rawHtml),
-      '★★ 8s 总兜底在（init 挂起时唯一的出口 —— 没有它就永远白屏，2026-10-19 自查发现）');
+    ok(/setTimeout\(function\s*\(\s*\)\s*\{\s*if\s*\(!window\.__catcardDeferredBoot\)\s*unboot\(\);\s*\},\s*12000\s*\)/.test(rawHtml),
+      '★★ 普通启动保留总兜底；隔离测试延至 12s，不能遮断动画');
     ok(/function\s+prewarmStrip/.test(appjs), '★ 牌堆栏背景图预热在（下半屏那几张牌背图）');
   })();
 

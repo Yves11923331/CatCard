@@ -43,14 +43,16 @@
     (function () {
       var html = document.documentElement, dark = false;
       function unboot() { try { html.classList.remove('booting'); html.style.backgroundColor = ''; } catch (e) {} }
+      /* 隔离测试版：启动脚本留到法阵退场，2s 常规兜底不能提前透出空舞台。 */
+      window.__catcardDeferredBoot = true;
       try {
         var t = localStorage.getItem('moka.theme');
         dark = (t === 'dark');
         html.setAttribute('data-ui-theme', dark ? 'dark' : 'light');
       } catch (e) {}
       try { html.style.backgroundColor = dark ? '#14171a' : '#fafbfc'; } catch (e) {}
-      setTimeout(function () { if (!window.__bootArmed) unboot(); }, 2000);
-      setTimeout(unboot, 8000);
+        setTimeout(function () { if (!window.__bootArmed && !window.__catcardDeferredBoot) unboot(); }, 2000);
+        setTimeout(function () { if (!window.__catcardDeferredBoot) unboot(); }, 12000);
     })();
   </script>
 </head>
@@ -65,11 +67,9 @@
     <div class="sp-glow"></div>
     <div class="sp-sky"></div>
 
-    <!-- 四层星盘。刻度 / 地支 / 罗马数字 / 弧段由 js/splash.js 现场生成 -->
+    <!-- 三个旋转组各用同一坐标系的独立 SVG，中心和叠放顺序不变。 -->
     <div class="sp-orrery">
-      <svg viewBox="0 0 400 400" aria-hidden="true">
-
-        <g class="sp-rot outer">
+        <svg class="sp-rot outer" viewBox="0 0 400 400" aria-hidden="true">
           <circle class="sp-dr" cx="200" cy="200" r="186" pathLength="100" style="animation-delay:.05s"/>
           <circle class="sp-dr" cx="200" cy="200" r="180" pathLength="100" stroke-dasharray=".4 2.2"
                   style="animation-delay:.18s;opacity:.55"/>
@@ -77,17 +77,17 @@
           <g class="sp-tick fine" id="spTickFine"></g>
           <g class="sp-romans" id="spRomans"></g>
           <g class="sp-arcs" id="spArcs"></g>
-        </g>
+        </svg>
 
-        <g class="sp-rot mid">
+        <svg class="sp-rot mid" viewBox="0 0 400 400" aria-hidden="true">
           <circle class="sp-dr" cx="200" cy="200" r="156" pathLength="100" stroke-dasharray="2 3"
                   style="animation-delay:.24s;opacity:.5"/>
           <circle class="sp-dr" cx="200" cy="200" r="148" pathLength="100" style="animation-delay:.30s"/>
           <g class="sp-ray" id="spRays"></g>
           <g class="sp-zodiac" id="spZodiac"></g>
-        </g>
+        </svg>
 
-        <g class="sp-rot inner">
+        <svg class="sp-rot inner" viewBox="0 0 400 400" aria-hidden="true">
           <circle class="sp-dr" cx="200" cy="200" r="108" pathLength="100" style="animation-delay:.60s"/>
           <g class="sp-tick" id="spTickInner"></g>
           <g class="sp-ray" id="spDiag"></g>
@@ -98,8 +98,7 @@
           <circle class="sp-dr" cx="200" cy="200" r="20" pathLength="100" style="animation-delay:1.04s"/>
           <circle cx="200" cy="200" r="3.2" class="sp-dot" style="animation-delay:1.12s"/>
           <circle cx="200" cy="200" r="1.2" class="sp-dot" style="animation-delay:1.18s"/>
-        </g>
-      </svg>
+        </svg>
     </div>
 
     <!-- 从法阵中心长出来的一张牌：墨色牌背 → 白纸牌面 -->
@@ -487,7 +486,8 @@
 
   <div id="toast" class="toast is-hidden" role="status" aria-atomic="true"></div>
 
-  <!-- 星骰 C「星芒余韵」、牌桌拟音、周易 A 短版。预加载本地声源，无需跨文件 fetch。 -->
+  <!-- 星骰 C「星芒余韵」、牌桌拟音、周易 A 短版；测试版在法阵后再请求声源。 -->
+  <template id="splash-audio">
   <audio id="star-dice-audio" preload="auto" src="assets/audio/star-dice.mp3"></audio>
   <audio id="deal-audio" preload="auto" src="assets/audio/deal.mp3"></audio>
   <audio id="deal-2-audio" preload="auto" src="assets/audio/deal-2.mp3"></audio>
@@ -499,49 +499,51 @@
   <audio id="undo-audio" preload="none" src="assets/audio/undo.mp3"></audio>
   <audio id="shuffle-audio" preload="auto" src="assets/audio/shuffle.mp3"></audio>
   <audio id="zhouyi-audio" preload="auto" src="assets/audio/zhouyi-dice.mp3"></audio>
+  </template>
 
-  <link rel="stylesheet" href="css/cropper.min.css">
-  <script src="js/idb.js"></script>
+  <!-- 第二轮启动版：自定义脚本类型不发起请求，动画后按源顺序启动。 -->
+  <link rel="stylesheet" data-catcard-src="css/cropper.min.css">
+  <script type="text/x-catcard-deferred" src="js/idb.js"></script>
   <!-- 内置牌组注册表：由 app/decks/*.json 生成，**必须**排在 data.js 前面 -->
-  <script src="js/builtin-decks.js"></script>
-  <script src="js/builtin-lots.js"></script>
-  <script src="js/builtin-asks.js"></script>
+  <script type="text/x-catcard-deferred" src="js/builtin-decks.js"></script>
+  <script type="text/x-catcard-deferred" src="js/builtin-lots.js"></script>
+  <script type="text/x-catcard-deferred" src="js/builtin-asks.js"></script>
   <!-- 全 App 唯一的随机源（crypto.getRandomValues）：必须排在 data.js 前面 -->
-  <script src="js/random.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/jszip.min.js"></script>
-  <script src="js/io.js"></script>
-  <script src="js/originals-v1.js"></script>
-  <script src="js/shop-snapshot.js"></script>
-  <script src="js/shop-media.js"></script>
-  <script src="js/shop.js"></script>
+  <script type="text/x-catcard-deferred" src="js/random.js"></script>
+  <script type="text/x-catcard-deferred" src="js/data.js"></script>
+  <script type="text/x-catcard-deferred" src="js/ui.js"></script>
+  <script type="text/x-catcard-deferred" src="js/jszip.min.js"></script>
+  <script type="text/x-catcard-deferred" src="js/io.js"></script>
+  <script type="text/x-catcard-deferred" src="js/originals-v1.js"></script>
+  <script type="text/x-catcard-deferred" src="js/shop-snapshot.js"></script>
+  <script type="text/x-catcard-deferred" src="js/shop-media.js"></script>
+  <script type="text/x-catcard-deferred" src="js/shop.js"></script>
   <!-- 签文截图（抽签页相机键）：Canvas 2D 重画成 1080 宽的 PNG，落地走 io.saveImageFile -->
-  <script src="js/lot-shot.js"></script>
-  <script src="js/cropper.min.js"></script>
-  <script src="js/imagecrop.js"></script>
-  <script src="js/velvet.js"></script>
-  <script src="js/sounds.js"></script>
-  <script src="js/fan.js"></script>
-  <script src="js/viewer.js"></script>
-  <script src="js/gesture-guide.js"></script>
-  <script src="js/scenes/table.js"></script>
-  <script src="js/scenes/zhouyi-table.js"></script>
-  <script src="js/scenes/library.js"></script>
-  <script src="js/scenes/editor.js"></script>
-  <script src="js/scenes/settings.js"></script>
-  <script src="js/scenes/lots.js"></script>
-  <script src="js/dice-lexicon.js"></script>
-  <script src="js/astro-guide.js"></script>
-  <script src="js/dice-shot.js"></script>
-  <script src="js/dice-motion.js"></script>
-  <script src="js/scenes/dice.js"></script>
-  <script src="js/scenes/chat.js"></script>
-  <script src="js/scenes/zhouyi.js"></script>
-  <script src="js/app.js"></script>
-  <!-- 启动页退场控制（只等 bootReveal 一声令下，自己最多挡 3s） -->
+  <script type="text/x-catcard-deferred" src="js/lot-shot.js"></script>
+  <script type="text/x-catcard-deferred" src="js/cropper.min.js"></script>
+  <script type="text/x-catcard-deferred" src="js/imagecrop.js"></script>
+  <script type="text/x-catcard-deferred" src="js/velvet.js"></script>
+  <script type="text/x-catcard-deferred" src="js/sounds.js"></script>
+  <script type="text/x-catcard-deferred" src="js/fan.js"></script>
+  <script type="text/x-catcard-deferred" src="js/viewer.js"></script>
+  <script type="text/x-catcard-deferred" src="js/gesture-guide.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/table.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/zhouyi-table.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/library.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/editor.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/settings.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/lots.js"></script>
+  <script type="text/x-catcard-deferred" src="js/dice-lexicon.js"></script>
+  <script type="text/x-catcard-deferred" src="js/astro-guide.js"></script>
+  <script type="text/x-catcard-deferred" src="js/dice-shot.js"></script>
+  <script type="text/x-catcard-deferred" src="js/dice-motion.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/dice.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/chat.js"></script>
+  <script type="text/x-catcard-deferred" src="js/scenes/zhouyi.js"></script>
+  <script type="text/x-catcard-deferred" src="js/app.js"></script>
+  <!-- 生成完整法阵后同时起播；退场等 bootReveal，另有 8.5s 兜底。 -->
   <script src="js/splash.js"></script>
-  <script>
+  <script type="text/x-catcard-deferred">
     // 调试: 把未捕获错误显示在页面上(方便真机排查)
     window.addEventListener('error', function (ev) {
       try {
@@ -571,7 +573,7 @@
       } catch (e4) {}
     });
   </script>
-  <script>
+  <script type="text/x-catcard-deferred">
     // 独立 App：系统返回键由原生 MainActivity.onBackPressed 调 window.catcardBack()
     // 返回 true = "我关掉了一个浮层"，原生就不退出应用
     (function () {
@@ -630,6 +632,50 @@
       window.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && (e.repeat || closeTopmost())) e.preventDefault();
       });
+    })();
+  </script>
+  <script>
+    (function () {
+      var sources = Array.prototype.slice.call(document.querySelectorAll('script[type="text/x-catcard-deferred"]'));
+      var audioTemplate = document.getElementById('splash-audio');
+      var started = false;
+      function startApp() {
+        if (started) return;
+        started = true;
+        var lazyStyle = document.querySelector('link[data-catcard-src]');
+        if (lazyStyle) { lazyStyle.href = lazyStyle.getAttribute('data-catcard-src'); lazyStyle.removeAttribute('data-catcard-src'); }
+        if (audioTemplate) {
+          var audio = audioTemplate.content.cloneNode(true);
+          audioTemplate.parentNode.removeChild(audioTemplate);
+          document.body.appendChild(audio);
+        }
+        var at = 0;
+        function next() {
+          if (at >= sources.length) return;
+          var source = sources[at++], script = document.createElement('script');
+          var parent = source.parentNode;
+          var url = source.getAttribute('src');
+          var inline = source.textContent;
+          parent.replaceChild(script, source);
+          script.async = false;
+          script.onload = next;
+          script.onerror = next;
+          if (url) script.src = url;
+          else { script.textContent = inline; next(); }
+        }
+        next();
+      }
+      window.__catcardStartApp = startApp;
+      // Test build: wait for the complete artwork before initializing any business
+      // modules. The hard watchdog still prevents a permanent splash on failure.
+      var watchdog = setTimeout(function () {
+        startApp();
+        setTimeout(function () {
+          try { document.documentElement.classList.remove('booting');
+            document.documentElement.style.backgroundColor = ''; } catch (_) {}
+        }, 0);
+      }, 12000);
+      window.addEventListener('moka:splash-init', function () { startApp(); }, {once: true});
     })();
   </script>
 </body>

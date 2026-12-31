@@ -7,7 +7,7 @@
  * 五条硬规矩：
  *   1. 只用黑白灰 + 中性墨色（星盘取暖灰，不是新配色 —— 颜色留给牌面）；
  *   2. 尺寸按 --fx（法阵直径）/ --sd-w（牌宽）走，任何机型等比；
- *   3. 只动 transform / opacity（合成层动画），低端机也不掉帧；
+ *   3. 整体缩放与各圈旋转用 transform；逐笔描线仍由 SVG 绘制；
  *   4. ★ 全层不用 box-shadow（用户：「阴影太容易显脏」）。
  *      层次只靠：1px 边线 / 内框 hairline / 受光边（mask 渐变）/ 纸面渐变；
  *   5. 法阵里一百多个元素由 js/splash.js 现场生成（刻度、地支、罗马数字、弧段），
@@ -54,6 +54,8 @@
   will-change: opacity;
   -webkit-user-select: none; user-select: none;
 }
+/* HTML 骨架先于脚本到达，等刻度等全部挂好再共用同一起点。 */
+#splash:not(.is-ready) * { animation-play-state: paused; }
 #splash.is-out { opacity: 0; }
 
 html[data-ui-theme="dark"] #splash {
@@ -114,9 +116,13 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   86%  { transform: rotate(2deg) scale(.42); opacity: .9; }
   100% { transform: rotate(0) scale(.08); opacity: 0; }
 }
-.sp-orrery svg { width: 100%; height: 100%; display: block; overflow: visible }
-
-.sp-rot { transform-origin: 200px 200px; }
+/* 旋转放在独立 SVG 根上，不让内圈最后几笔带着整个星盘重新布局。
+   只提升三个旋转层，不给每条线单独分层。 */
+.sp-rot {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; display: block; overflow: visible;
+  transform-origin: 50% 50%; will-change: transform;
+}
 .sp-rot.outer { animation: sp-spin 26s linear infinite }
 .sp-rot.mid   { animation: sp-spin 34s linear infinite reverse }
 .sp-rot.inner { animation: sp-spin 18s linear infinite }

@@ -28,6 +28,7 @@ python3 tools/同步商店.py --check
 node test/浏览器-商店与词典.js
 node test/浏览器-水晶与原图.js
 node test/浏览器-星骰交互.js
+NODE_PATH=<已安装 playwright-core 的 node_modules> CHROMIUM=<浏览器路径> node test/浏览器-启动隔离.js
 ```
 
 前一套检查词典、六种窗口、首次离线、下载故障、管理与更新。后一套覆盖实际原图分片、队列恢复、投掷和调色。测试用本地牌包，模拟网络与 Android 桥。更新测试使用临时版本号，不会发布牌组。

@@ -36,6 +36,7 @@
   }
   applyTheme();
 
+
   /* 顶栏图标只听按钮 click，排在业务监听之后，以更新后的 ARIA 为准。
      各笔共用一条时间轴，连按原地反向；结束/关闭动效即交还静态 SVG。 */
   function bindIconMotion(button, state, forward, duration, draw) {

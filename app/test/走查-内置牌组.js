@@ -271,7 +271,7 @@ function project(d) {
       ok(false, 'app/tools/内置牌组.py 校验 没过：' + String((e.stdout || e.message) || '').trim().split('\n').slice(0, 3).join(' / '));
     }
     const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    const tags = (index.match(/<script src="([^"]+)"/g) || []).map(s => s.replace(/.*src="/, '').replace('"', ''));
+    const tags = (index.match(/<script(?: type="text\/x-catcard-deferred")? src="([^"]+)"/g) || []).map(s => s.replace(/.*src="/, '').replace('"', ''));
     ok(tags.indexOf('js/builtin-decks.js') >= 0 && tags.indexOf('js/builtin-decks.js') < tags.indexOf('js/data.js'),
       'index.html 引了 builtin-decks.js 且排在 data.js 前面');
     ['走查-占卜桌选牌台.js', '走查-壳层与丢图.js', '走查-内置牌组.js'].forEach(f => {
