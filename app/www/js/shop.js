@@ -854,7 +854,7 @@
     return page;
   }
   function pageHTML() {
-    return `<div class="lib-head">
+    return `<div class="lib-head drawer-root-head">
       <button class="btn-mini star-back" type="button" data-shop-back aria-label="返回占卜桌">${global.MoKa.ui.starBack}</button>
       <div class="lib-title">牌组商店</div>
       <button type="button" class="shop-refresh" data-shop-refresh aria-label="刷新牌组清单">${REFRESH}<span>刷新</span></button>

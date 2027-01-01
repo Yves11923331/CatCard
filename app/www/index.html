@@ -248,19 +248,15 @@
     <section id="scene-zhouyi" class="scene" data-scene="zhouyi">
       <header class="table-bar">
         <div class="table-title-wrap">
-          <!-- 周易保留桌面顶栏的 .bar-btn，归星图标由 ui.bindStarBack 注入。 -->
+          <!-- 周易保留桌面顶栏的 .bar-btn，初始化时注入静态归星 A 图标。 -->
           <button id="zy-btn-drawer" class="bar-btn star-back" type="button" title="返回" aria-label="返回占卜桌"></button>
-          <!-- ★ 2026-11-17（用户）：周易页也要有自己的**主标题**，和骰子/神签/牌库那些子页一样
-               是 18px/700 的「周易」；当前牌堆名降级成标题旁边的小字（11.5px / --ink-3 / 400），
-               就是 `.lib-title .lib-sub` 那一套的视觉。
-               ⚠ #zy-table-deck-name 的 id 不能动（zhouyi-table.js:71 取它、:291-293 往里写牌堆名 +
-                 style.display）——这里只把 class 从 .table-deck-name 换成 .zy-title-sub（那套 13px/600
-                 的全局规则留给占卜桌，一个字没改）。长牌堆名一行省略号截断，不许挤掉标题。 -->
+          <!-- 周易根页双行居中（v3.css）：主标题下方显示当前牌堆名，长名只在副行省略。
+               保留 #zy-table-deck-name；zhouyi-table.js 按此 id 更新文本及显隐。 -->
           <div class="zy-title">周易<span id="zy-table-deck-name" class="zy-title-sub" aria-live="polite"></span></div>
         </div>
         <div class="table-tools">
           <!-- ★ 2026-11-17：按用户拍板的「方案 A · 极简线性对」符号化（预览-周易-20261117/README.md §3）。
-               纯线稿、viewBox 24、stroke 1.7；不铺底、不画框，和左上那颗「‹ 返回」同一套语言。
+               纯线稿、viewBox 24、stroke 1.7；不铺底、不画框，与左上归星一致。
                ⚠ #zy-dice-hint 必须留在 DOM 里：zhouyi.js 的 setYao()/clearYao()（214/234 行）一直往里写
                  「初爻 / 六面骰」；符号化后它不显示了，用 .zy-sr 视觉隐藏（JS 一行不用改）。
                ⚠ #zy-btn-dice / #zy-btn-book 两个 id 不能动（zhouyi.js:328/336 靠它们挂 click）。 -->

@@ -1027,6 +1027,7 @@
   }
   function setBack(button, text) {
     button.classList.toggle('star-back', !text);
+    button.parentElement.classList.toggle('drawer-root-head', !text);
     if (text) {
       button.removeAttribute('aria-label');
       button.textContent = text;

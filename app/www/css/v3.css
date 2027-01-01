@@ -918,12 +918,9 @@ button.star-back, .lib-head button.star-back {
   width: 44px; height: 44px; min-width: 44px; min-height: 44px;
   padding: 0 !important; touch-action: manipulation;
 }
+button.star-back, button.star-back * { transition: none !important; animation: none !important; }
 button.star-back:not(.tray-card):active { transform: none !important; }
 svg[data-back-icon="a"], svg[data-back-icon="a"] * { pointer-events: none; }
-#btn-drawer.star-arriving > svg:not([data-back-icon]) { visibility: hidden; }
-#btn-drawer.star-arriving > svg[data-back-icon] {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-}
 /* ★ 2026-11-06（C03/C08）：「完成」原来是**蓝胶囊**（--accent 底 + #fff 字 + radius 999），
    而全 App 的主操作早在 2026-10-12 就被用户定成「墨黑底 + --bg 字」（见 §9 末尾
    `#scene-lots .btn-primary` / `#scene-dice .btn-primary` 那段，用户原话「换回黑色」）。
@@ -5102,4 +5099,92 @@ html[data-ui-theme="dark"] #lib-editor {
 }
 @media (prefers-reduced-motion:reduce) {
   .tcard-inner.has-depth > .tcard-side.is-edge, .bk-card .tcard-side.is-edge {transition:none}
+}
+
+/* 主页抽屉五个根页。复用顶栏的二级页（包括调色、词典）没有归星。 */
+.scene > :is(#lots-page, #crystal-dice, #chat-page, #shop-page) > .drawer-root-head,
+#scene-zhouyi > .table-bar {
+  --side: clamp(64px, 2rem + 32px, 96px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  display: grid;
+  grid-template-columns: var(--left-side, var(--side)) minmax(0, 1fr) var(--side);
+  align-items: center;
+  gap: 4px;
+  min-height: calc(var(--bar-h) + var(--safe-top));
+  /* 与二级页共用返回键的垂直起点，切换设置时不跳动。 */
+  padding: calc(8px + var(--safe-top)) 14px 5px;
+  text-align: center;
+}
+.drawer-root-head > .lib-title,
+#scene-zhouyi > .table-bar .table-title-wrap .zy-title {
+  font-size: 1.125rem;
+  line-height: 1.4375rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.drawer-root-head > button.star-back,
+#scene-zhouyi > .table-bar .star-back { justify-self: start; }
+.drawer-root-head button:focus-visible,
+#scene-zhouyi > .table-bar button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+#crystal-dice > .drawer-root-head .cr-colors,
+#shop-page > .drawer-root-head .shop-refresh {
+  justify-self: end;
+  justify-content: center;
+  min-width: 44px;
+  max-width: 100%;
+  gap: 4px;
+  padding: 0 !important;
+  font-size: .8125rem !important;
+  line-height: 1.35;
+}
+#shop-page .shop-refresh svg { flex: none; }
+/* 大字时仅让出商店左槽的空白；余宽仍不足时页名可换行。 */
+#shop-page > .drawer-root-head {
+  --left-side: clamp(44px, 100% - var(--side) - 4.5rem - 10px, var(--side));
+}
+#shop-page > .drawer-root-head .lib-title { text-wrap: balance; }
+
+/* 按钮本身包含副行的热区；状态仍是独立的 live region，不截获触摸。 */
+#chat-page > .ch-head.drawer-root-head .lib-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 1.0625rem;
+  font-weight: 600 !important;
+  line-height: 1.4375rem;
+}
+#chat-page .ch-head .ch-name {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 0 calc(2px + 1.0625rem);
+}
+#chat-page .ch-head .ch-st {
+  grid-area: 1 / 1;
+  align-self: end;
+  margin-bottom: 2px;
+  pointer-events: none;
+}
+#chat-page .ch-head .ch-st,
+#scene-zhouyi > .table-bar .zy-title .zy-title-sub {
+  min-width: 0;
+  white-space: nowrap;
+  font-size: .71875rem;
+  line-height: 1.0625rem;
+  letter-spacing: normal;
+  color: var(--ink-2);
+}
+
+/* 仅展平周易的布局容器，牌堆名仍由原脚本更新、隐藏和播报。 */
+#scene-zhouyi > .table-bar { --side: 96px; }
+#scene-zhouyi > .table-bar .table-title-wrap { display: contents; }
+#scene-zhouyi > .table-bar .table-title-wrap .zy-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+#scene-zhouyi > .table-bar .table-tools { justify-self: end; gap: 8px; }
+@media (max-width: 299px) {
+  .scene > :is(#lots-page, #crystal-dice, #chat-page, #shop-page) > .drawer-root-head,
+  #scene-zhouyi > .table-bar { --left-side: 44px; padding-inline: 6px; }
 }

@@ -448,7 +448,7 @@
       '<div class="ch-bub ch-typing"><i></i><i></i><i></i></div></div>';
   }
   function headHTML(settings) {
-    return '<div class="lib-head ch-head">' +
+    return '<div class="lib-head ch-head' + (settings ? '' : ' drawer-root-head') + '">' +
       (settings ? '<button class="btn-mini" type="button" data-act="back2" aria-label="返回对话">‹ 返回</button>' :
         '<button class="btn-mini star-back" type="button" data-act="back" aria-label="返回占卜桌">' + global.MoKa.ui.starBack + '</button>') +
       (settings ? '<div class="lib-title">对话设置</div>' :

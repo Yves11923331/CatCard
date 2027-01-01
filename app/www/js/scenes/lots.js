@@ -537,7 +537,7 @@
 
   /* ---------------- 顶栏（外壳是猫卡的） ---------------- */
   function head(title, root = false) {
-    return '<div class="lib-head">' +
+    return '<div class="lib-head' + (root ? ' drawer-root-head' : '') + '">' +
       (root ? '<button class="btn-mini star-back" type="button" id="lots-back" aria-label="返回占卜桌">' + global.MoKa.ui.starBack + '</button>' :
         '<button class="btn-mini" type="button" id="lots-back">‹ 返回</button>') +
       '<div class="lib-title">' + esc(title) + '</div>' +

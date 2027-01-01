@@ -131,7 +131,6 @@
 
   function gotoScene(name) {
     if (!scenes.includes(name)) return;
-    global.MoKa.ui.leaveStarBack(name);
     if (currentScene === 'library' && name !== 'library') global.MoKa.library?.clearShopOrigin?.();
     if (name !== currentScene) {
       if (currentScene === 'table') global.MoKa.table?.leaveTable?.();
@@ -202,7 +201,6 @@
 
   /* ---------- 侧边抽屉（占卜桌左上角汉堡） ---------- */
   function openDrawer() {
-    global.MoKa.ui.leaveStarBack();
     const d = document.getElementById('drawer'), m = document.getElementById('drawer-mask');
     if (!d || !m) return;
     m.classList.remove('is-hidden');
@@ -321,7 +319,8 @@
     if (tb) tb.addEventListener('click', toggleTheme);
     // 抽屉
     const bd = document.getElementById('btn-drawer');
-    global.MoKa.ui.bindStarBack();
+    const zyBack = document.getElementById('zy-btn-drawer');
+    if (zyBack) zyBack.innerHTML = global.MoKa.ui.starBack;
     if (bd) bd.addEventListener('click', openDrawer);
     const dm = document.getElementById('drawer-mask');
     if (dm) dm.addEventListener('click', closeDrawer);

@@ -21,9 +21,14 @@ const {pathToFileURL}=require('node:url');
     const snap=async name=>{if(process.env.SHOT_DIR){fs.mkdirSync(process.env.SHOT_DIR,{recursive:true});await p.screenshot({path:path.join(process.env.SHOT_DIR,name+'.png'),animations:'disabled'});}};
     for(const [width,height,theme] of [[390,844,'light'],[320,568,'dark'],[568,270,'light'],[768,1024,'dark']]){
       await p.setViewportSize({width,height});await p.evaluate(t=>document.documentElement.dataset.uiTheme=t,theme);
+      // 视口切到矮横屏时，等根布局及其子元素完成减动模式的短过渡再量坐标。
+      await p.evaluate(async () => {
+        for (let i=0;i<5;i++) await new Promise(resolve => requestAnimationFrame(resolve));
+      });
       await go('lots');await p.waitForSelector('#lots-back');const base=await button('#lots-back');
       assert.equal(base[0],'');assert(base[3]>=44&&base[4]>=44);assert(base[10]);assert.equal(base[11],'返回占卜桌');await go('chat');
       await p.waitForSelector('#ch-in');await p.evaluate(()=>document.fonts.ready);
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const back='.ch-head [data-act="back"]',back2='.ch-head [data-act="back2"]';
       assert.deepEqual(await button(back),base,'对话左上返回应与神签一致');
       assert(await p.evaluate(()=>{const title=document.querySelector('.ch-head .lib-title').getBoundingClientRect();return Math.abs(title.left+title.width/2-innerWidth/2)<1&&document.querySelector('.ch-bar').getBoundingClientRect().bottom<=innerHeight+1;}));

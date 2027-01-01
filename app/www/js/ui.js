@@ -1247,81 +1247,11 @@
   }
 
   // 归星 A：只用于抽屉五个目的页的「返回占卜桌」，不接管任何导航事件。
-  const rest = 'M10 5.75L3.75 12L10 18.25M3.75 12H13.25';
   const starBack = '<svg xmlns="http://www.w3.org/2000/svg" data-back-icon="a" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="' + rest + '"/><path fill="currentColor" stroke="none" style="transform-origin:18.75px 12px" d="M18.75 7.55C19.3 10.7 19.9 11.45 22.7 12C19.9 12.55 19.3 13.3 18.75 16.45C18.2 13.3 17.6 12.55 14.8 12C17.6 11.45 18.2 10.7 18.75 7.55Z"/></svg>';
-  let playingBack = null;
-  function playStarBack(button) {
-    playingBack?.stop();
-    const svg = button.querySelector('svg[data-back-icon="a"]');
-    if (!svg || !global.CSS?.supports?.('d', 'path("M0 0L1 1")') ||
-        global.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const [arrow, star] = svg.querySelectorAll('path');
-    if (!arrow?.animate || !star?.animate) return;
-    const tracks = [], duration = 320;
-    const frame = (d, offset, easing = 'linear') => ({ d: 'path("' + d + '")', offset, easing });
-    let menu;
-    function stop() {
-      if (playingBack?.stop !== stop) return;
-      playingBack = null;
-      tracks.forEach(track => track.cancel());
-      if (menu) {
-        svg.remove();
-        menu.classList.remove('star-arriving');
-      }
-    }
-    // 复用正在播放的两轨，原位补静态图。只借用菜单的图标位，不占点击层。
-    function arrive(target) {
-      if (menu || !target || !button.contains(svg)) return stop();
-      menu = target;
-      button.replaceChild(svg.cloneNode(true), svg);
-      menu.appendChild(svg);
-      menu.classList.add('star-arriving');
-    }
-    playingBack = { button, stop, arrive };
-    try {
-      tracks.push(arrow.animate([
-        frame(rest, 0, 'ease-out'),
-        frame('M8.85 6.1L2 12L8.85 17.9M2 12H11.6', .34, 'ease-in-out'),
-        frame('M10.2 5.65L4 12L10.2 18.35M4 12H13.4', .78, 'ease-out'),
-        frame(rest, 1)
-      ], duration));
-      tracks.push(star.animate([
-        { transform: 'none', easing: 'ease-in-out' },
-        { transform: 'translateX(-3px) scale(.68)', offset: .45, easing: 'ease-in-out' },
-        { transform: 'translateX(.25px) scale(1.07)', offset: .82, easing: 'ease-out' },
-        { transform: 'none' }
-      ], duration));
-      tracks[0].onfinish = tracks[0].oncancel = stop;
-    } catch (_) { stop(); } // WebView 不支持路径动画时保留静态图
-  }
-  function bindStarBack() {
-    const zy = document.getElementById('zy-btn-drawer');
-    if (zy) zy.innerHTML = starBack;
-    document.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || e.isPrimary === false) return;
-      const button = e.target.closest?.('button.star-back');
-      if (button) playStarBack(button);
-      else playingBack?.stop();
-    }, true);
-    document.addEventListener('click', e => {
-      const button = e.target.closest?.('button.star-back');
-      if (!button) return;
-      if (!e.detail && playingBack?.button !== button) playStarBack(button);
-      // 周易可能先收起本页浮层；只有本次 click 确实回桌才交接图标。
-      const motion = playingBack;
-      if (motion?.button !== button) return;
-      motion.click = e;
-    }, true);
-  }
-  function leaveStarBack(destination) {
-    if (!playingBack) return;
-    if (destination === 'table' && playingBack.click?.eventPhase) playingBack.arrive(document.getElementById('btn-drawer'));
-    else playingBack.stop();
-  }
+    '<path d="M10 5.75L3.75 12L10 18.25M3.75 12H13.25"/><path fill="currentColor" stroke="none" d="M18.75 7.55C19.3 10.7 19.9 11.45 22.7 12C19.9 12.55 19.3 13.3 18.75 16.45C18.2 13.3 17.6 12.55 14.8 12C17.6 11.45 18.2 10.7 18.75 7.55Z"/></svg>';
 
   global.MoKa = global.MoKa || {};
-  global.MoKa.ui = { starBack, bindStarBack, leaveStarBack, esc, faceHTML, backHTML, paperHTML, updateEdge, setCardDepth, flipCard, turnCard, dragLight, tiltLight, resetLight, edgeColor, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
+  global.MoKa.ui = { starBack, esc, faceHTML, backHTML, paperHTML, updateEdge, setCardDepth, flipCard, turnCard, dragLight, tiltLight, resetLight, edgeColor, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
     symSVG: symSVG, symId: symId, symInner: symInner, symForCard: symForCard, cardArt: cardArt, bandText: bandText,
     textOn: textOn,
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）

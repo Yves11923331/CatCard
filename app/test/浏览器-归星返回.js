@@ -23,27 +23,39 @@ async function run(browser, theme, reducedMotion) {
       localStorage.setItem('moka.tut.' + k, '1');
     // 直接记录真实事件和 WAAPI 轨道，避免慢设备取样时按钮已经离场。
     window.traceBack = [];
+    window.backAnimations = [];
     for (const type of ['pointerdown', 'pointerup', 'click']) {
       document.addEventListener(type, e => {
-        if (e.target.closest('button.star-back')) traceBack.push([type, e.pointerType, e.target.localName]);
+        const b = e.target.closest('button.star-back');
+        if (!b) return;
+        traceBack.push([type, e.pointerType, e.target.localName]);
+        if (b.getAnimations({ subtree: true }).length) backAnimations.push(type);
       }, true);
     }
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const a = animate.apply(this, args);
-      if (this.closest('svg[data-back-icon="a"]')) {
-        const frames = a.effect.getKeyframes();
-        const prop = this === this.parentNode.firstElementChild ? 'd' : 'transform';
-        traceBack.push([prop, a.effect.getTiming().duration, new Set(frames.map(f => f[prop])).size]);
-      }
+      if (this.closest('button.star-back, [data-back-icon], #btn-drawer'))
+        backAnimations.push(this.localName);
       return a;
+    };
+    window.checkMenu = () => {
+      const menu = document.querySelector('#btn-drawer');
+      const icon = menu.querySelector(':scope > svg:not([data-back-icon])');
+      if (!icon || getComputedStyle(icon).visibility === 'hidden' ||
+          document.querySelector('#scene-table .star-arriving, #scene-table [data-back-icon]') ||
+          menu.getAnimations({ subtree: true }).length) throw Error('主页菜单续播或残留归星');
+      if (backAnimations.length) throw Error('归星不应播放动画：' + backAnimations.join(', '));
     };
   }, theme);
   await p.goto(pathToFileURL(path.resolve(__dirname, '../www/index.html')).href);
   await p.waitForSelector('#splash', { state: 'hidden' });
   assert.equal(await p.evaluate(() => document.documentElement.dataset.uiTheme), theme);
   const go = scene => p.evaluate(n => MoKa.app.gotoScene(n), scene);
-  const table = () => p.waitForSelector('#scene-table.is-active');
+  const table = () => p.evaluate(() => {
+    if (!document.querySelector('#scene-table.is-active')) throw Error('未立即返回占卜桌');
+    checkMenu();
+  });
   async function root(scene) {
     const b = p.locator(roots[scene]);
     await b.waitFor();
@@ -84,9 +96,8 @@ async function run(browser, theme, reducedMotion) {
     await p.touchscreen.tap(...await root(scene));
     await table();
     const events = await p.evaluate(() => traceBack);
-    const tracks = reducedMotion === 'reduce' ? [] : [['d', 320, 3], ['transform', 320, 3]];
-    assert.deepEqual(events.slice(0, -1), [['pointerdown', 'touch', 'button'], ...tracks,
-      ['pointerup', 'touch', 'button']], `${scene} ${theme} ${reducedMotion}：按下即动、不得重复播放`);
+    assert.deepEqual(events.slice(0, -1), [['pointerdown', 'touch', 'button'],
+      ['pointerup', 'touch', 'button']], `${scene} ${theme} ${reducedMotion}：静态归星触摸事件`);
     assert.equal(events.at(-1)[0], 'click', scene);
     assert.equal(events.at(-1)[2], 'button', scene);
   }
@@ -137,21 +148,23 @@ async function run(browser, theme, reducedMotion) {
   await root('dice');
 
   // 同帧重入：每次点击同步返回，前一轮收尾不得吞掉下一次操作或延迟跳回桌面。
-  await p.evaluate(reduce => {
+  await p.evaluate(() => {
     for (let i = 0; i < 3; i++) {
       const b = document.querySelector('.cr-back');
       b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerType: 'touch' }));
       b.click();
       if (!document.querySelector('#scene-table.is-active')) throw Error('快速返回被延迟');
-      const arriving = document.querySelectorAll('#btn-drawer.star-arriving > svg[data-back-icon="a"]');
-      if (arriving.length !== (reduce ? 0 : 1)) throw Error('换桌续播数量错误');
+      checkMenu();
       MoKa.app.gotoScene('dice');
       if (document.querySelector('#btn-drawer.star-arriving')) throw Error('再次进场时上轮未清理');
     }
-  }, reducedMotion === 'reduce');
-  await p.waitForTimeout(450); // 超过 320ms 的整轮动画，检查旧回调和残留。
+  });
+  await p.waitForTimeout(450); // 跨过旧动画时长，检查延迟回调和残留。
   await root('dice');
-  assert.equal(await p.locator('#scene-table [data-back-icon]').count(), 0);
+  await p.evaluate(() => {
+    if (document.querySelector('#scene-table .star-arriving, #scene-table [data-back-icon]') ||
+        backAnimations.length) throw Error('再次进场后出现归星动画或残留');
+  });
   assert.deepEqual(errors, []);
   await p.close();
   console.log('归星五根页、键盘、快速重入及子页返回通过：', theme, reducedMotion);
