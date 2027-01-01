@@ -131,6 +131,7 @@
 
   function gotoScene(name) {
     if (!scenes.includes(name)) return;
+    global.MoKa.ui.leaveStarBack(name);
     if (currentScene === 'library' && name !== 'library') global.MoKa.library?.clearShopOrigin?.();
     if (name !== currentScene) {
       if (currentScene === 'table') global.MoKa.table?.leaveTable?.();
@@ -166,6 +167,7 @@
     if (name === 'table') {
       global.MoKa.table.openTable();
     }
+    if (name === 'library') global.MoKa.library?.refreshIfDirty?.();
     /* 商店是独立场景（抽屉进入），不再以弹窗叠在牌库上 */
     if (name === 'shop') {
       if (global.MoKa.shop) global.MoKa.shop.open();
@@ -200,6 +202,7 @@
 
   /* ---------- 侧边抽屉（占卜桌左上角汉堡） ---------- */
   function openDrawer() {
+    global.MoKa.ui.leaveStarBack();
     const d = document.getElementById('drawer'), m = document.getElementById('drawer-mask');
     if (!d || !m) return;
     m.classList.remove('is-hidden');
@@ -253,8 +256,7 @@
        不等它，放行后那几块还会慢慢补。300ms 上限，不会拖住启动。
      ★ 双 rAF：第一帧提交布局与合成，第二帧才真正亮，给光栅化留一帧余量。
      ★ 700ms 字体兜底：只在 init 跑完之后、等 `document.fonts.ready` 时计时（猫卡首屏其实一个
-       woff2 都不请求，这条平时立刻返回）。**它不放行「没跑完的 init」**——那是 index.html
-       里两级兜底（2s：脚本根本没启动 / 8s：init 挂起）和 init 异常分支的活儿。 */
+       woff2 都不请求，这条平时立刻返回）。**它不放行「没跑完的 init」**。 */
   function prewarmStrip(done) {
     var fired = false;
     function fin() { if (fired) return; fired = true; done(); }
@@ -282,7 +284,7 @@
   function bootReveal() {
     var html = document.documentElement, shown = false;
     function done() {
-      if (shown) return;
+      if (shown || (global.__catcardBoot && !global.__catcardBoot.finish())) return;
       shown = true;
       html.classList.remove('booting');
       /* 启动时为了防深色主题闪白，往 html 上写过一次内联底色（见 index.html 头部）；
@@ -290,9 +292,9 @@
       try { html.style.backgroundColor = ''; } catch (e) {}
       /* ★ 2026-11-10 启动页：主界面这一帧已经画好，可以让 #splash 淡出了。
          顺序不能反 —— 先摘 .booting（底下亮出来），再收启动页；
-         反了的话启动页淡到一半，底下还是透明的，会露白。
-         具体等多久由 js/splash.js 自己算（最短 1.5s / 最长 3s）。 */
+         反了的话启动页淡到一半，底下还是透明的，会露白。 */
       try { if (global.MoKaSplash) global.MoKaSplash.hide(); } catch (e) {}
+      if (!document.getElementById('splash')) global.dispatchEvent(new Event('moka:boot-ready'));
     }
     function reveal() { requestAnimationFrame(function () { requestAnimationFrame(done); }); }
     function start() {
@@ -319,6 +321,7 @@
     if (tb) tb.addEventListener('click', toggleTheme);
     // 抽屉
     const bd = document.getElementById('btn-drawer');
+    global.MoKa.ui.bindStarBack();
     if (bd) bd.addEventListener('click', openDrawer);
     const dm = document.getElementById('drawer-mask');
     if (dm) dm.addEventListener('click', closeDrawer);
@@ -432,14 +435,12 @@
     bootReveal();
   }
 
-  /* ★ 2026-10-19：init 是 async，任何一步抛错都会让后面的 bootReveal 永不执行 →
-     .booting 摘不掉 = 永远白屏。所以统一从这里兜住：失败也放行（bootReveal 是幂等的）。 */
+  /* 初始化中途出错不能放行，也不能在已绑定过事件的页面上再跑一遍。 */
   function boot() {
-    var p;
-    try { p = init(); } catch (e) { try { console.error(e); } catch (e2) {} bootReveal(); return; }
-    if (p && typeof p.catch === 'function') {
-      p.catch(function (e) { try { console.error(e); } catch (e2) {} bootReveal(); });
-    }
+    init().catch(function (e) {
+      if (global.__catcardBoot) global.__catcardBoot.fail();
+      console.error(e);
+    });
   }
 
   if (document.readyState === 'loading') {

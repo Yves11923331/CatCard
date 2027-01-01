@@ -202,23 +202,29 @@ public final class ShopDownloads {
     }
 
     // 下载中返回收到的字节数；-1 完成、-2 失败或取消、-3 等待网络或系统重试、-404 地址失效。
+    // -4 暂时查不到状态：保留原任务，稍后再查，不释放也不重新排队。
     @JavascriptInterface public synchronized long status(String path) {
         if (!allowed(path)) return -2;
-        long id = jobs.getLong(path, -1);
+        long id;
+        try { id = jobs.getLong(path, -1); } catch (Exception unavailable) { return -4; }
         if (id < 0) return -2;
+        if (dm == null) return -4;
         try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
-            if (c == null || !c.moveToFirst()) return -2;
+            if (c == null) return -4;
+            if (!c.moveToFirst()) return c.getCount() == 0 ? -2 : -4;
             int state = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-            long n = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-            long size = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             if (state == DownloadManager.STATUS_FAILED) {
                 return c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)) == 404 ? -404 : -2;
             }
+            if (state != DownloadManager.STATUS_PENDING && state != DownloadManager.STATUS_RUNNING
+                    && state != DownloadManager.STATUS_PAUSED && state != DownloadManager.STATUS_SUCCESSFUL) return -4;
+            long n = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            long size = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             if (size > MAX || n > MAX) return -2;
             if (state == DownloadManager.STATUS_SUCCESSFUL) return -1;
             if (state == DownloadManager.STATUS_PAUSED) return -3;
             return Math.max(0, n);
-        } catch (Exception ignored) { return -2; }
+        } catch (Exception unavailable) { return -4; }
     }
 
     @JavascriptInterface public synchronized String read(String path, int offset) {

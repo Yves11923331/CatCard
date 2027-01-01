@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- ★ 2026-10-19 首屏守卫：.booting 期间 body 透明，但**照常绘制/光栅化**，整页铺好再一次性亮出来。
      治的是「上半屏先出、下半屏等一会儿才出来」（脚本没跑完浏览器就抢画了半成品）。
-     摘掉 .booting 的地方有两处：app.js 的 bootReveal()（正常路径）＋ 下面这段内联脚本的 2s 硬兜底。 -->
+     隔离启动只由 app.js 的 bootReveal() 摘掉 .booting。 -->
 <html lang="zh-CN" class="booting">
 <head>
   <meta charset="UTF-8">
@@ -34,11 +34,7 @@
           （键名与 app.js 的 THEME_KEY 一致：moka.theme）
        ② 底色：CSS 还没到的那几十毫秒里，html 至少得是**对的深浅**，所以先把内联背景写死成主题色；
           app.js 的 bootReveal() 放行时会把它清掉，之后交给 v3.css 的 html.booting / body 背景管。
-       ③ 兜底（两级，别嫌啰嗦 —— 这是「永远白屏」的唯一出口）：
-          · 2s：**只有 init 根本没开跑**（window.__bootArmed 没被设）才放行 —— 那是 app.js 之前就抛错了；
-          · 8s：无条件放行。防的是 init 挂起（比如 initImages 的 IndexedDB 请求永不 resolve）——
-            那种情况下 bootReveal 永远等不到调用，没有这一条用户就永远白屏。
-            8s 是「总兜底」，正常运行 1s 内就放了，它不会触发。 -->
+       ③ 2s / 12s 放行仅供非隔离模式；隔离模式在启动层上提示，不提前揭开页面。 -->
   <script>
     (function () {
       var html = document.documentElement, dark = false;
@@ -252,18 +248,8 @@
     <section id="scene-zhouyi" class="scene" data-scene="zhouyi">
       <header class="table-bar">
         <div class="table-title-wrap">
-          <!-- ★ 用户：周易页左上角要和其他界面一样是**返回键**（不是汉堡）
-               ★ 2026-11-17：**形态也统一成文字键「‹ 返回」**。全站五个子页面里，牌库（牌组/牌背）、
-                 神签、骰子这 4 处都是 `<button class="btn-mini">‹ 返回</button>`，只有周易这颗是纯图标
-                 SVG（18px / stroke 2）—— 用户就是嫌这个不一样。类仍用 .bar-btn：它是「顶栏那一支」，
-                 与 `.lib-head .btn-mini` 是同一套视觉（13px/600 · #5a636e · 透明底 · 无边框 · 10px 圆角 · 44 高），
-                 实测只有左右内边距差 2px（宽 50 vs 54），CSS 一行都不用加。
-                 ⚠ 别把它换成裸 `.btn-mini`：`.table-bar` 里没有 `.btn-mini` 的配色规则（那条写在
-                   `.lib-head .btn-mini` 作用域里），换过去会掉回浏览器默认按钮（灰底 #efefef + 2px outset 边框 + 黑字）。
-                 ⚠ 顺手把 `bar-menu` 摘了：它全站零 CSS、零 JS 引用，本来是从占卜桌那颗汉堡拷过来的标记，
-                   留在这颗「返回」上只会误导。
-                 ★ title / aria-label 保留：另外 4 处返回键都没有，这是周易更规范的一面（用户认可保留）。 -->
-          <button id="zy-btn-drawer" class="bar-btn" type="button" title="返回" aria-label="返回占卜桌">‹ 返回</button>
+          <!-- 周易保留桌面顶栏的 .bar-btn，归星图标由 ui.bindStarBack 注入。 -->
+          <button id="zy-btn-drawer" class="bar-btn star-back" type="button" title="返回" aria-label="返回占卜桌"></button>
           <!-- ★ 2026-11-17（用户）：周易页也要有自己的**主标题**，和骰子/神签/牌库那些子页一样
                是 18px/700 的「周易」；当前牌堆名降级成标题旁边的小字（11.5px / --ink-3 / 400），
                就是 `.lib-title .lib-sub` 那一套的视觉。
@@ -488,7 +474,7 @@
 
   <!-- 星骰 C「星芒余韵」、牌桌拟音、周易 A 短版；测试版在法阵后再请求声源。 -->
   <template id="splash-audio">
-  <audio id="star-dice-audio" preload="auto" src="assets/audio/star-dice.mp3"></audio>
+  <audio id="star-dice-audio" preload="none" src="assets/audio/star-dice.mp3"></audio>
   <audio id="deal-audio" preload="auto" src="assets/audio/deal.mp3"></audio>
   <audio id="deal-2-audio" preload="auto" src="assets/audio/deal-2.mp3"></audio>
   <audio id="deal-3-audio" preload="auto" src="assets/audio/deal-3.mp3"></audio>
@@ -541,7 +527,72 @@
   <script type="text/x-catcard-deferred" src="js/scenes/chat.js"></script>
   <script type="text/x-catcard-deferred" src="js/scenes/zhouyi.js"></script>
   <script type="text/x-catcard-deferred" src="js/app.js"></script>
-  <!-- 生成完整法阵后同时起播；退场等 bootReveal，另有 8.5s 兜底。 -->
+  <!-- 必须先于可能阻塞解析的 splash.js：慢加载仍允许恢复，失败只能整页重试。 -->
+  <script>
+    (function () {
+      var failed = false, finished = false, fallback;
+      var splashURL = document.createElement('a');
+      splashURL.href = 'js/splash.js';
+      var loading = splashURL.href;
+      var slow = setTimeout(function () { status(false); }, 8500);
+      var stalled = setTimeout(function () { status(true); }, 12000);
+      function status(retry) {
+        var splash = document.getElementById('splash');
+        if (!splash) {
+          fallback = splash = document.createElement('div');
+          splash.id = 'splash';
+          document.body.appendChild(splash);
+        }
+        splash.removeAttribute('aria-hidden');
+        var box = document.getElementById('boot-status');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'boot-status';
+          box.setAttribute('role', 'status');
+          splash.appendChild(box);
+        }
+        box.textContent = failed ? '启动未完成' : '正在加载猫卡…';
+        if (retry) {
+          var button = document.createElement('button');
+          button.id = 'boot-retry';
+          button.textContent = '重新加载';
+          button.onclick = function () { location.reload(); };
+          box.appendChild(button);
+        }
+      }
+      function cleanup() {
+        clearTimeout(slow);
+        clearTimeout(stalled);
+        window.removeEventListener('error', scriptError);
+      }
+      function fail() {
+        if (finished || failed) return;
+        failed = true;
+        cleanup();
+        status(true);
+      }
+      // 只认串行加载中的本地脚本；已加载模块的异步异常不等于启动失败。
+      // init() 自己的拒绝由 app.js 显式上报，不拦截全局 Promise 拒绝。
+      function scriptError(e) {
+        if (loading && e.filename === loading && e.message !== 'Script error.') fail();
+      }
+      window.addEventListener('error', scriptError);
+      window.__catcardBoot = {
+        loading: function (url) { loading = url; },
+        fail: fail,
+        failed: function () { return failed; },
+        finish: function () {
+          if (failed || finished) return false;
+          finished = true;
+          cleanup();
+          var box = document.getElementById('boot-status');
+          if (box) box.remove();
+          if (fallback) fallback.remove();
+          return true;
+        }
+      };
+    })();
+  </script>
   <script src="js/splash.js"></script>
   <script type="text/x-catcard-deferred">
     // 调试: 把未捕获错误显示在页面上(方便真机排查)
@@ -636,22 +687,102 @@
   </script>
   <script>
     (function () {
+      // 共享 FIFO：仅接收同步小步；没有任务、后台或手势按住时不轮询。
+      var queue = new Set(), pointers = new Map(), touches = 0;
+      var pending = false, quietUntil = 0;
+      function blocked() {
+        return !queue.size || document.hidden || pointers.size || touches ||
+          document.getElementById('splash') || document.documentElement.classList.contains('booting');
+      }
+      function schedule() {
+        if (pending || blocked()) return;
+        pending = true;
+        var wait = quietUntil - performance.now();
+        if (wait > 0) {
+          setTimeout(function () { pending = false; schedule(); }, Math.ceil(wait));
+          return;
+        }
+        requestAnimationFrame(function () {
+          if (window.requestIdleCallback) window.requestIdleCallback(run, {timeout: 180});
+          else setTimeout(run, 0);
+        });
+      }
+      function run() {
+        pending = false;
+        if (blocked()) return;
+        if (performance.now() < quietUntil) return schedule();
+        var task = queue.values().next().value;
+        queue.delete(task);
+        try { task(); } catch (e) { console.warn('猫卡后台准备失败', e); }
+        finally { schedule(); }
+      }
+      // WebView 可能漏掉抬起。仅凭同类设备的明确状态纠偏；失去捕获不代表松手。
+      function clearType(type) {
+        var before = pointers.size;
+        pointers.forEach(function (kind, id) { if (kind === type) pointers.delete(id); });
+        return before !== pointers.size;
+      }
+      function input(e) {
+        var type = e.pointerType;
+        if (e.type === 'pointermove') {
+          if (!pointers.size || e.buttons !== 0 || (type !== 'mouse' && type !== 'pen') || !clearType(type)) return;
+        }
+        if (e.type === 'pointerdown') {
+          if (e.isPrimary) {
+            clearType(type);
+            if (type === 'touch') touches = 0;
+          }
+          pointers.set(e.pointerId, type);
+        }
+        if (e.type === 'pointerup' || e.type === 'pointercancel') pointers.delete(e.pointerId);
+        if (e.touches) {
+          touches = e.touches.length;
+          if (!touches && (e.type === 'touchend' || e.type === 'touchcancel')) clearType('touch');
+        }
+        if (e.type === 'blur' || document.hidden) { pointers.clear(); touches = 0; }
+        quietUntil = performance.now() + 160;
+        schedule();
+      }
+      'pointerdown pointermove pointerup pointercancel touchstart touchend touchcancel wheel scroll keydown keyup input click'.split(' ').forEach(function (type) {
+        window.addEventListener(type, input, {capture: true, passive: true});
+      });
+      window.addEventListener('blur', input);
+      document.addEventListener('visibilitychange', input);
+      window.addEventListener('moka:splash-removed', input, {once: true});
+      // 无动画的测试页面不会收到 splash-removed，待首屏守卫摘除后再唤醒。
+      window.addEventListener('moka:boot-ready', schedule, {once: true});
+      window.__catcardIdle = function (fn) {
+        var task = function () { fn(); };
+        queue.add(task);
+        schedule();
+        return function () { queue.delete(task); };
+      };
+    })();
+    (function () {
+      var boot = window.__catcardBoot;
+      boot.loading(null);
       var sources = Array.prototype.slice.call(document.querySelectorAll('script[type="text/x-catcard-deferred"]'));
       var audioTemplate = document.getElementById('splash-audio');
       var started = false;
       function startApp() {
-        if (started) return;
+        if (started || boot.failed()) return;
         started = true;
         var lazyStyle = document.querySelector('link[data-catcard-src]');
         if (lazyStyle) { lazyStyle.href = lazyStyle.getAttribute('data-catcard-src'); lazyStyle.removeAttribute('data-catcard-src'); }
         if (audioTemplate) {
           var audio = audioTemplate.content.cloneNode(true);
+          // 正常投掷由 Web Audio 发声。只有旧版 WebView 需要提前准备整段备用录音。
+          if (!window.AudioContext && !window.webkitAudioContext) {
+            var fallback = audio.querySelector('#star-dice-audio');
+            if (fallback) fallback.preload = 'auto';
+          }
           audioTemplate.parentNode.removeChild(audioTemplate);
           document.body.appendChild(audio);
         }
         var at = 0;
         function next() {
-          if (at >= sources.length) return;
+          boot.loading(null);
+          if (boot.failed() || at >= sources.length) return;
           var source = sources[at++], script = document.createElement('script');
           var parent = source.parentNode;
           var url = source.getAttribute('src');
@@ -659,23 +790,17 @@
           parent.replaceChild(script, source);
           script.async = false;
           script.onload = next;
-          script.onerror = next;
-          if (url) script.src = url;
+          script.onerror = boot.fail;
+          if (url) { boot.loading(source.src); script.src = url; }
           else { script.textContent = inline; next(); }
         }
         next();
       }
       window.__catcardStartApp = startApp;
-      // Test build: wait for the complete artwork before initializing any business
-      // modules. The hard watchdog still prevents a permanent splash on failure.
-      var watchdog = setTimeout(function () {
-        startApp();
-        setTimeout(function () {
-          try { document.documentElement.classList.remove('booting');
-            document.documentElement.style.backgroundColor = ''; } catch (_) {}
-        }, 0);
-      }, 12000);
+      // 仅无启动层的页面直接启动。层在而脚本缺失时不能揭开半成品。
       window.addEventListener('moka:splash-init', function () { startApp(); }, {once: true});
+      if (!document.getElementById('splash')) startApp();
+      else if (!window.MoKaSplash) boot.fail();
     })();
   </script>
 </body>

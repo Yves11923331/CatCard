@@ -263,11 +263,25 @@
     updateDeckName();
   }
 
+  // 局内按渲染顺序定位，不拼接用户牌组 id。结构不符时交回完整渲染。
+  function updatePile(pile, left) {
+    const items = els.pileStrip?.children;
+    if (!pile || !items || items.length !== session.piles.length) return false;
+    const item = items[session.piles.indexOf(pile)];
+    if (!item || item.dataset?.id !== pile.deckId || !item.classList.contains('pile-item')) return false;
+    if (left == null) left = remainingCount(pile, D.findDeck(pile.deckId));
+    return UI.updatePileItem(item, pile.name, left, pile.deckId === session.activePileId);
+  }
+
   function selectPile(deckId) {
     if (!session || !session.piles.some(p => p.deckId === deckId)) return false;
     if (deckId !== session.activePileId) {
+      const previous = activePile();
       session.activePileId = deckId;
-      renderPileStrip();
+      if (fieldVisible()) {
+        if (updatePile(previous) && updatePile(activePile())) updateDeckName();
+        else renderPileStrip();
+      }
     }
     hideCover();
     return true;
@@ -1012,19 +1026,14 @@
     hideCover();
   }
 
-  // 手选和随机抽牌共用一次实时计数。只替换当前堆，保留其它牌堆的牌背节点。
+  // 手选和随机抽牌共用一次实时计数，只同步当前堆的角标、厚度和语义。
   function drawCard(pile, card, tile, drop) {
     pile.drawn.add(card.id);
     dealToDesk(card, !drop, pile.deckId, drop);
     if (!drop) global.MoKa.sounds?.play('deal', tile ? 'pick' : 'pile');
     const deck = D.findDeck(pile.deckId);
     const left = remainingCount(pile, deck);
-    const item = els.pileStrip.querySelector('.pile-item.is-active');
-    if (item && item.dataset.id === pile.deckId) {
-      item.outerHTML = pileHTML(pile, deck, left);
-    } else {
-      renderPileStrip();
-    }
+    if (!updatePile(pile, left)) renderPileStrip();
     if (!trayOpen) return;
     if (!tile) {
       for (const el of els.trayGrid.children) {
@@ -1150,7 +1159,7 @@
     global.MoKa.viewer.tapCard(session, tc, x, y, openMeaning, afterWithdraw);
   }
   function afterWithdraw(deckId) {
-    renderPileStrip();
+    if (fieldVisible() && !updatePile(session.pilesById.get(deckId))) renderPileStrip();
     if (deckId === session.activePileId) refreshTray();
     showFieldTip();
   }

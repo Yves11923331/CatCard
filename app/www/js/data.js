@@ -1094,7 +1094,9 @@
       // ★ 顺手要一下"持久化存储"：拿不到也不影响用，但拿到了就不容易被系统在存储紧张时回收
       //   （猫卡的图都在 IndexedDB 里，"被回收"就等于丢图）。
       try {
-        if (global.navigator && navigator.storage && navigator.storage.persist) navigator.storage.persist();
+        if (global.navigator && navigator.storage && navigator.storage.persist) {
+          navigator.storage.persist().catch(function () {});
+        }
       } catch (e) {}
       if (IMG) { try { useIdb = await IMG.ensure(); } catch (e) { useIdb = false; } }
       loadDecks();

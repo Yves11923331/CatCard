@@ -20,9 +20,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.6.8';
+  const VERSION = '3.6.9';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '428';
+  const BUILD = '429';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -216,6 +216,7 @@
   }
   function pollUpdate(loop) {
     if (updTimer) { clearTimeout(updTimer); updTimer = null; }
+    if (document.hidden) return;
     updState = readUpdateStatus();
     paintUpdDialog();
     if (!loop || !document.getElementById('upd-dialog')) return;
@@ -244,7 +245,8 @@
     openExternal(info.apk || info.url);
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && updMask()) pollUpdate(true);
+    if (document.hidden) { clearTimeout(updTimer); updTimer = null; }
+    else if (updMask()) pollUpdate(true);
   });
 
   /* ---------------- 牌面默认大小 ---------------- */

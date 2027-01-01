@@ -536,9 +536,10 @@
   }
 
   /* ---------------- 顶栏（外壳是猫卡的） ---------------- */
-  function head(title) {
+  function head(title, root = false) {
     return '<div class="lib-head">' +
-      '<button class="btn-mini" type="button" id="lots-back">‹ 返回</button>' +
+      (root ? '<button class="btn-mini star-back" type="button" id="lots-back" aria-label="返回占卜桌">' + global.MoKa.ui.starBack + '</button>' :
+        '<button class="btn-mini" type="button" id="lots-back">‹ 返回</button>') +
       '<div class="lib-title">' + esc(title) + '</div>' +
       '</div>';
   }
@@ -652,7 +653,7 @@
 
   function renderGod() {
     page.innerHTML =
-      head(T.lbl_title_god) +
+      head(T.lbl_title_god, true) +
       '<div class="lib-scroll lot-god">' +
         '<div class="pb-2">' +
           '<div id="god_tut_head" class="tut-head">' +

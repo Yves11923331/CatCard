@@ -19,6 +19,7 @@
   python3 tools/验证.py 界面 门禁            # 可以叠：改了 CSS + 工具
   python3 tools/验证.py 图                   # 改了 www/assets/deckimg|fonts|tex
   python3 tools/验证.py 双模式               # 专测编辑；牌组管理用「双视图」；需 Playwright
+  python3 tools/验证.py 启动调度             # 下载恢复及启动浏览器专项；需 Playwright
   python3 tools/验证.py 创作验收 全部        # 上述两组 + 关联专项 + 全量；串行去重，需本地商店仓库
   python3 tools/验证.py --改了 www/js/scenes/editor.js www/css/v3.css
   python3 tools/验证.py 全部                 # 心里没底 / 收尾 / 出包前
@@ -70,6 +71,7 @@ def scope_cmds(scope):
     """范围 → [(标题, argv, cwd)]。"""
     tool = lambda n: os.path.join(BASE, 'tools', n)
     T = lambda label, script: (label, ['node', script], TEST)
+    recovery = T('下载恢复', '回归-下载恢复.js')
     out = {
         '文档': [('记录闸门', [PY, tool('查记录.py')], ROOT)],
         '门禁': [('构建门禁', [PY, tool('门禁.py')], BASE)],
@@ -82,10 +84,13 @@ def scope_cmds(scope):
         '双视图': [T('双视图管理', '浏览器-双视图管理.js'), T('管理与更新', '浏览器-管理与更新.js'),
                    T('牌库勾选', '浏览器-牌库勾选.js')],
         '顶栏': [T('顶栏微动效', '浏览器-顶栏微动效.js')],
+        '启动调度': [recovery, T('启动调度', '浏览器-启动调度.js'), T('场景预热', '浏览器-场景预热.js'),
+                     T('启动隔离', '浏览器-启动隔离.js'), T('法阵收拢', '浏览器-法阵收拢.js')],
         '编辑器': [T('编辑与抽牌回归', '回归-编辑与抽牌.js'), T('占卜桌走查', '走查-占卜桌选牌台.js')],
         '界面': [T('编辑与抽牌回归', '回归-编辑与抽牌.js'), T('占卜桌走查', '走查-占卜桌选牌台.js'), T('壳层与丢图走查', '走查-壳层与丢图.js'), T('牌组商店走查', '走查-牌组商店.js')],
         '核心': [('构建门禁', [PY, tool('门禁.py')], BASE),
                  T('存储与导入回归', '回归-存储与导入.js'),
+                 recovery,
                  T('编辑与抽牌回归', '回归-编辑与抽牌.js'),
                  T('内置牌组走查', '走查-内置牌组.js'),
                  T('壳层与丢图走查', '走查-壳层与丢图.js'),
@@ -101,7 +106,7 @@ def scope_cmds(scope):
     out['全部'] = out['核心'] + [('牌组校验', [PY, tool('内置牌组.py'), '校验'], BASE)] + out['图'][2:]
     return out.get(scope, [])          # ★ 只回这一个范围的命令（原来整个字典都返回了 —— 迭代字典拿到的是"键"）
 
-ALL_SCOPES = ['文档', '门禁', '数据', '图', '编辑器', '界面', '核心', '双模式', '双视图', '创作验收', '顶栏', '全部']
+ALL_SCOPES = ['文档', '门禁', '数据', '图', '编辑器', '界面', '核心', '双模式', '双视图', '创作验收', '顶栏', '启动调度', '全部']
 
 # 改了哪些文件 → 该跑哪个范围（没有 git，靠人给路径；拿不准就往上选一级）
 FILE_RULES = [

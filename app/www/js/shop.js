@@ -107,11 +107,16 @@
     }
     return 0;
   }
-  function b64ToBytes(b64) {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
+  async function b64ToBytes(b64, task) {
+    const chunk = 512 * 1024; // 4 的倍数；与系统下载读回一样，每次至多 384 KiB。
+    const out = new Uint8Array(Math.ceil(b64.length * 3 / 4));
+    let offset = 0;
+    for (let pos = 0; pos < b64.length; pos += chunk) {
+      if (task) await media.idle(task);
+      const bin = atob(b64.slice(pos, pos + chunk));
+      for (let i = 0; i < bin.length; i++) out[offset++] = bin.charCodeAt(i);
+    }
+    return out.subarray(0, offset);
   }
   function bytesToText(bytes) {
     try { return new TextDecoder('utf-8').decode(bytes); }
@@ -134,18 +139,29 @@
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
   ]);
   function sha256Hex(buf) {
+    const blocks = sha256Blocks(buf);
+    let next;
+    do { next = blocks.next(); } while (!next.done);
+    return next.value;
+  }
+  function* sha256Blocks(buf) {
     const l = buf.length;
     const total = (((l + 9 + 63) >> 6) << 6);
-    const padded = new Uint8Array(total);
-    padded.set(buf);
-    padded[l] = 0x80;
-    const view = new DataView(padded.buffer);
-    view.setUint32(total - 8, Math.floor(l / 0x20000000));
-    view.setUint32(total - 4, (l << 3) >>> 0);
+    // 仅末尾不足 64 字节及补位另存，避免大包再复制一遍。
+    const end = l - l % 64;
+    const data = new DataView(buf.buffer, buf.byteOffset, end);
+    const padded = new Uint8Array(total - end);
+    padded.set(buf.subarray(end));
+    padded[l - end] = 0x80;
+    const tail = new DataView(padded.buffer);
+    tail.setUint32(padded.length - 8, Math.floor(l / 0x20000000));
+    tail.setUint32(padded.length - 4, (l << 3) >>> 0);
     const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
     const w = new Uint32Array(64);
     for (let off = 0; off < total; off += 64) {
-      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+      if (off && off % (256 * 1024) === 0) yield;
+      const view = off < end ? data : tail, base = off < end ? off : off - end;
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(base + i * 4);
       for (let i = 16; i < 64; i++) {
         const x = w[i - 15], y = w[i - 2];
         const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
@@ -181,10 +197,9 @@
     clearTimeout(cb.timer);
     if (ok !== '1') return cb.reject(transferError(err || '下载失败', /检查网络|网络错误 (408|429|5\d\d)/.test(err),
       /^(?:网络错误 )?404$/.test(err) ? 404 : 0));
-    try { cb.resolve(b64ToBytes(b64 || '')); }
-    catch (e) { cb.reject(new Error('下载数据解码失败，请重试')); }
+    b64ToBytes(b64 || '', cb.task).then(cb.resolve, () => cb.reject(new Error('下载数据解码失败，请重试')));
   };
-  function nativeGet(url, onProgress, signal) {
+  function nativeGet(url, onProgress, signal, task) {
     return new Promise(function (resolve, reject) {
       const id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       function stopTransfer() {
@@ -201,7 +216,7 @@
         clearTimeout(timer);
         reject(new Error('已取消下载'));
       }, {once:true});
-      pending.set(id, { resolve, reject, timer, onProgress });
+      pending.set(id, { resolve, reject, timer, onProgress, task });
       try { window.CatCard.shopFetch(id, url); }
       catch (e) { clearTimeout(timer); pending.delete(id); reject(new Error('下载通道异常')); }
     });
@@ -265,20 +280,21 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  async function fetchBytes(url, size, onProgress, signal) {
+  async function fetchBytes(url, size, onProgress, signal, task) {
     const partial = {received:0};
     // 仅短暂的网络错误重试一次。内容或校验错误交给用户确认，不重复消耗流量。
     for (let attempt=0; ; attempt++) {
       if (signal?.aborted) throw new Error('已取消下载');
       try {
         const bytes = global.CatCard && typeof global.CatCard.shopFetch === 'function'
-          ? await nativeGet(url, onProgress, signal) : await webGet(url, size, onProgress, signal, partial);
+          ? await nativeGet(url, onProgress, signal, task) : await webGet(url, size, onProgress, signal, partial);
         if (size && bytes.length < size) throw transferError('下载中断，文件不完整', true);
         return bytes;
       } catch (e) {
         if (signal?.aborted || !e.retryable || attempt || global.navigator.onLine === false) throw e;
         if (size && onProgress) onProgress(-3);
-        await new Promise(resolve => setTimeout(resolve, 750));
+        if (task) await media.retryDelay(task, 750);
+        else await new Promise(resolve => setTimeout(resolve, 750));
         if (onProgress && !signal?.aborted) onProgress(partial.received);
       }
     }
@@ -449,21 +465,28 @@
       else bar.value = percent;
     });
   }
-  async function packageHash(bytes) {
+  async function packageHash(bytes, task) {
+    if (task) await media.idle(task);
     if (global.crypto && global.crypto.subtle) {
       try {
         const digest = await global.crypto.subtle.digest('SHA-256', bytes);
         return Array.from(new Uint8Array(digest), b => ('0' + b.toString(16)).slice(-2)).join('');
       } catch (e) { /* 部分 file:// WebView 暴露接口但无法使用 */ }
     }
-    return sha256Hex(bytes);
+    if (!task) return sha256Hex(bytes);
+    const blocks = sha256Blocks(bytes);
+    for (;;) {
+      const next = blocks.next();
+      if (next.done) return next.value;
+      await media.idle(task);
+    }
   }
   function fetchPart(job) {
     return function (part, progress) {
-      return fetchBytes(resolveUrl(part.path), part.size, progress, job ? job.ac.signal : null);
+      return fetchBytes(resolveUrl(part.path), part.size, progress, job ? job.ac.signal : null, job?.media);
     };
   }
-  async function fetchVerifiedDeck(entry, info, job) {
+  async function fetchVerifiedDeck(entry, info, job, save) {
     const size = Number(entry.size);
     job.status = '正在下载 · ' + fmtSize(size);
     render();
@@ -473,12 +496,24 @@
     };
     const part = { path: entry.pack, size };
     const one = fetchPart(job);
-    if (media) job.media = media.begin(entry, false, [part], info);
-    const bytes = await (media ? media.retrieve(job.media, part, progress, one) : one(part, progress));
+    const consume = async bytes => {
+      const deck = await verifyDeck(entry, job, bytes);
+      if (job.media) await media.idle(job.media);
+      checkTask(job);
+      return save(deck);
+    };
+    if (!media) return consume(await one(part, progress));
+    if (!job.media) job.media = media.begin(entry, false, [part], info);
+    return media.retrieve(job.media, part, progress, one, consume);
+  }
+  async function verifyDeck(entry, job, bytes) {
+    const size = Number(entry.size);
     if (bytes.length !== size) throw new Error('安装包大小不一致，已拒绝安装');
     checkTask(job);
     setJobProgress(job, '正在校验安装包');
-    if (await packageHash(bytes) !== entry.sha256.toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
+    if (await packageHash(bytes, job.media) !== entry.sha256.toLowerCase()) throw new Error('安装包校验失败，文件可能不完整');
+    if (job.media) await media.idle(job.media);
+    checkTask(job);
     setJobProgress(job, '正在解压牌组');
     if (!global.JSZip) throw new Error('解压组件未加载');
     const zip = await global.JSZip.loadAsync(bytes);
@@ -496,12 +531,23 @@
     if (totalSize > MAX_DECOMPRESSED) throw new Error('安装包解压后过大');
     const mfFile = zip.file('manifest.json');
     if (!mfFile) throw new Error('安装包里没有 manifest.json');
-    const manifest = JSON.parse(await mfFile.async('string'));
+    if (job.media) await media.idle(job.media);
+    const json = await mfFile.async('string');
+    if (job.media) await media.idle(job.media);
+    const manifest = JSON.parse(json);
     validManifest(manifest);
     const src = manifest.deck;
     if (src.cards.length !== Number(entry.cardCount)) throw new Error('牌组张数与商店清单不一致');
     if (!global.MoKa.io || typeof global.MoKa.io.hydrateZip_ !== 'function') throw new Error('导入组件未加载');
-    const r = await global.MoKa.io.hydrateZip_(manifest, zip);
+    // 由原导入器还原字段，只在逐张取图之前让出主线程。
+    const source = job.media ? { file(path) {
+      const file = zip.file(path);
+      return file && { async: async type => {
+        await media.idle(job.media);
+        return file.async(type);
+      } };
+    } } : zip;
+    const r = await global.MoKa.io.hydrateZip_(manifest, source);
     if (!r || r.kind !== 'decks' || !r.decks || !r.decks.length) throw new Error('安装包解析不出牌组');
     // 普通导入允许尽量找回文字，商店包则不能用缺图版本替换完整的本机牌组。
     const deck = r.decks[0];
@@ -518,7 +564,7 @@
   function cancel(id) {
     const key = id || state.busy;
     const job = key && state.jobs[key];
-    if (!job) return;
+    if (!job || job.committing) return;
     job.ac.abort();
     render();
     if (media && job.media) media.cancel(job.media);
@@ -550,7 +596,7 @@
     }
     return next;
   }
-  async function install(entry, originals, resumeInfo) {
+  async function install(entry, originals, resumeInfo, pending) {
     if (!entry || state.jobs[entry.id] || state.loading || entry.localOnly || incompatible(entry)) return;
     state.revision++;
     const job = { id: entry.id, ac: new AbortController(), originals: !!originals, status: '', percent: null, media: null };
@@ -559,6 +605,12 @@
     const replace = info.newer && !info.modified;
     state.errors[entry.id] = '';
     try {
+      if (pending) {
+        job.media = media.resume(pending);
+        job.status = '正在恢复下载…';
+        await media.idle(job.media);
+        checkTask(job);
+      }
       if (originals) {
         setJobProgress(job, '检查离线原图…');
         render();
@@ -568,30 +620,32 @@
         UI.toast('原图已保存，重新打开大图即可查看');
         return;
       }
-      let fresh;
-      try { fresh = await fetchVerifiedDeck(entry, info, job); }
+      // 开始提交后不再允许取消；持有消费队列直到持久化返回。
+      const save = async fresh => {
+        job.committing = true;
+        setJobProgress(job, '正在保存到牌库');
+        render();
+        if (job.media) media.committing(job.media);
+        const name = D.saveStoreDeck(fresh, entry, info, deckFingerprint);
+        const st = await D.flushPersist();
+        if (!st || !st.ok || st.unresolvedImgs) {
+          UI.toast('保存可能未完成；请先不要关闭 App，稍后检查', 4000);
+        } else if (replace) UI.toast('已更新「' + name + '」至 v' + entry.version);
+        else if (info.newer) UI.toast('已安装新版副本「' + name + '」；原牌组保持本机修改');
+        else UI.toast((info.managed ? '已另存为' : '已安装') + '「' + name + '」');
+        if (state.expanded === entry.id) { state.expanded = state.rights = null; }
+      };
+      try { await fetchVerifiedDeck(entry, info, job, save); }
       catch (error) {
-        if (error.status !== 404 || job.ac.signal.aborted) throw error;
+        if (error.status !== 404 || job.ac.signal.aborted || job.committing) throw error;
         entry = await recoverEntry(entry, job);
         checkTask(job);
-        try { fresh = await fetchVerifiedDeck(entry, info, job); }
+        try { await fetchVerifiedDeck(entry, info, job, save); }
         catch (retryError) {
           if (retryError.status === 404) throw new Error('已刷新清单，安装包仍不可用，请稍后重试');
           throw retryError;
         }
       }
-      checkTask(job);
-      setJobProgress(job, '正在保存到牌库');
-      render();
-      if (media && job.media) media.committing(job.media);
-      const name = D.saveStoreDeck(fresh, entry, info, deckFingerprint);
-      const st = await D.flushPersist();
-      if (!st || !st.ok || st.unresolvedImgs) {
-        UI.toast('保存可能未完成；请先不要关闭 App，稍后检查', 4000);
-      } else if (replace) UI.toast('已更新「' + name + '」至 v' + entry.version);
-      else if (info.newer) UI.toast('已安装新版副本「' + name + '」；原牌组保持本机修改');
-      else UI.toast((info.managed ? '已另存为' : '已安装') + '「' + name + '」');
-      if (state.expanded === entry.id) { state.expanded = state.rights = null; }
     } catch (e) {
       if (job.ac.signal.aborted) {
         UI.toast(originals ? '已取消，已保存的分片将保留' : '已取消下载');
@@ -669,7 +723,7 @@
       '<span class="shop-phase" role="status">' + UI.esc(job.status) + '</span>' +
       '<span class="shop-percent">' + (p == null ? '' : p + '%') + '</span></div>' +
       '<progress aria-label="牌组下载与安装进度" max="100"' + (p == null ? '' : ' value="' + p + '"') + '></progress>' +
-      (job.ac && !job.ac.signal.aborted ? '<button type="button" data-shop-cancel="' + UI.esc(job.id) + '">取消下载</button>' : '') + '</div>';
+      (job.ac && !job.committing && !job.ac.signal.aborted ? '<button type="button" data-shop-cancel="' + UI.esc(job.id) + '">取消下载</button>' : '') + '</div>';
   }
   function originalHTML(d, info) {
     const deck = info.managed && D.findDeck ? D.findDeck(info.deckId) : null;
@@ -801,7 +855,7 @@
   }
   function pageHTML() {
     return `<div class="lib-head">
-      <button class="btn-mini" type="button" data-shop-back aria-label="返回占卜桌">‹ 返回</button>
+      <button class="btn-mini star-back" type="button" data-shop-back aria-label="返回占卜桌">${global.MoKa.ui.starBack}</button>
       <div class="lib-title">牌组商店</div>
       <button type="button" class="shop-refresh" data-shop-refresh aria-label="刷新牌组清单">${REFRESH}<span>刷新</span></button>
     </div><div class="lib-scroll shop-scroll"></div>`;
@@ -937,6 +991,7 @@
     const jobs = media.pendingAll ? media.pendingAll() : (media.pending() ? [media.pending()] : []);
     let told = false;
     jobs.forEach(function (job) {
+      if (job?.entry && state.jobs[job.entry.id]) return;
       if (job && job.committing) {
         media.finish(job);
         if (!told) { told = true; UI.toast('上次保存时应用退出，请到牌库确认是否已安装'); }
@@ -950,7 +1005,7 @@
             media.finish(job);
             return;
           }
-          install(job.entry, job.originals, info);
+          install(job.entry, job.originals, info, job);
         } catch (_) { media.finish(job); }
       }
     });

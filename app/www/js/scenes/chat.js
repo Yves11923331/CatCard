@@ -33,7 +33,7 @@
     silenceP: 0.1,       // 非应答概率 %（默认千分之一）
     speed: 12,           // 打字速度 字/秒
     typeMaxMs: 3000,     // 打字封顶（伪设置：只展示 3.0 秒）
-    recallP: 5,          // 撤回概率 %
+    recallP: 0.1,        // 撤回概率 %（默认 0.1%）
     retypeP: 40,         // 撤回后改口重发 %（余下的概率 = 干脆不回）
     /* 追加回复 */
     appendP: 0.5,        // 追加概率 %（默认千分之五）
@@ -41,8 +41,8 @@
     appendGapOn: true,   // 追加前有没有冷却
     appendGapMs: 60000,  // 冷却时长（毫秒，界面按分钟显示：0.5–1440 分钟）
     /* 内容（三项按权重自动摊平） */
-    lotP: 50,            // 出签权重
-    cardP: 45,           // 出卡权重
+    lotP: 90,            // 出签权重
+    cardP: 5,            // 出卡权重
     bothP: 5             // 签+卡权重（小概率事件）
   };
 
@@ -86,8 +86,15 @@
     if (v < 3 && set.recallP === 10) set.recallP = 5;
     /* 构建95：冷却时长从「秒」改成「分钟」（0.5–1440）。老存档都是秒级（< 0.5 分钟），抬到新默认 1 分钟 */
     if (v < 4 && (+set.appendGapMs || 0) < 30000) set.appendGapMs = 60000;
+    /* 构建429：撤回概率默认 5% → 0.1%；内容权重默认 50/45/5 → 90/5/5（没动过默认值的老存档跟着改） */
+    if (v < 5) {
+      if (set.recallP === 5) set.recallP = 0.1;
+      if (set.lotP === 50 && set.cardP === 45 && set.bothP === 5) {
+        set.lotP = 90; set.cardP = 5; set.bothP = 5;
+      }
+    }
     return {
-      ver: 4,
+      ver: 5,
       lastAt: (o && o.lastAt) || 0,
       set: set
     };
@@ -217,7 +224,7 @@
   /* 内容：出签 / 出卡 / 签+卡 三项按权重自动摊平（和不必等于 100，按比例分） */
   function weights() {
     var a = Math.max(0, +S('lotP') || 0), b = Math.max(0, +S('cardP') || 0), c = Math.max(0, +S('bothP') || 0);
-    if (a + b + c <= 0) { a = 50; b = 45; c = 5; }
+    if (a + b + c <= 0) { a = 90; b = 5; c = 5; }
     var sum = a + b + c;
     return { lot: a / sum, card: b / sum, both: c / sum };
   }
@@ -442,7 +449,8 @@
   }
   function headHTML(settings) {
     return '<div class="lib-head ch-head">' +
-      '<button class="btn-mini" type="button" data-act="' + (settings ? 'back2' : 'back') + '" aria-label="返回' + (settings ? '对话' : '占卜桌') + '">‹ 返回</button>' +
+      (settings ? '<button class="btn-mini" type="button" data-act="back2" aria-label="返回对话">‹ 返回</button>' :
+        '<button class="btn-mini star-back" type="button" data-act="back" aria-label="返回占卜桌">' + global.MoKa.ui.starBack + '</button>') +
       (settings ? '<div class="lib-title">对话设置</div>' :
         '<div class="lib-title"><button type="button" class="ch-name" data-act="rename" title="修改对方昵称" data-partner-name dir="auto">' + esc(partner) + '</button><span class="ch-st" role="status">' + esc(statusNow()) + '</span></div>' +
         '<button class="btn-mini ch-cfg" type="button" data-act="settings" aria-label="对话设置">' +
@@ -539,7 +547,7 @@
     '<b>回应 · 打字封顶</b> T：固定 3.0 秒（显示但不可改）。' +
       '作用域：无论内容多长，等待都不会无限增长 —— 这是"适用性"的地板。',
     '<b>回应 · 撤回概率</b> P<sub>recall</sub>：主条发出后 0.8–3 s 内以该概率撤回；撤回即删除本地内容' +
-      '（签/卡/文本一并删除），只留一行系统事件。取值 0–40%，步长 0.1%。',
+      '（签/卡/文本一并删除），只留一行系统事件。取值 0–40%，步长 0.1%（默认 0.1%）。',
     '<b>回应 · 撤回后改口</b> P<sub>retype</sub>：撤回成立后，以该概率改口重发一条与原来不同的内容；' +
       '<b>余下的概率 = 干脆不回</b>（本轮到此结束）。改口重发的那条不再抽撤回，避免连环。0–100%，步长 0.1%。',
     '<b>追加回复 · 追加概率</b> P<sub>append</sub>：一条发出后再补一条的概率。' +
@@ -549,8 +557,8 @@
       '关闭时紧接着补上（两条几乎同时到达，是否追加只由追加概率决定）。g ∈ 0.5–1440 分钟，步长 0.5 分钟；' +
       '冷却期间<b>不占用</b>对话轮次 —— 你随时可以再发，它到点了才补那一句。',
     '<b>内容 · 三项权重</b>（出签 / 出卡 / 签+卡）：每次抽取按<b>权重自动摊平</b> —— ' +
-      '实际概率 = 该项权重 ÷ 三项权重之和，因此三者不必凑满 100。默认 50 / 45 / 5，' +
-      '即 签 50%、卡 45%、签+卡 5%（小概率事件）。作用域：只改内容形态，不改条数与延迟。'
+      '实际概率 = 该项权重 ÷ 三项权重之和，因此三者不必凑满 100。默认 90 / 5 / 5，' +
+      '即 签 90%、卡 5%、签+卡 5%（小概率事件）。作用域：只改内容形态，不改条数与延迟。'
   ];
   function defsHTML() {
     return '<details class="s2-def"><summary>参数定义</summary><div class="s2-defbody">' +

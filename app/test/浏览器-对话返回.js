@@ -15,20 +15,24 @@ const {pathToFileURL}=require('node:url');
     const go=name=>p.evaluate(n=>MoKa.app.gotoScene(n),name);
     const button=sel=>p.locator(sel).evaluate(el=>{
       const s=getComputedStyle(el),r=el.getBoundingClientRect();
-      return [el.textContent,r.x,r.y,r.width,r.height,s.color,s.fontSize,s.fontWeight,s.fontFamily,s.padding];
+      return [el.textContent,r.x,r.y,r.width,r.height,s.color,s.fontSize,s.fontWeight,s.fontFamily,s.padding,
+        el.querySelector('svg[data-back-icon="a"]')?.outerHTML,el.getAttribute('aria-label')];
     });
     const snap=async name=>{if(process.env.SHOT_DIR){fs.mkdirSync(process.env.SHOT_DIR,{recursive:true});await p.screenshot({path:path.join(process.env.SHOT_DIR,name+'.png'),animations:'disabled'});}};
     for(const [width,height,theme] of [[390,844,'light'],[320,568,'dark'],[568,270,'light'],[768,1024,'dark']]){
       await p.setViewportSize({width,height});await p.evaluate(t=>document.documentElement.dataset.uiTheme=t,theme);
       await go('lots');await p.waitForSelector('#lots-back');const base=await button('#lots-back');
-      assert.equal(base[0],'‹ 返回');assert(base[4]>=44);await go('chat');
+      assert.equal(base[0],'');assert(base[3]>=44&&base[4]>=44);assert(base[10]);assert.equal(base[11],'返回占卜桌');await go('chat');
       await p.waitForSelector('#ch-in');await p.evaluate(()=>document.fonts.ready);
       const back='.ch-head [data-act="back"]',back2='.ch-head [data-act="back2"]';
       assert.deepEqual(await button(back),base,'对话左上返回应与神签一致');
       assert(await p.evaluate(()=>{const title=document.querySelector('.ch-head .lib-title').getBoundingClientRect();return Math.abs(title.left+title.width/2-innerWidth/2)<1&&document.querySelector('.ch-bar').getBoundingClientRect().bottom<=innerHeight+1;}));
       if(width===390||width===320)await snap('chat-'+theme);
       await p.fill('#ch-in','未发送草稿');await p.tap('.ch-cfg');
-      assert.deepEqual(await button(back2),base,'对话设置左上返回应与神签一致');
+      const settings=await button(back2);
+      assert.equal(settings[0],'‹ 返回');assert.equal(settings[10],undefined);assert.equal(settings[11],'返回对话');
+      assert.deepEqual(settings.slice(1,3),base.slice(1,3),'对话设置保留左上返回位置');
+      assert(settings[3]>=44&&settings[4]>=44);
       if(width===390)await snap('chat-settings');
       await p.tap(back2);assert.equal(await p.inputValue('#ch-in'),'未发送草稿');
       await p.tap(back);assert(await p.isVisible('#scene-table'));assert(await p.isVisible('#tabbar'));

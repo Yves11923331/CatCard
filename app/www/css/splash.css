@@ -14,7 +14,7 @@
  *      静态骨架只留几条主圆 —— 免得 index.html 里堆一大坨。
  *
  * 摘掉这一层的地方只有一个：js/splash.js 的 fade()（由 app.js 的
- * bootReveal 触发，外加它自己的最长 8.5s 兜底）。
+ * bootReveal 触发）。慢启动提示留在本层，不自动放行。
  * ============================================================ */
 
 #splash {
@@ -57,6 +57,15 @@
 /* HTML 骨架先于脚本到达，等刻度等全部挂好再共用同一起点。 */
 #splash:not(.is-ready) * { animation-play-state: paused; }
 #splash.is-out { opacity: 0; }
+#boot-status {
+  position: absolute; z-index: 10; bottom: max(5%, env(safe-area-inset-bottom));
+  left: 0; right: 0; text-align: center; padding: 8px;
+  color: var(--ink); background: var(--bg); font-size: 14px;
+}
+#boot-retry {
+  pointer-events: auto; margin-left: 10px; padding: 12px 18px;
+  border-radius: 24px; color: var(--bg); background: var(--ink);
+}
 
 html[data-ui-theme="dark"] #splash {
   --sp-ink-1: #333c47;

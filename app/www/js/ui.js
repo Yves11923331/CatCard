@@ -410,12 +410,13 @@
     return img ? ("background-image:url('" + cssUrl(img) + "');background-size:cover;background-position:center") : '';
   }
 
+  function thumbMark(active) { return active ? '▶' : '✦'; }
   function backThumbInner(deck, tplCls, markCls, active = false) {
     // ★ 有自己放的牌背图 → 只画图，不再往图上压一颗 ✦（和 backHTML 同一个规矩）
     if (thumbOwnImg(deck)) return '';
     const bsvg = thumbTemplate(deck);
     if (bsvg) return '<div class="' + (tplCls || 'dbb-tpl') + '">' + bsvg + '</div>';
-    return '<span class="' + (markCls || 'dbb-mark') + '">' + (active ? '▶' : '✦') + '</span>';
+    return '<span class="' + (markCls || 'dbb-mark') + '">' + thumbMark(active) + '</span>';
   }
   // 牌堆的图单独放在子元素上，不被外层背景覆盖。
   function pileBackHTML(deck, active) {
@@ -480,6 +481,10 @@
     return 2;                  // 还满着：两层 —— 原版就是两层伪元素的量，再多就显笨
   }
 
+  function pileLayerHTML(i) {
+    return '<i class="ps-layer" style="--i:' + i + '" aria-hidden="true"></i>';
+  }
+
   /* 只是那一摞（不含名字）。opts: { left, active } */
   function pileStackHTML(deck, opts) {
     opts = opts || {};
@@ -495,7 +500,7 @@
     let layers = '';
     // 远的先写、近的后写；再叠一层 z-index（--i 越大越靠下），桌面端 / WebView 都不会反
     for (let i = depth; i >= 1; i--) {
-      layers += '<i class="ps-layer" style="--i:' + i + '" aria-hidden="true"></i>';
+      layers += pileLayerHTML(i);
     }
     return '<div class="pile-stack' + (d.backEdge === false ? '' : ' is-edge') + '"' +
         ' data-depth="' + depth + '"' + tintStyle + '>' +
@@ -506,6 +511,10 @@
       '</div>' +
       '<span class="ps-left" aria-hidden="true">' + left + '</span>' +
     '</div>';
+  }
+
+  function pileLabel(name, left, active) {
+    return name + '，剩 ' + left + ' 张' + (active ? '，当前牌堆' : '') + '，长按展开牌扇';
   }
 
   /* 一整项：那一摞 + 名字（名字带 title；触摸端看全名走顶栏，P5-B）。
@@ -520,13 +529,43 @@
     const left = opts.left == null ? ((d.cards && d.cards.length) || 0) : opts.left;
     const name = opts.name == null ? (d.name || '') : opts.name;
     const id = opts.id == null ? (d.id || '') : opts.id;
-    const label = esc(name) + '，剩 ' + left + ' 张' + (opts.active ? '，当前牌堆' : '');
+    const label = esc(pileLabel(name, left, opts.active));
     return '<div class="pile-item' + (opts.active ? ' is-active' : '') + (left === 0 ? ' pile-item-empty' : '') +
-        '" data-id="' + esc(id) + '" role="button" tabindex="0" aria-label="' + label + '，长按展开牌扇"' +
+        '" data-id="' + esc(id) + '" role="button" tabindex="0" aria-label="' + label + '"' +
         (opts.active ? ' aria-current="true"' : '') + '>' +
       pileStackHTML(d, { left: left, active: opts.active }) +
       '<div class="pile-item-name" title="' + esc(name) + '">' + esc(name) + '</div>' +
     '</div>';
+  }
+
+  // 只同步局内变化。牌背、纸边和名字由牌组数据变更时的完整渲染负责。
+  function updatePileItem(item, name, left, active) {
+    const stack = item.firstElementChild;
+    if (!stack?.classList.contains('pile-stack') || !item.lastElementChild.classList.contains('pile-item-name')) return false;
+    const badge = stack.lastElementChild;
+    const face = badge?.previousElementSibling;
+    const back = face?.firstElementChild;
+    if (!badge?.classList.contains('ps-left') || !face?.classList.contains('ps-face') ||
+        !back?.matches('.ps-img, .ps-tpl, .ps-mark')) return false;
+
+    const depth = pileDepth(left);
+    const oldDepth = stack.childElementCount - 2;
+    if (oldDepth > 2 || stack.dataset.depth !== String(oldDepth)) return false;
+    for (let i = 0; i < oldDepth; i++) {
+      if (!stack.children[i].classList.contains('ps-layer')) return false;
+    }
+    // 增减最远层，保留近层以及整张牌背。
+    for (let i = oldDepth; i > depth; i--) stack.firstElementChild.remove();
+    for (let i = oldDepth + 1; i <= depth; i++) stack.insertAdjacentHTML('afterbegin', pileLayerHTML(i));
+    if (depth !== oldDepth) stack.dataset.depth = depth;
+    if (badge.textContent !== String(left)) badge.textContent = left;
+    item.classList.toggle('pile-item-empty', left === 0);
+    item.classList.toggle('is-active', active);
+    if (back.classList.contains('ps-mark') && back.textContent !== thumbMark(active)) back.textContent = thumbMark(active);
+    item.setAttribute('aria-label', pileLabel(name, left, active));
+    if (!active) item.removeAttribute('aria-current');
+    else if (item.getAttribute('aria-current') !== 'true') item.setAttribute('aria-current', 'true');
+    return true;
   }
 
   // 原色由材质决定。预览、牌面和翻牌时的侧壁都从这里取色。
@@ -1207,8 +1246,82 @@
     return '#' + h(r) + h(g) + h(b);
   }
 
+  // 归星 A：只用于抽屉五个目的页的「返回占卜桌」，不接管任何导航事件。
+  const rest = 'M10 5.75L3.75 12L10 18.25M3.75 12H13.25';
+  const starBack = '<svg xmlns="http://www.w3.org/2000/svg" data-back-icon="a" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="' + rest + '"/><path fill="currentColor" stroke="none" style="transform-origin:18.75px 12px" d="M18.75 7.55C19.3 10.7 19.9 11.45 22.7 12C19.9 12.55 19.3 13.3 18.75 16.45C18.2 13.3 17.6 12.55 14.8 12C17.6 11.45 18.2 10.7 18.75 7.55Z"/></svg>';
+  let playingBack = null;
+  function playStarBack(button) {
+    playingBack?.stop();
+    const svg = button.querySelector('svg[data-back-icon="a"]');
+    if (!svg || !global.CSS?.supports?.('d', 'path("M0 0L1 1")') ||
+        global.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const [arrow, star] = svg.querySelectorAll('path');
+    if (!arrow?.animate || !star?.animate) return;
+    const tracks = [], duration = 320;
+    const frame = (d, offset, easing = 'linear') => ({ d: 'path("' + d + '")', offset, easing });
+    let menu;
+    function stop() {
+      if (playingBack?.stop !== stop) return;
+      playingBack = null;
+      tracks.forEach(track => track.cancel());
+      if (menu) {
+        svg.remove();
+        menu.classList.remove('star-arriving');
+      }
+    }
+    // 复用正在播放的两轨，原位补静态图。只借用菜单的图标位，不占点击层。
+    function arrive(target) {
+      if (menu || !target || !button.contains(svg)) return stop();
+      menu = target;
+      button.replaceChild(svg.cloneNode(true), svg);
+      menu.appendChild(svg);
+      menu.classList.add('star-arriving');
+    }
+    playingBack = { button, stop, arrive };
+    try {
+      tracks.push(arrow.animate([
+        frame(rest, 0, 'ease-out'),
+        frame('M8.85 6.1L2 12L8.85 17.9M2 12H11.6', .34, 'ease-in-out'),
+        frame('M10.2 5.65L4 12L10.2 18.35M4 12H13.4', .78, 'ease-out'),
+        frame(rest, 1)
+      ], duration));
+      tracks.push(star.animate([
+        { transform: 'none', easing: 'ease-in-out' },
+        { transform: 'translateX(-3px) scale(.68)', offset: .45, easing: 'ease-in-out' },
+        { transform: 'translateX(.25px) scale(1.07)', offset: .82, easing: 'ease-out' },
+        { transform: 'none' }
+      ], duration));
+      tracks[0].onfinish = tracks[0].oncancel = stop;
+    } catch (_) { stop(); } // WebView 不支持路径动画时保留静态图
+  }
+  function bindStarBack() {
+    const zy = document.getElementById('zy-btn-drawer');
+    if (zy) zy.innerHTML = starBack;
+    document.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      const button = e.target.closest?.('button.star-back');
+      if (button) playStarBack(button);
+      else playingBack?.stop();
+    }, true);
+    document.addEventListener('click', e => {
+      const button = e.target.closest?.('button.star-back');
+      if (!button) return;
+      if (!e.detail && playingBack?.button !== button) playStarBack(button);
+      // 周易可能先收起本页浮层；只有本次 click 确实回桌才交接图标。
+      const motion = playingBack;
+      if (motion?.button !== button) return;
+      motion.click = e;
+    }, true);
+  }
+  function leaveStarBack(destination) {
+    if (!playingBack) return;
+    if (destination === 'table' && playingBack.click?.eventPhase) playingBack.arrive(document.getElementById('btn-drawer'));
+    else playingBack.stop();
+  }
+
   global.MoKa = global.MoKa || {};
-  global.MoKa.ui = { esc, faceHTML, backHTML, paperHTML, updateEdge, setCardDepth, flipCard, turnCard, dragLight, tiltLight, resetLight, edgeColor, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
+  global.MoKa.ui = { starBack, bindStarBack, leaveStarBack, esc, faceHTML, backHTML, paperHTML, updateEdge, setCardDepth, flipCard, turnCard, dragLight, tiltLight, resetLight, edgeColor, samplePaper, texHTML, backThumbUrl, hexA, textOn, toast, confirmDialog, promptDialog, clearOverlay, extractColor,
     symSVG: symSVG, symId: symId, symInner: symInner, symForCard: symForCard, cardArt: cardArt, bandText: bandText,
     textOn: textOn,
     // 编辑页要拿它算"设置 X% → 实际 Y%"（和画牌面用的是同一套算法）
@@ -1219,7 +1332,7 @@
     previewChip: previewChip,
     thumbOwnImg, backThumbInner, backThumbHasTpl,
     // ★ 牌堆栏：占卜桌 + 周易页共用同一份渲染（2026-10-20）
-    setCardRadius, pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML,
+    setCardRadius, pileDepth: pileDepth, pileStackHTML: pileStackHTML, pileItemHTML: pileItemHTML, updatePileItem,
     mixWhite: mixWhite,
     backThumbStyle: backThumbStyle, backThumbHasImg: backThumbHasImg, artSVG: artSVG,
     // 编辑页图片滤镜的实时更新与台面共用同一份映射

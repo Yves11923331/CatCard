@@ -913,6 +913,17 @@ html[data-ui-theme="dark"] .dialog .btn-extra:active { background: rgba(91, 124,
   align-items: center !important; justify-content: center !important; }
 
 .lib-head .btn-mini:active { background: var(--fill) !important; }
+/* 抽屉落地页：归星只占一颗按钮，不改顶栏或标题的布局。 */
+button.star-back, .lib-head button.star-back {
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  padding: 0 !important; touch-action: manipulation;
+}
+button.star-back:not(.tray-card):active { transform: none !important; }
+svg[data-back-icon="a"], svg[data-back-icon="a"] * { pointer-events: none; }
+#btn-drawer.star-arriving > svg:not([data-back-icon]) { visibility: hidden; }
+#btn-drawer.star-arriving > svg[data-back-icon] {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+}
 /* ★ 2026-11-06（C03/C08）：「完成」原来是**蓝胶囊**（--accent 底 + #fff 字 + radius 999），
    而全 App 的主操作早在 2026-10-12 就被用户定成「墨黑底 + --bg 字」（见 §9 末尾
    `#scene-lots .btn-primary` / `#scene-dice .btn-primary` 那段，用户原话「换回黑色」）。

@@ -12,6 +12,7 @@
   const UI = global.MoKa.ui;
 
   const pages = {};
+  let dirty = false;
   let shopDeckId = null;
   let currentDeckId = null;   // deck 页正在查看的牌组
   let editingCardId = null;   // card 页正在编辑的猫卡 (null=新建)
@@ -27,11 +28,25 @@
     // 仅勾选上桌不改变牌盒内容；由下方更新勾选和计数，不重建整页。
     D.subscribe(function () {
       if (changingSelection) return;
-      if (pages.home.classList.contains('is-active')) renderHome();
-      else if (pages.deck.classList.contains('is-active') && currentDeckId) renderDeckList();
-      else if (pages.editor.classList.contains('is-active') && currentDeckId) { /* 编辑态由草稿持有, 不整体刷新 */ }
+      dirty = true;
+      refreshIfDirty();
     });
     renderHome();
+  }
+
+  function refreshIfDirty() {
+    if (!dirty) return;
+    const scene = document.getElementById('scene-library');
+    if (scene && !scene.classList.contains('is-active')) return;
+    // 不走 go()，编辑和牌背草稿仍由各自页面持有；退出时照常构建目标页。
+    if (pages.home.classList.contains('is-active')) {
+      const top = pages.home.scrollTop, inner = pages.home.querySelector('.lib-scroll')?.scrollTop;
+      renderHome();
+      if (inner) pages.home.querySelector('.lib-scroll').scrollTop = inner;
+      pages.home.scrollTop = top;
+    } else if (pages.deck.classList.contains('is-active') && currentDeckId) {
+      renderDeckList(); // 复用 manager 的搜索、勾选和滚动位置
+    }
   }
 
   /* ---------- 页面栈导航 ---------- */
@@ -200,6 +215,7 @@
     });
   }
   function renderHome() {
+    dirty = false;
     const decks = D.listDeckOverviews();
     const byId = new Map(decks.map(d => [d.id,d]));
     const selected = new Set(D.tableDeckIds().filter(id => byId.has(id)));
@@ -688,6 +704,7 @@
     return '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
   }
   function renderDeckList() {
+    dirty = false;
     const deck = D.findDeck(currentDeckId);
     if (!deck) { goHome(); return; }
     manager?.dispose?.();
@@ -1147,6 +1164,7 @@
   }
   global.MoKa.library = {
     init,
+    refreshIfDirty,
     goHome,
     goDeck,
     fromShop(id) { shopDeckId = id; goDeck(id); },

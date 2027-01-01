@@ -505,6 +505,63 @@ function trayRendering({ w, D, T, a, b }) {
     '首次进桌和隐藏期间不写选牌台，手选保留其余牌节点');
 }
 
+function tapCard(w, el) {
+  el.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 60, clientY: 80, bubbles: true }));
+  el.dispatchEvent(new w.MouseEvent('pointerup', { clientX: 60, clientY: 80, bubbles: true }));
+}
+
+function pileRendering({ w, D, T, a, b, card }) {
+  const q = sel => w.document.querySelector(sel);
+  const pile = deck => q(`#pile-strip .pile-item[data-id="${deck.id}"]`);
+  const decks = D.exportDecks();
+  const large = decks.find(d => d.id === a.id);
+  large.backImage = 'first.jpg';
+  for (let n = 4; n <= 12; n++) large.cards.push(card('a' + n, '甲' + n));
+  D.replaceDecks(decks);
+  T.openTable();
+  const first = pile(a), second = pile(b), image = first.querySelector('.ps-img');
+  assert.ok(image && second.querySelector('.ps-mark'));
+  const check = (deck, left, active) => {
+    const item = pile(deck);
+    const ref = w.document.createElement('div');
+    ref.innerHTML = w.MoKa.ui.pileItemHTML(D.findDeck(deck.id), { left, active });
+    for (const attr of ['aria-label', 'aria-current']) {
+      assert.equal(item.getAttribute(attr), ref.firstElementChild.getAttribute(attr));
+    }
+    assert.equal(item.classList.contains('is-active'), active);
+    assert.equal(item.classList.contains('pile-item-empty'), left === 0);
+    assert.equal(item.querySelector('.ps-left').textContent, String(left));
+    assert.equal(item.querySelector('.ps-mark')?.textContent, ref.querySelector('.ps-mark')?.textContent);
+    assert.equal(item.querySelector('.pile-stack').dataset.depth, ref.querySelector('.pile-stack').dataset.depth);
+    assert.equal(item.querySelectorAll('.ps-layer').length, ref.querySelectorAll('.ps-layer').length);
+  };
+  first.click();
+  check(a, 11, true);
+  const dealt = q('#desk-canvas .tcard');
+  second.focus();
+  for (const left of [2, 1, 0]) {
+    w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert.equal(w.document.activeElement, second, '切堆后可连续按 Enter 抽牌');
+    check(b, left, true);
+    check(a, 11, false);
+  }
+  w.MoKa.settings = { classicGestures: () => true };
+  tapCard(w, dealt);
+  tapCard(w, dealt);
+  check(a, 12, false);
+  check(b, 0, true);
+  first.click();
+  check(a, 12, true);
+  check(b, 0, false);
+  assert.equal(pile(a), first);
+  assert.equal(pile(b), second);
+  assert.equal(first.querySelector('.ps-img'), image, '抽牌、切堆及撤回保留牌背图');
+  D.setDeckBack(a.id, { image: 'changed.jpg' });
+  assert.match(pile(a).querySelector('.ps-img').style.backgroundImage, /changed\.jpg/);
+  D.addCard(b.id, { name: '乙三' });
+  check(b, 1, false);
+}
+
 async function table({ w, D, T, a, b, card, choices, dialogs }) {
   const q = sel => w.document.querySelector(sel);
   const clickPile = id => q(`.pile-item[data-id="${id}"]`).click();
@@ -573,10 +630,7 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
   q('#tray-grid .tray-card').click();
   const remaining = traySlots();
   T.trayClose();
-  const tapCard = el => {
-    el.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 60, clientY: 80, bubbles: true }));
-    el.dispatchEvent(new w.MouseEvent('pointerup', { clientX: 60, clientY: 80, bubbles: true }));
-  };
+  const tap = el => tapCard(w, el);
   const [one, two] = w.document.querySelectorAll('#desk-canvas .tcard');
   const beforeTap = T.snapshot_();
   const pileId = beforeTap.activePileId;
@@ -589,21 +643,21 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
   let now = realNow();
   w.Date.now = () => now;
   try {
-    tapCard(one);
+    tap(one);
     assert.ok(front(one) && hidden(), '单击背面立即翻到正面');
     now += 80;
-    tapCard(two);
+    tap(two);
     assert.ok(front(two) && hidden(), '快速点不同的牌只各翻一次');
     now += 301;
-    tapCard(one);
+    tap(one);
     assert.ok(!front(one) && hidden(), '超过窗口再点正面立即翻回背面');
     now += 301;
     for (const startFront of [false, true]) {
       assert.equal(front(one), startFront);
-      tapCard(one);
+      tap(one);
       assert.ok(front(one) !== startFront && hidden(), '第一下立即翻面，不提前打开牌义');
       now += 300;
-      tapCard(one);
+      tap(one);
       assert.ok(front(one) && !hidden(), '同牌间隔 300ms：第二下立即打开牌义且保留正面');
       assert.equal(q('#meaning-layer .mh-name').textContent, name, '显示的是所点牌的牌义');
       T.hideMeaning();
@@ -613,7 +667,7 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
       assert.deepEqual(drawIds(pileId), drawn, '已抽记录不变');
       now += 301;
     }
-    tapCard(one);
+    tap(one);
     assert.ok(!front(one) && hidden(), '双击结束后仍可单击翻回背面');
   } finally { w.Date.now = realNow; }
   await wait(340);
@@ -624,7 +678,7 @@ async function table({ w, D, T, a, b, card, choices, dialogs }) {
 }
 
 (async function main() {
-  for (const check of [separateDrafts, transferFailure, editorSafety, editor, editorUpgrade, table, trayRendering]) {
+  for (const check of [separateDrafts, transferFailure, editorSafety, editor, editorUpgrade, table, trayRendering, pileRendering]) {
     const f = fixture();
     try {
       await check(f);

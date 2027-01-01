@@ -8,9 +8,8 @@
  * 谁触发：app.js 的 bootReveal() 在「页面真的准备好了」的那一刻调
  *         window.MoKaSplash.hide()（见那边 done() 里的三行）。
  * 什么时候允许淡：
- *   · 至少展示 MIN_MS —— 动画播到字标落定（约 1.5s），别一上来就闪走；
- *   · init 慢就一直等，等 bootReveal 来喊；
- *   · 但无论如何不超过 MAX_MS，init 挂死也不能永远挡着（8s 白屏兜底之外再加一道）。
+ *   · 至少展示 MIN_MS；正常启动在字标落定后才开始加载业务。
+ *   · init 慢就等 bootReveal，超时由 index.html 在本层提示，不提前淡出。
  *
  * ★ 不监听 DOMContentLoaded 自己判断"好了没"：启动完成的唯一真源在 app.js，
  *   这里只负责"到点了就退场"，两边不要各判各的。
@@ -22,9 +21,6 @@
   if (!el) return;
 
   var MIN_MS = 2250;      // 动画播完（星盘 1.38 → 长牌 1.30+0.72 → 翻面 1.52+0.70 → 字标 2.12+0.44 ≈ 2.6s）
-  /* 硬兜底：init 挂起时也不能永远挡着。★ 必须比 index.html 那个「8s 无条件放行」
-     更晚一点 —— 早了的话启动页先淡出、而 .booting 还没摘，底下是全透明的白屏。 */
-  var MAX_MS = 8500;
   var FADE_MS = 520;      // 与 splash.css 的 .46s 过渡对齐，多留一点余量
 
 
@@ -196,5 +192,4 @@
     shownMs: function () { return now() - t0; }
   };
 
-  setTimeout(function () { if (!wanted) hide(); }, MAX_MS);
 })();

@@ -90,6 +90,57 @@ test('超长旧档首次进页就截断；离开时排队回复仍落库，重�
   assert.equal(C._round(), false);
   C.render(); check(); assert.equal(ids()[0], 'm52');
 });
+test('对话新默认：撤回 0.1%，出签 / 出卡 / 签+卡 = 90% / 5% / 5%', f => {
+  f.load('chat');
+  const C = f.w.MoKa.chat;
+  const cfg = C._cfg();
+  assert.equal(cfg.ver, 5);
+  assert.equal(cfg.set.recallP, 0.1);
+  assert.equal(cfg.set.lotP, 90);
+  assert.equal(cfg.set.cardP, 5);
+  assert.equal(cfg.set.bothP, 5);
+  const w1 = C._weights();
+  assert.equal(w1.lot, 0.9); assert.equal(w1.card, 0.05); assert.equal(w1.both, 0.05);
+  // 三项权重全为 0 时的兜底也要跟新默认一致
+  C._set('lotP', 0); C._set('cardP', 0); C._set('bothP', 0);
+  const w2 = C._weights();
+  assert.equal(w2.lot, 0.9); assert.equal(w2.card, 0.05); assert.equal(w2.both, 0.05);
+});
+test('老存档里仍是旧默认值时跟着改；改过的值保留', f => {
+  f.disk.setItem('moka.chat.cfg.v1', JSON.stringify({ ver: 4, lastAt: 123,
+    set: { recallP: 5, lotP: 50, cardP: 45, bothP: 5 } }));
+  f.load('chat');
+  const cfg = f.w.MoKa.chat._cfg();
+  assert.equal(cfg.ver, 5);
+  assert.equal(cfg.set.recallP, 0.1);
+  assert.equal(cfg.set.lotP, 90);
+  assert.equal(cfg.set.cardP, 5);
+  assert.equal(cfg.set.bothP, 5);
+  assert.equal(cfg.lastAt, 123);
+});
+test('更老的存档按版本逐级迁移，旧默认 10% 撤回也降到 0.1%', f => {
+  f.disk.setItem('moka.chat.cfg.v1', JSON.stringify({ ver: 2,
+    set: { recallP: 10, appendGapMs: 1200 } }));
+  f.load('chat');
+  const cfg = f.w.MoKa.chat._cfg();
+  assert.equal(cfg.ver, 5);
+  assert.equal(cfg.set.recallP, 0.1);
+  assert.equal(cfg.set.appendGapMs, 60000);
+  assert.equal(cfg.set.lotP, 90);
+  assert.equal(cfg.set.cardP, 5);
+  assert.equal(cfg.set.bothP, 5);
+});
+test('用户调过的撤回概率与内容权重不被迁移覆盖', f => {
+  f.disk.setItem('moka.chat.cfg.v1', JSON.stringify({ ver: 4,
+    set: { recallP: 0.3, lotP: 70, cardP: 20, bothP: 10 } }));
+  f.load('chat');
+  const cfg = f.w.MoKa.chat._cfg();
+  assert.equal(cfg.ver, 5);
+  assert.equal(cfg.set.recallP, 0.3);
+  assert.equal(cfg.set.lotP, 70);
+  assert.equal(cfg.set.cardP, 20);
+  assert.equal(cfg.set.bothP, 10);
+});
 
 function writer({ w, q, load, disk }, initial = pack('原签')) {
   disk.setItem(MAIN, initial);

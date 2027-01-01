@@ -186,6 +186,10 @@ html[data-ui-theme="dark"] .cr-bar { background: var(--panel); }
 }
 #crystal-dice .lib-head .btn-mini:first-child { justify-self:start; }
 #crystal-dice .lib-head button:not(:first-child) { justify-self:end; }
+@media (prefers-reduced-motion: reduce) {
+  /* 避免全局 .01ms 过渡在退出词典首帧沿用旧内边距，带动居中的舞台。 */
+  #crystal-dice:not(.is-book) > .lib-head { transition-property:none; }
+}
 #crystal-dice [hidden] { display:none !important; }
 .cr-body .cr-trio button { background:none; color:var(--ink); padding:4px 0; }
 .cr-trio button + button { border-left:1px solid var(--line-hard); }
@@ -317,7 +321,8 @@ html[data-ui-theme="dark"] #crystal-dice.is-book { --cr-blue:#a4b5ff; }
 .cr-definition .cr-home { color:var(--cr-blue); font-size:13px; margin-block:-2px; }
 .cr-definition summary { font-weight:500; min-height:53px; }
 .cr-definition details:not(.keywords)[open] > summary { color:var(--cr-blue); }
-.cr-definition summary .chev { width:15px; }
+/* 15×16 的箭头旋转中途会向两侧各多占约 3.5px。 */
+.cr-definition summary .chev { width:15px; margin-inline-end:4px; }
 .cr-definition .keywords { border:0; margin:0 0 7px; }
 .cr-definition .keywords summary { justify-content:start; gap:7px; width:max-content; max-width:100%; min-height:44px; }
 .cr-definition .keys {

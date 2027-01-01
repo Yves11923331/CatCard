@@ -22,7 +22,7 @@ Android 10+　 /　 无需账号　 /　 本地保存　 /　 下载后离线使
 |:---:|:---:|:---:|
 | ![Love Scripts 牌扇和三张桌牌](docs/screenshots/fan.png) | ![首次进桌的手势图解](docs/screenshots/guide.png) | ![放大查看园艺的纸面反光](docs/screenshots/turn.png) |
 
-**[3.6.8 更新说明](https://github.com/Yves11923331/CatCard/releases/tag/v3.6.8)** · 启动页法阵动画更顺滑，画面与节奏不变。
+**[3.6.9 更新说明](https://github.com/Yves11923331/CatCard/releases/tag/v3.6.9)** · 五个子页换上「归星」返回键，连续抽牌保留焦点，启动、下载恢复和星骰显示也做了调整。
 
 两张桌都能开扇，也都能在 **设置 → 操作手势** 切换点牌方式。「牌面圆角」下方有两张黑白细边卡片：翻牌图案代表新版手势，叠牌图案代表经典手势。当前选项右上角有勾，切换时不用收牌。
 

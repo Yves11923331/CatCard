@@ -1025,6 +1025,16 @@
     return k === 2 ? '<span class="cr-number" aria-hidden="true">'+(v+1)+'</span>' :
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k][v]+'"/></svg>';
   }
+  function setBack(button, text) {
+    button.classList.toggle('star-back', !text);
+    if (text) {
+      button.removeAttribute('aria-label');
+      button.textContent = text;
+    } else {
+      button.setAttribute('aria-label', '返回占卜桌');
+      button.innerHTML = M.ui.starBack;
+    }
+  }
   function dictionary(root, values, hasRoll) {
     const get = s => root.querySelector(s), book = get('.cr-book'), panel = get('.cr-scroll');
     const selected = [0,0,0];
@@ -1095,6 +1105,7 @@
       if(hasRoll()) selected.splice(0,3,...values);
       panel.hidden=true; book.hidden=false;
       root.classList.add('is-book');
+      setBack(get('.cr-back'), '‹ 返回');
       get('.cr-colors').hidden=true;
       get('.lib-title').textContent='星骰词典';
       guideBtn.hidden=false;
@@ -1119,6 +1130,7 @@
       }
       book.hidden=true; panel.hidden=false;
       root.classList.remove('is-book');
+      setBack(get('.cr-back'));
       get('.cr-colors').hidden=false; guideBtn.hidden=true;
       get('.lib-title').textContent='星骰'; panel.scrollTop=offset;
       if(source && source.isConnected && root.closest('.is-active')) source.focus({preventScroll:true});
@@ -1134,6 +1146,7 @@
     let layout=yao ? null : motion.initial(), shadows, held=null, gatherFrame=null;
     let queuedRoll=null;
     let root, dice, picker, closeBook, frame = null, rolled = false, shooting = false;
+    let warmup=null;
     const gem = k => `<canvas width="320" height="320" role="img" data-die="${ids[k]}"></canvas>`;
     const el = sel => root.querySelector(sel);
     function init() {
@@ -1144,7 +1157,7 @@
       if (yao) root.innerHTML = gem(3);
       else {
         root.innerHTML = `<div class="lib-head">
-          <button type="button" class="btn-mini cr-back">‹ 返回</button><div class="lib-title">星骰</div>
+          <button type="button" class="btn-mini cr-back"></button><div class="lib-title">星骰</div>
           <button type="button" class="btn-mini cr-guide-btn" aria-haspopup="dialog" hidden>读骰入门</button>
           <button type="button" class="btn-mini cr-colors" aria-controls="cr-palette" aria-expanded="false">调色</button></div>
           <div class="cr-scroll"><div class="cr-body">
@@ -1171,6 +1184,7 @@
             </button>
           </div></div>`;
         closeBook=dictionary(root,values,()=>rolled);
+        setBack(el('.cr-back'));
         el('.cr-back').onclick = () => { if (!back()) M.app.gotoScene('table'); };
         el('.cr-colors').onclick = () => palette(el('#cr-palette').hidden,true);
         shadows=Array.from(root.querySelectorAll('.cr-shade'));
@@ -1182,13 +1196,17 @@
         }));
       }
       dice = Array.from(root.querySelectorAll('[data-die]'));
-      settle();
+      // 节点、事件和读屏信息先就绪；隐藏场景只在空闲时逐颗绘制。
+      const defer=typeof win.__catcardIdle==='function' &&
+        !!root.closest(yao ? '.is-hidden' : '.scene:not(.is-active)');
+      settle(defer);
     }
     function palette(open,commit=false) {
+      cancelWarmup();
       el('#cr-palette').hidden = !open;
       root.classList.toggle('cr-editing',open);
       el('.cr-scroll').scrollTop=0;
-      el('.cr-back').textContent=open ? '取消' : '‹ 返回';
+      setBack(el('.cr-back'), open ? '取消' : null);
       el('.cr-result').hidden = open;
       el('.cr-colors').setAttribute('aria-expanded',String(open));
       el('.cr-colors').textContent = open ? '完成' : '调色';
@@ -1204,9 +1222,15 @@
       palette(false);
       return true;
     }
-    function render() {
+    function render(force=false) {
       init();
-      if (root && frame===null && !held) settle();
+      if (!root || frame!==null || held || root.classList.contains('cr-editing')) return;
+      if (force) settle();
+      else if (warmup) {
+        const first=warmup.next;
+        cancelWarmup();
+        for(let i=first;i<dice.length;i++) paintDie(i);
+      }
     }
     // 随高度缩放接触影，落点和转角留到下一投；调色时并排预览。
     function place(canvas,i,p) {
@@ -1230,12 +1254,12 @@
       if(gatherFrame!==null) win.cancelAnimationFrame(gatherFrame);
       gatherFrame=null;held=null;queuedRoll=null;
       root.classList.remove('cr-held');
-      el('.cr-back').textContent='‹ 返回';
+      setBack(el('.cr-back'));
     }
     function gather() {
       held=motion.gather(layout);
       root.classList.add('cr-held');
-      el('.cr-back').textContent='取消';
+      setBack(el('.cr-back'), '取消');
       el('.cr-sky').setAttribute('aria-label','轻点或甩出三颗星骰');
       el('.cr-roll').textContent='投掷';
       el('.cr-colors').disabled=el('.cr-lookup').disabled=el('.cr-shot').disabled=true;
@@ -1255,14 +1279,36 @@
       if(reduced())pull(start+265);else gatherFrame=win.requestAnimationFrame(pull);
     }
     function reduced(){return !win.requestAnimationFrame || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;}
-    function settle() {
+    function paintDie(i) {
+      if(yao) draw(dice[i],3,values[i],values[i],1); else paintRest(dice[i],i);
+    }
+    function cancelWarmup() {
+      const job=warmup;
+      warmup=null;
+      job?.cancel?.();
+    }
+    function preheat() {
+      const job=warmup={next:0};
+      function one() {
+        if(warmup!==job || !root.isConnected) return;
+        // 周易墨色在调色期间是草稿，不把它画到正式骰面。
+        if(yao && byId('crystal-dice')?.classList.contains('cr-editing')) return;
+        paintDie(job.next);
+        if(++job.next===dice.length) warmup=null;
+        else job.cancel=win.__catcardIdle(one);
+      }
+      job.cancel=win.__catcardIdle(one);
+    }
+    function settle(defer=false) {
+      cancelWarmup();
       root.setAttribute('aria-busy','false');
       dice.forEach((canvas,i) => {
         const k = kinds[i], v = values[i];
-        if(yao) draw(canvas,k,v,v,1); else paintRest(canvas,i);
+        if(!defer) paintDie(i);
         canvas.dataset.value = v+1;
         canvas.setAttribute('aria-label',labels[k]+'：'+(yao ? (v+1)+'点' : lexicon[k][v].name));
       });
+      if(defer) preheat();
       if (yao) return;
       el('.cr-roll').disabled = el('.cr-colors').disabled = false;
       el('.cr-roll').textContent = '收骰';
@@ -1317,6 +1363,7 @@
       if (!root || frame!==null) return;
       if (!yao && !el('.cr-book').hidden) return;
       if (!yao && !el('#cr-palette').hidden) return;
+      cancelWarmup();
       if (!yao && !held && !gesture) return gather();
       // 收拢中只记第一次投掷意图；直接从目标位起飞会跳帧，取消/切页由 release 清掉。
       if (gatherFrame!==null) {
@@ -1392,8 +1439,8 @@
     try { win.localStorage.setItem(key,JSON.stringify(data)); } catch (_) {
       if (M.ui) M.ui.toast('当前颜色仅本次有效');
     }
-    M.dice.render();
-    M.zhouyiDice.render();
+    M.dice.render(true);
+    M.zhouyiDice.render(true);
   }
   M.dice = scene(false);
   M.zhouyiDice = scene(true);
