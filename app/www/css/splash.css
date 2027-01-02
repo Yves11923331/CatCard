@@ -116,13 +116,14 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   width: var(--fx); height: var(--fx);
   margin-left: calc(var(--fx) * -.5); margin-top: calc(var(--fx) * -.5);
   color: var(--sp-line);
-  animation: sp-orrery 1.38s cubic-bezier(.24, .6, .24, 1) .05s both;
+  animation: sp-orrery 1.8s cubic-bezier(.24, .6, .24, 1) .05s both;
 }
+/* 50ms 起播。1200–1450ms 保持全尺寸，三层 SVG 不停转；1850ms 收尽。 */
 @keyframes sp-orrery {
   0%   { transform: rotate(-28deg) scale(.46); opacity: 0; }
-  16%  { opacity: 1; }
-  70%  { transform: rotate(4deg) scale(1); opacity: 1; }
-  86%  { transform: rotate(2deg) scale(.42); opacity: .9; }
+  12%  { opacity: 1; }
+  63.8889%, 77.7778% { transform: rotate(4deg) scale(1); opacity: 1; }
+  89.78% { transform: rotate(2deg) scale(.42); opacity: .9; }
   100% { transform: rotate(0) scale(.08); opacity: 0; }
 }
 /* 旋转放在独立 SVG 根上，不让内圈最后几笔带着整个星盘重新布局。
@@ -169,10 +170,19 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   animation: sp-draw .4s ease-out forwards;
 }
 
-.sp-star {
-  fill: none; stroke: currentColor; stroke-width: .75;
-  stroke-dasharray: 100; stroke-dashoffset: 100;
-  animation: sp-draw .55s ease-out forwards;
+/* 星结沿用 sp-dr 描线，依次画出交织的星角、开口环和中央四芒星。 */
+#spKnot path { stroke-linejoin: round; stroke-linecap: round }
+.sp-strand {
+  stroke-width: 1.24; opacity: .98;
+  animation-delay: .495s; animation-duration: .56s;
+}
+.sp-ring {
+  stroke-width: .88; opacity: .76;
+  animation-delay: .62s; animation-duration: .45s;
+}
+.sp-spark {
+  stroke-width: 1.12;
+  animation-delay: .70s; animation-duration: .45s;
 }
 .sp-dot { fill: currentColor; opacity: 0; animation: sp-text-in .35s ease-out forwards }
 
@@ -184,7 +194,7 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   width: var(--sd-w); height: var(--sd-h);
   margin-left: calc(var(--sd-w) * -.5); margin-top: calc(var(--sd-h) * -.5);
   opacity: 0; transform: scale(.5);
-  animation: sp-born .72s cubic-bezier(.18, .9, .24, 1) 1.30s forwards;
+  animation: sp-born .72s cubic-bezier(.18, .9, .24, 1) 1.72s forwards;
 }
 @keyframes sp-born {
   0%   { opacity: 0; transform: scale(.5); }
@@ -195,7 +205,7 @@ html:not([data-ui-theme="dark"]) .sp-glow {
 .sp-flip {
   position: absolute; inset: 0;
   transform-style: preserve-3d;
-  animation: sp-flip .70s cubic-bezier(.55, .04, .26, 1) 1.52s forwards;
+  animation: sp-flip .70s cubic-bezier(.55, .04, .26, 1) 1.94s forwards;
 }
 @keyframes sp-flip {
   from { transform: rotateY(0deg); }
@@ -270,13 +280,13 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   color: var(--ink);
   opacity: 0;
   filter: blur(6px);
-  animation: sp-logo-in .72s cubic-bezier(.2, .7, .2, 1) 1.84s forwards;
+  animation: sp-logo-in .72s cubic-bezier(.2, .7, .2, 1) 2.26s forwards;
 }
 @keyframes sp-logo-in { to { opacity: 1; filter: blur(0) } }
 .sp-logo .rule {
   width: 0; height: 1px; background: var(--line);
   margin: calc(var(--sd-w) * .12) auto 0;
-  animation: sp-rule-in .44s ease-out 2.06s forwards;
+  animation: sp-rule-in .44s ease-out 2.48s forwards;
 }
 @keyframes sp-rule-in { to { width: calc(var(--sd-w) * .13) } }
 .sp-logo .en {
@@ -285,14 +295,14 @@ html:not([data-ui-theme="dark"]) .sp-glow {
   letter-spacing: .42em; text-indent: .42em;
   color: var(--ink-3); font-weight: 600;
   opacity: 0;
-  animation: sp-fade-in .44s ease-out 2.12s forwards;
+  animation: sp-fade-in .44s ease-out 2.54s forwards;
 }
 @keyframes sp-fade-in { to { opacity: 1 } }
 
 /* 系统开了「减少动态效果」：不做旋转/翻面，直接给最终画面 */
 @media (prefers-reduced-motion: reduce) {
   .sp-orrery, .sp-rot, .sp-dr, .sp-tick line, .sp-ray line, .sp-romans text,
-  .sp-zodiac text, .sp-arc, .sp-star, .sp-dot,
+  .sp-zodiac text, .sp-arc, .sp-dot,
   .sp-card, .sp-flip, .sp-logo .cn, .sp-logo .rule, .sp-logo .en {
     animation-duration: .01s !important;
     animation-delay: 0s !important;

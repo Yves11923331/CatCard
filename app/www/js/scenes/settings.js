@@ -20,9 +20,9 @@
 
   const CARD_W_KEY = 'moka.cardW';
   const W_MIN = 40, W_MAX = 200, W_DEFAULT = 100, H_RATIO = 1.5;   // 2026-11-19 用户定：默认 100（原 90）
-  const VERSION = '3.6.10';
+  const VERSION = '3.6.13';
   // 与 AndroidManifest 的 versionCode 同步，方便核对安装的构建。
-  const BUILD = '430';
+  const BUILD = '433';
 
   /* ---------------- 新版本红点 / 更新弹窗 ----------------
      检查商店域名下的 app-version.json；比当前新才在版本号旁边亮一个极简红点。
@@ -304,7 +304,7 @@
     } catch (e) {}
     return 'default';
   }
-  function setCloth(key) {
+  function setCloth(key, dir = 0) {
     if (!cloths.has(key) || (key === 'custom' && !clothImage)) return false;
     try {
       localStorage.setItem(CLOTH_KEY, key);
@@ -312,31 +312,168 @@
     } catch (e) { return false; }
     clothRevision++;
     global.MoKa.table?.refreshCloth?.();
-    syncCloth(key);
+    syncCloth(key, dir);
     return true;
   }
-  function clothChoices() {
-    return Array.from(cloths, function ([key, label]) {
-      return `<button type="button" class="cloth-choice" data-cloth-choice="${key}">${label}</button>`;
-    }).join('');
+
+  // 页面每次进入都会重建。异步读图和主题变化只刷新当前节点，不持有旧页面。
+  const clothViews = new WeakMap();
+  let clothThemeObserver;
+  function watchClothTheme() {
+    if (clothThemeObserver || !global.MutationObserver) return;
+    clothThemeObserver = new global.MutationObserver(() => syncCloth(getCloth()));
+    clothThemeObserver.observe(document.documentElement, {attributeFilter:['data-ui-theme']});
   }
-  function syncCloth(key) {
-    const group = document.getElementById('set-cloth');
-    if (!group) return;
-    group.querySelectorAll('button').forEach(function (btn) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.clothChoice === key));
+  function syncCloth(key, dir = 0) {
+    const root = document.getElementById('clothStudio');
+    if (root) clothViews.get(root)?.(key, dir);
+  }
+  function mountCloth(root) {
+    const keys = Array.from(cloths.keys());
+    const gallery = root.querySelector('.cs-gallery');
+    const sample = root.querySelector('.cs-sample');
+    const row = root.querySelector('.cs-choices');
+    const plain = root.querySelector('template');
+    const tools = root.querySelector('#cloth-tools');
+    const reduced = global.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let index = -1, sources = [];
+
+    function choose(i, dir = Math.sign(i - index)) {
+      const key = keys[i];
+      if (key === 'custom') {
+        if (clothBusy) return;
+        if (!clothImage) return pickCloth();
+      }
+      if (key !== getCloth() && !setCloth(key, dir)) UI.toast('未能保存方形桌布，请稍后重试');
+    }
+    // 空的自选位只接受显式点选；滑动和键盘不会打开选图器。
+    const available = () => clothImage && !clothBusy ? keys.length : keys.length - 1;
+    function step(dir) {
+      const count = available();
+      choose(index >= count ? (dir > 0 ? 0 : count - 1) : (index + dir + count) % count, dir);
+    }
+    const buttons = keys.map((key, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cs-pick';
+      b.dataset.key = key;
+      b.innerHTML = '<span aria-hidden="true" class="cs-chip"></span><span>' + cloths.get(key) + '</span>';
+      b.onclick = () => choose(i);
+      row.append(b);
+      return b;
     });
-    const custom = group.querySelector('[data-cloth-choice="custom"]');
-    custom.disabled = clothBusy;
-    custom.title = clothImage ? '自选桌布' : '添加自定义桌布';
-    custom.setAttribute('aria-label', custom.title);
-    custom.classList.toggle('is-add', !clothImage);
-    custom.textContent = clothImage ? cloths.get('custom') : '＋';
-    const proof = document.getElementById('cloth-proof');
-    proof.dataset.cloth = key;
-    if (key === 'custom' && clothImage) proof.style.setProperty('--cloth-image', 'url("' + clothImage + '")');
-    else proof.style.removeProperty('--cloth-image');
-    document.getElementById('cloth-tools').hidden = key !== 'custom' || clothBusy;
+    const custom = buttons[keys.indexOf('custom')];
+    root.querySelectorAll('.cs-arrow').forEach((b, i) => b.onclick = () => step(i ? 1 : -1));
+    row.addEventListener('keydown', e => {
+      switch (e.key) {
+        case 'ArrowLeft': step(-1); break;
+        case 'ArrowRight': step(1); break;
+        case 'Home': choose(0); break;
+        case 'End': choose(available() - 1); break;
+        default: return;
+      }
+      e.preventDefault();
+      buttons[index].focus({preventScroll:true});
+    });
+
+    function image(src) {
+      const img = new Image();
+      img.alt = '';
+      img.draggable = false;
+      img.src = src;
+      return img;
+    }
+    function renderCloth(key, dir) {
+      const mode = document.documentElement.dataset.uiTheme === 'dark' ? 'night' : 'day';
+      const next = keys.map(k => {
+        if (k === 'default') return '';
+        if (k === 'custom') return clothImage || '';
+        return `assets/velvet/${mode}-${k}.webp`;
+      });
+      const i = key === 'custom' && !clothImage ? 0 : keys.indexOf(key);
+      const changed = index !== i || next[i] !== sources[i];
+      const animate = !!dir && index >= 0 && !reduced?.matches && !!sample.animate && !!sample.getAnimations;
+      custom.disabled = clothBusy;
+      custom.title = clothImage ? '自选桌布' : '添加自定义桌布';
+      custom.setAttribute('aria-label', custom.title);
+      tools.hidden = keys[i] !== 'custom' || clothBusy;
+      buttons.forEach((b, j) => {
+        b.setAttribute('aria-pressed', String(i === j));
+        if (next[j] === sources[j]) return;
+        const slot = b.firstElementChild;
+        slot.className = 'cs-chip';
+        if (keys[j] === 'default') slot.classList.add('cs-blank');
+        if (keys[j] === 'custom') slot.classList.add(next[j] ? 'cs-photo' : 'cs-plus');
+        slot.replaceChildren();
+        if (next[j]) slot.append(image(next[j]));
+      });
+      sources = next;
+      if (!changed) return;
+      index = i;
+      root.classList.toggle('cs-motion', animate);
+      row.style.setProperty('--cs-current', i);
+      sample.setAttribute('aria-label', cloths.get(keys[i]) + (i === 0 ? ' · 无桌布' : '桌布'));
+      const prev = sample.lastElementChild;
+      const plate = document.createElement('div');
+      plate.className = 'cs-plate';
+      if (sources[i]) plate.append(image(sources[i]));
+      else {
+        plate.classList.add('cs-plain');
+        plate.append(plain.content.cloneNode(true));
+      }
+      if (!animate || !prev) {
+        sample.replaceChildren(plate);
+        return;
+      }
+      for (const p of [...sample.children]) {
+        p.getAnimations().forEach(a => a.cancel());
+        if (p !== prev) p.remove();
+      }
+      sample.append(plate);
+      const rest = {opacity:1, transform:'none'};
+      const exit = prev.animate([rest, {
+        opacity:0, transform:`translateX(${-dir*14}px) rotate(${-dir*2}deg) scale(.96)`
+      }], {duration:175, easing:'ease-out', fill:'forwards'});
+      exit.onfinish = () => prev.remove();
+      plate.animate([{
+        opacity:0, transform:`translateX(${dir*26}px) rotateY(${dir*11}deg) rotate(${dir*2.5}deg) scale(.97)`
+      }, rest], {duration:265, easing:'cubic-bezier(.2,.75,.24,1)'});
+    }
+
+    let drag = null, suppress = 0;
+    gallery.addEventListener('pointerdown', e => {
+      suppress = 0;
+      drag = e.isPrimary && e.button === 0 ? {id:e.pointerId, x:e.clientX, y:e.clientY} : null;
+    });
+    gallery.addEventListener('pointermove', e => {
+      if (drag?.id !== e.pointerId) return;
+      const dx = Math.abs(e.clientX - drag.x), dy = Math.abs(e.clientY - drag.y);
+      if (dy > 10 && dy > dx) drag = null;
+      else if (dx > 10 && !gallery.hasPointerCapture?.(e.pointerId)) gallery.setPointerCapture?.(e.pointerId);
+    });
+    gallery.addEventListener('pointerup', e => {
+      if (drag?.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag = null;
+      if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy)*1.3) {
+        suppress = performance.now() + 400;
+        step(dx < 0 ? 1 : -1);
+      }
+    });
+    function cancel(e) {
+      // 子按钮将隐式捕获交给画廊时，旧节点也会冒泡一次 lostpointercapture。
+      if (drag?.id === e.pointerId && !gallery.hasPointerCapture?.(e.pointerId)) drag = null;
+    }
+    gallery.addEventListener('pointercancel', cancel);
+    gallery.addEventListener('lostpointercapture', cancel);
+    gallery.addEventListener('click', e => {
+      if (e.detail && performance.now() < suppress) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    clothViews.set(root, renderCloth);
+    watchClothTheme();
   }
   // 默认和内置款启动不读图。异步读取完成时只同步当前选择。
   async function restoreCloth() {
@@ -484,17 +621,40 @@
           '<button type="button" class="btn btn-text" id="pr-reset">恢复默认（' + PR_DEFAULT + '）</button>' +
         '</div>' +
 
-        '<div class="sec" id="cloth-section">' +
-          '<div class="cloth-head"><div class="sec-h" id="cloth-label">方形桌布</div>' +
-            '<span id="cloth-tools" hidden><button type="button" id="cloth-replace">换图</button><button type="button" id="cloth-remove">移除</button></span></div>' +
-          '<div class="cloth-gallery">' +
-            '<button type="button" class="cloth-step" data-step="-1" aria-label="上一款桌布"></button>' +
-            '<div id="cloth-proof" class="velvet-surface" aria-hidden="true"><span class="cloth-print"></span></div>' +
-            '<button type="button" class="cloth-step" data-step="1" aria-label="下一款桌布"></button></div>' +
-          '<div id="set-cloth" role="group" aria-labelledby="cloth-label" aria-describedby="cloth-hint">' +
-            clothChoices() + '</div>' +
-          '<div class="set-hint" id="cloth-hint">解锁后桌布放大，可平移和双指缩放。</div>' +
-        '</div>' +
+        `<div class="sec" id="cloth-section">
+          <section id="clothStudio" aria-labelledby="csHeading">
+            <div class="cs-head">
+              <h3 class="sec-h" id="csHeading">方形桌布</h3>
+              <span id="cloth-tools" hidden>
+                <button type="button" id="cloth-replace">换图</button><button type="button" id="cloth-remove">移除</button>
+              </span>
+            </div>
+            <div class="cs-gallery">
+              <div class="cs-stage">
+                <button type="button" class="cs-arrow" aria-label="上一款桌布">
+                  <svg aria-hidden="true" viewBox="8 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 14 10l8 8"/></svg>
+                </button>
+                <div class="cs-sample" role="img" aria-live="polite" aria-atomic="true"></div>
+                <button type="button" class="cs-arrow" aria-label="下一款桌布">
+                  <svg aria-hidden="true" viewBox="8 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 14 10l8 8"/></svg>
+                </button>
+              </div>
+              <div class="cs-choices" role="group" aria-labelledby="csHeading" aria-describedby="cloth-hint">
+                <span class="cs-thread"></span>
+                <span class="cs-marker" aria-hidden="true"><svg viewBox="0 0 27 7" fill="currentColor"><path d="M.5 3.5h9m8 0h9" stroke="currentColor" stroke-linecap="round"/><path d="m13.5 0 3.5 3.5L13.5 7 10 3.5z"/></svg></span>
+              </div>
+            </div>
+            <template>
+              <svg aria-hidden="true" viewBox="0 0 128 128" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.3">
+                <g fill="var(--paper)"><rect x="19" y="36" width="44" height="66" rx="4" transform="rotate(-17 41 69)"/><rect x="65" y="36" width="44" height="66" rx="4" transform="rotate(17 87 69)"/></g>
+                <path d="M34 92 19 43l13-4M94 92l15-49-13-4" stroke-width=".8"/><rect x="40" y="24" width="48" height="72" rx="4" fill="currentColor"/><rect x="44" y="28" width="40" height="64" rx="2" stroke="var(--paper)" stroke-width=".75"/>
+                <g fill="var(--paper)" stroke="none"><path d="M69 46a14 14 0 1 0 8 21A13 13 0 0 1 69 46Z"/><path d="M72 48q1 7 6 8-5 1-6 8-1-7-6-8 5-1 6-8M64 31l2 5-2 5-2-5zM64 79l2 5-2 5-2-5z"/></g>
+                <path fill="currentColor" stroke="none" d="M26 14Q27 23 33 24Q27 25 26 34Q25 25 19 24Q25 23 26 14M99 15l1.5 5L105 22l-4.5 1.5-1.5 6-1.5-6L93 22l4.5-2zM109 27l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+              </svg>
+            </template>
+          </section>
+          <div class="set-hint" id="cloth-hint">解锁后桌布放大，可平移和双指缩放。</div>
+        </div>` +
 
         '<div class="sec">' +
           '<div class="sec-h" id="gesture-label">操作手势</div>' +
@@ -634,22 +794,9 @@
     $('pr-reset').addEventListener('click', function () { syncPileR(PR_DEFAULT, true); });
     showPileR(prVal.valueAsNumber);
 
-    $('set-cloth').querySelectorAll('button').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (btn.dataset.clothChoice === 'custom' && !clothImage) return pickCloth();
-        if (!setCloth(btn.dataset.clothChoice)) UI.toast('未能保存方形桌布，请稍后重试');
-      });
-    });
+    mountCloth($('clothStudio'));
     $('cloth-replace').onclick = pickCloth;
     $('cloth-remove').onclick = removeCloth;
-    // 左右翻看已备好的款式；只有点「＋」才打开相册。
-    page.querySelectorAll('.cloth-step').forEach(function (step) {
-      step.onclick = function () {
-        const keys = Array.from(cloths.keys()).filter(k => k !== 'custom' || clothImage);
-        const next = (keys.indexOf(getCloth()) + Number(step.dataset.step) + keys.length) % keys.length;
-        if (!setCloth(keys[next])) UI.toast('未能保存方形桌布，请稍后重试');
-      };
-    });
     restoreCloth();
     syncCloth(getCloth());
 

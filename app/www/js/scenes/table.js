@@ -555,7 +555,7 @@
 
   // 开放时只锚定一次，平移和缩放直接复用牌的世界坐标变换。换花色不改变锚点。
   function anchorCloth() {
-    const side = Math.max(3 * clothSide(fieldRect), Math.max(fieldRect.width, fieldRect.height) * 1.15) / cam.scale;
+    const side = Math.max(2.56 * clothSide(fieldRect), Math.max(fieldRect.width, fieldRect.height) * 1.02) / cam.scale;
     els.cloth.style.setProperty('--wide-side', side + 'px');
     els.cloth.style.setProperty('--wide-x', (cam.x - side / 2) + 'px');
     els.cloth.style.setProperty('--wide-y', (cam.y - side / 2) + 'px');
@@ -583,7 +583,6 @@
         els.cloth = document.createElement('span');
         els.cloth.id = 'table-cloth';
         els.cloth.className = 'velvet-surface';
-        els.cloth.innerHTML = '<span class="cloth-print"></span>';
         els.cloth.setAttribute('aria-hidden', 'true');
         placeCloth();
       }

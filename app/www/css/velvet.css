@@ -5,6 +5,9 @@
   height: var(--cloth-size, calc(100cqmin - 24px));
   margin: auto;
   border-radius: clamp(2px, 1.1cqmin, 7px);
+  box-shadow: 0 1px 2px #14203314, 0 4px 12px -5px #0b193d44;
+}
+#playfield > #table-cloth[data-cloth="custom"] {
   box-shadow:
     inset 0 1px 1px #ffffff42, inset 0 -1px 2px #08051652,
     inset 0 0 5px #10071933, 0 1px 3px #10091e26, 0 5px 13px -4px #10091e40;
@@ -20,105 +23,33 @@
   }
 }
 
-/* 轮盘直径分别避开月相、花窗、月桂枝尖和夜蛾角绣。 */
-.velvet-surface[data-cloth="night"] {
-  --velvet-ground: #112143;
-  --velvet-sheen: #4571ae;
-  --velvet-light: #a0ccff18;
-  --velvet-thread: #d5e5ff;
-  --velvet-art: url('../assets/velvet/night.svg');
-  --wheel: url('../assets/velvet/night-wheel.svg');
-  --wheel-size: 61%;
-}
-.velvet-surface[data-cloth="wine"] {
-  --velvet-ground: #450e22;
-  --velvet-sheen: #a8344a;
-  --velvet-light: #ffa79718;
-  --velvet-thread: #fac786;
-  --velvet-art: url('../assets/velvet/wine.svg');
-  --wheel: url('../assets/velvet/wine-wheel.svg');
-  --wheel-size: 58%;
-}
-.velvet-surface[data-cloth="pine"] {
-  --velvet-ground: #062e2a;
-  --velvet-sheen: #277761;
-  --velvet-light: #a1ecb518;
-  --velvet-thread: #f6d894;
-  --velvet-art: url('../assets/velvet/pine.svg');
-  --wheel: url('../assets/velvet/pine-wheel.svg');
-  --wheel-size: 54%;
-}
-.velvet-surface[data-cloth="plum"] {
-  --velvet-ground: #30173f;
-  --velvet-sheen: #834c98;
-  --velvet-light: #f8beff18;
-  --velvet-thread: #edd6ff;
-  --velvet-art: url('../assets/velvet/plum.svg');
-  --wheel: url('../assets/velvet/plum-wheel.svg');
-  --wheel-size: 51%;
-}
-
 .velvet-surface {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  container-type: size;
-  background:
-    radial-gradient(ellipse at 50% 47%, transparent 40%, #06011226 76%, #03011282 100%),
-    linear-gradient(112deg, #0502164d, transparent 10%, var(--velvet-light) 17%, transparent 27%,
-      #05021618 32%, transparent 48%, #05021620 68%, transparent 76%, #ffffff0b 89%, #05021640),
-    radial-gradient(ellipse 100% 76% at 24% 14%, var(--velvet-sheen), transparent 76%),
-    var(--velvet-ground);
+  background: center / cover no-repeat;
 }
-.velvet-surface::before,
-.velvet-surface::after {
+
+/* 内置桌布已包含绒面和染印；主题切换只换底图。 */
+.velvet-surface[data-cloth="night"] { background-image: url('../assets/velvet/day-night.webp'); }
+.velvet-surface[data-cloth="wine"]  { background-image: url('../assets/velvet/day-wine.webp'); }
+.velvet-surface[data-cloth="pine"]  { background-image: url('../assets/velvet/day-pine.webp'); }
+.velvet-surface[data-cloth="plum"]  { background-image: url('../assets/velvet/day-plum.webp'); }
+html[data-ui-theme="dark"] .velvet-surface[data-cloth="night"] { background-image: url('../assets/velvet/night-night.webp'); }
+html[data-ui-theme="dark"] .velvet-surface[data-cloth="wine"]  { background-image: url('../assets/velvet/night-wine.webp'); }
+html[data-ui-theme="dark"] .velvet-surface[data-cloth="pine"]  { background-image: url('../assets/velvet/night-pine.webp'); }
+html[data-ui-theme="dark"] .velvet-surface[data-cloth="plum"]  { background-image: url('../assets/velvet/night-plum.webp'); }
+
+.velvet-surface[data-cloth="custom"] {
+  background-color: var(--panel);
+  background-image: var(--cloth-image, none);
+}
+.velvet-surface[data-cloth="custom"]::before {
   content: '';
   position: absolute;
-  pointer-events: none;
-}
-/* 斜向短绒已离线烘焙；单一小贴片，不使用噪点滤镜、混合模式或动画。 */
-.velvet-surface::before {
   inset: 0;
   border-radius: inherit;
   background: url('../assets/velvet/nap.webp') center / 224px 224px repeat;
-  opacity: .115;
+  opacity: .045;
 }
-/* 花色 SVG 内部四个独立 viewBox 等比缩放，落在角绣与两侧中饰之间。 */
-.velvet-surface .cloth-print {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    var(--wheel) center / var(--wheel-size) var(--wheel-size) no-repeat,
-    url('../assets/velvet/suits.svg') center / 125% 51% no-repeat;
-  opacity: .79;
-}
-/* 外层金属包边，内侧针脚和图案绘于 SVG。嵌套画幅各自等比缩放。 */
-.velvet-surface::after {
-  inset: 2.75%;
-  inset: clamp(5px, 2.75cqmin, 20px);
-  background: var(--velvet-art) center / 100% 100% no-repeat;
-  outline: 1px solid var(--velvet-thread);
-  outline-color: color-mix(in srgb, var(--velvet-thread) 58%, transparent);
-  outline-offset: 3px;
-  box-shadow: 0 0 0 5px #08000c21, inset 0 0 16px #02001526;
-  opacity: .9;
-}
-@container (max-width: 150px) or (max-height: 150px) {
-  .velvet-surface .cloth-print { background-image: var(--wheel); opacity: 1; }
-  .velvet-surface::after {
-    inset: 4px;
-    outline-offset: 1px;
-    box-shadow: none;
-    opacity: 1;
-  }
-}
-
-/* 自选图已在导入时处理绒感，只保留轻微短绒、布边和落影。 */
-.velvet-surface[data-cloth="custom"] {
-  background: var(--cloth-image, none) center / cover no-repeat var(--panel);
-}
-.velvet-surface[data-cloth="custom"]::before { opacity: .045; }
-.velvet-surface[data-cloth="custom"]::after { content: none; }
-.velvet-surface[data-cloth="custom"] .cloth-print { display: none; }

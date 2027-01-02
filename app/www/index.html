@@ -84,16 +84,12 @@
         </svg>
 
         <svg class="sp-rot inner" viewBox="0 0 400 400" aria-hidden="true">
-          <circle class="sp-dr" cx="200" cy="200" r="108" pathLength="100" style="animation-delay:.60s"/>
+          <circle class="sp-dr" cx="200" cy="200" r="108" pathLength="100" style="animation-delay:.45s"/>
           <g class="sp-tick" id="spTickInner"></g>
-          <g class="sp-ray" id="spDiag"></g>
-          <polygon class="sp-star" id="spDodeca" points="" pathLength="100" style="animation-delay:.72s"/>
-          <polygon class="sp-star" id="spHex1" points="" pathLength="100" style="animation-delay:.84s"/>
-          <polygon class="sp-star" id="spHex2" points="" pathLength="100" style="animation-delay:.90s"/>
-          <circle class="sp-dr" cx="200" cy="200" r="54" pathLength="100" style="animation-delay:.96s"/>
-          <circle class="sp-dr" cx="200" cy="200" r="20" pathLength="100" style="animation-delay:1.04s"/>
-          <circle cx="200" cy="200" r="3.2" class="sp-dot" style="animation-delay:1.12s"/>
-          <circle cx="200" cy="200" r="1.2" class="sp-dot" style="animation-delay:1.18s"/>
+          <!-- 星结：抵消成阵时内圈的 30° 转角，让四芒星在 1.30s 正好直立。 -->
+          <g id="spKnot" transform="translate(200 200) rotate(-30)">
+            <circle r="2.65" class="sp-dot" style="animation-delay:.83s"/>
+          </g>
         </svg>
     </div>
 

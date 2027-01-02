@@ -78,7 +78,7 @@ async function slow(browser) {
     await p.waitForSelector('#splash #boot-status:visible');
     const pending = await p.evaluate(() => ({...probe, armed:!!window.__bootArmed,
       message:document.querySelector('#boot-status').innerText.trim()}));
-    assert.ok(pending.init >= 2550 && !pending.early, '完整法阵后才启动业务');
+    assert.ok(pending.init >= 2980 && !pending.early, '完整成阵、翻牌、字标落定后才启动业务');
     assert.ok(pending.message);
     assert.equal(pending.armed, false);
     assert.equal(pending.removed, 0);

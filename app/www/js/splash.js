@@ -20,7 +20,7 @@
   var el = document.getElementById('splash');
   if (!el) return;
 
-  var MIN_MS = 2250;      // 动画播完（星盘 1.38 → 长牌 1.30+0.72 → 翻面 1.52+0.70 → 字标 2.12+0.44 ≈ 2.6s）
+  var MIN_MS = 2250;      // 仅作提前调用 hide() 的下限，正常启动等字标落定。
   var FADE_MS = 520;      // 与 splash.css 的 .46s 过渡对齐，多留一点余量
 
 
@@ -57,7 +57,7 @@
     g = document.getElementById('spTickFine');
     if (g) for (var j = 0; j < 60; j++) {
       var l2 = line(j * 6, 122, 118);
-      l2.style.animationDelay = (0.58 + j * 0.007).toFixed(3) + 's';
+      l2.style.animationDelay = (0.50 + j * 0.007).toFixed(3) + 's';
       g.appendChild(l2);
     }
 
@@ -78,14 +78,6 @@
       g.appendChild(l4);
     }
 
-    /* ---- 4 条穿过内环的对角虚线 ---- */
-    g = document.getElementById('spDiag');
-    if (g) for (var n = 0; n < 4; n++) {
-      var l5 = line(45 + n * 90, 54, 128, { 'stroke-dasharray': '.8 3.4' });
-      l5.style.animationDelay = (0.66 + n * 0.04).toFixed(3) + 's';
-      g.appendChild(l5);
-    }
-
     /* ---- 十二地支 ---- */
     g = document.getElementById('spZodiac');
     if (g) {
@@ -96,7 +88,7 @@
           transform: 'rotate(' + (p * 30) + ' ' + C + ' ' + C + ')'
         });
         t.textContent = z[p];
-        t.style.animationDelay = (0.52 + p * 0.042).toFixed(3) + 's';
+        t.style.animationDelay = (0.42 + p * 0.030).toFixed(3) + 's';
         g.appendChild(t);
       }
     }
@@ -131,21 +123,22 @@
       g.appendChild(pa);
     }
 
-    /* ---- 几何：十二边形 + 两个三角叠成六角星 ---- */
-    function poly(n, r, rot) {
-      var pts = [];
-      for (var i2 = 0; i2 < n; i2++) {
-        var ang = (Math.PI * 2 / n) * i2 + (rot || 0);
-        pts.push((C + r * Math.cos(ang)).toFixed(2) + ',' + (C + r * Math.sin(ang)).toFixed(2));
+    /* ---- 星结：以圆心为原点，旋转复制每组笔画 ---- */
+    var knot = document.getElementById('spKnot');
+    function strokes(name, count, d) {
+      for (var j = 0; j < count; j++) {
+        knot.appendChild(mk('path', {
+          'class': 'sp-dr ' + name, d: d, pathLength: '100',
+          transform: 'rotate(' + (j * 360 / count) + ')'
+        }));
       }
-      return pts.join(' ');
     }
-    var dd = document.getElementById('spDodeca');
-    if (dd) dd.setAttribute('points', poly(12, 108, Math.PI / 12));
-    var h1 = document.getElementById('spHex1');
-    if (h1) h1.setAttribute('points', poly(3, 92, -Math.PI / 2));
-    var h2 = document.getElementById('spHex2');
-    if (h2) h2.setAttribute('points', poly(3, 92, Math.PI / 2));
+    if (knot) {
+      // 每段跨过一个交点，在下一个交点前留白，形成上下穿插的六芒星。
+      strokes('sp-strand', 6, 'M-24.06 -50.33 L0 -92 L50.62 -4.33');
+      strokes('sp-ring', 2, 'M4 -35.78 A36 36 0 0 1 4 35.78');
+      strokes('sp-spark', 2, 'M0 -29 C1.4 -8 3.8 -3 18 0 C3.8 3 1.4 8 0 29');
+    }
   })();
 
   // 同一轮样式更新启动描线、收拢和出牌，不另加定时等待。
@@ -180,10 +173,22 @@
     else fade();
   }
 
-  // Start the business app only after the final logo animation has landed.
-  // Keep the full splash visible while initialization completes and bootReveal
-  // performs its ordinary handoff; no blank gap or shortened visual sequence.
-  setTimeout(function () { window.dispatchEvent(new Event('moka:splash-init')); }, 2650);
+  // 正常跟随最后一行字标的实际结束时间，留 90ms 呈现最后一帧。
+  // 减动沿用原有静态展示时长；动画事件缺失时也不能卡死在启动层。
+  var logo = el.querySelector('.sp-logo .en');
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var initTimer = setTimeout(notifyInit, reduced ? 2650 : 4000);
+  function notifyInit() {
+    if (logo) logo.removeEventListener('animationend', landed);
+    window.dispatchEvent(new Event('moka:splash-init'));
+  }
+  function landed(event) {
+    if (event.animationName !== 'sp-fade-in') return;
+    logo.removeEventListener('animationend', landed);
+    clearTimeout(initTimer);
+    initTimer = setTimeout(notifyInit, 90);
+  }
+  if (logo && !reduced) logo.addEventListener('animationend', landed);
 
   window.MoKaSplash = {
     hide: hide,

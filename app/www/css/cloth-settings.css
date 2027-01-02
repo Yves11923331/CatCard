@@ -8,58 +8,88 @@
 #playfield.wide-cloth #field-tip { display:none; }
 #playfield.wide-cloth #edge-pull { color:#fff; filter:drop-shadow(0 0 2px #000a); }
 
-.cloth-head { display:flex; align-items:center; min-height:20px; margin-bottom:12px; }
-#cloth-label { margin:0 auto 0 0; }
-#cloth-tools { margin:-12px -10px -12px 0; }
-#cloth-tools button { min-width:44px; min-height:44px; padding:0; border:0; background:none; font:inherit; font-size:12px; color:var(--ink-2); }
-
-/* 单幅黑白样张，复用实际桌布的绣纹。原色只在占卜桌上展示。 */
 #cloth-section { padding-bottom:14px; }
-.cloth-gallery {
-  display:flex; justify-content:center; align-items:center; gap:clamp(12px,7vw,42px);
-  max-width:400px; margin:0 0 9px; padding:6px 0 8px;
-}
-#cloth-proof {
-  position:relative; inset:auto; flex:none; width:clamp(140px,42vw,176px); aspect-ratio:1;
-  filter:grayscale(1); border-radius:3px;
-  box-shadow:inset 0 0 0 1px #0001,0 1px 3px #1112,0 5px 12px -5px #1114;
-}
-#cloth-proof .cloth-print { opacity:1; }
-#cloth-proof[data-cloth="default"] {
-  background:radial-gradient(var(--line-hard) 1px,transparent 1.2px) center / 10px 10px var(--paper);
-  outline:1px solid var(--line-hard); box-shadow:none;
-}
-#cloth-proof[data-cloth="default"]::before, #cloth-proof[data-cloth="default"]::after { content:none; }
-#cloth-proof[data-cloth="default"] .cloth-print {
-  background:url('../assets/velvet/default-proof.svg') center / 72% no-repeat;
-}
-html[data-ui-theme="dark"] #cloth-proof[data-cloth="default"] .cloth-print { filter:invert(1); }
-.cloth-step {
-  display:grid; place-items:center; padding:0; width:48px; height:56px;
-  color:var(--ink-2); background:none; border:0; cursor:pointer; touch-action:manipulation;
-}
-.cloth-step::before {
-  content:''; display:block; width:34px; height:18px; background:currentColor;
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 18' fill='none' stroke='black' stroke-width='1.25' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M8 3 2 9l6 6M2 9h22M26 9l3-3 3 3-3 3z'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.cloth-step[data-step="1"]::before { transform:scaleX(-1); }
-.cloth-step:active, .cloth-choice:active { opacity:.55; }
-#set-cloth {
-  display:flex; align-items:center; justify-content:space-between; max-width:400px;
-  margin-inline:-8px;
-}
-.cloth-choice {
-  position:relative; width:44px; min-height:44px; flex:none;
-  padding:0; border:0; background:none; color:var(--ink-2);
-  font:inherit; font-size:14px; font-weight:500; line-height:1.4;
-  touch-action:manipulation; cursor:pointer;
-}
-.cloth-choice.is-add { font-size:20px; font-weight:400; }
-.cloth-choice[aria-pressed="true"] { color:var(--ink); font-weight:700; }
-.cloth-choice[aria-pressed="true"]::after {
-  content:''; position:absolute; bottom:3px; left:50%; transform:translateX(-50%);
-  width:15px; height:2px; border-radius:2px; background:currentColor;
-}
-.cloth-choice:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
 #cloth-hint { margin-top:8px; color:var(--ink-2); }
-@media (max-width:295px) { #set-cloth { flex-wrap:wrap; } }
+#clothStudio {
+  --cs-edging:var(--line); --cs-shadow:#16233530; --cs-ease:cubic-bezier(.23,.78,.2,1);
+  color:var(--ink); text-align:left; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent;
+}
+html[data-ui-theme="dark"] #clothStudio { --cs-shadow:#0008; }
+#clothStudio *, #clothStudio *::before, #clothStudio *::after { box-sizing:border-box; }
+#clothStudio .cs-head { display:flex; align-items:center; min-height:20px; margin-bottom:3px; }
+#clothStudio #csHeading { margin:0 auto 0 0; }
+#clothStudio button {
+  appearance:none; display:grid; place-items:center; cursor:pointer; min-width:0; min-height:44px;
+  padding:0; margin:0; outline-offset:-1px; border:0; border-radius:4px; background:none; box-shadow:none;
+  color:var(--ink-2); font:inherit; touch-action:pan-y pinch-zoom;
+}
+#clothStudio button:focus-visible { outline:2px solid currentColor; }
+#clothStudio button:disabled { opacity:.5; }
+#cloth-tools:not([hidden]) { display:flex; margin:-12px -10px -12px 0; }
+#clothStudio #cloth-tools button { min-width:44px; font-size:12px; }
+#clothStudio .cs-gallery { max-width:406px; margin:auto; touch-action:pan-y pinch-zoom; }
+#clothStudio .cs-stage { display:grid; grid-template-columns:minmax(0,1fr) min(50%,156px) minmax(0,1fr); align-items:center; padding-top:4px; }
+#clothStudio .cs-sample { position:relative; width:100%; aspect-ratio:1; cursor:grab; isolation:isolate; perspective:700px; }
+#clothStudio .cs-sample:active { cursor:grabbing; }
+#clothStudio .cs-plate {
+  position:absolute; inset:0; overflow:hidden; border-radius:2.5%; background:var(--fill);
+  box-shadow:0 1px 1px var(--cs-shadow),0 4px 10px -4px var(--cs-shadow); pointer-events:none; transform-origin:50% 80%;
+}
+#clothStudio .cs-plate::after {
+  position:absolute; content:""; inset:0; border-radius:inherit;
+  box-shadow:inset 0 0 0 .7px var(--cs-edging),inset 0 1px 1.2px #fff3,inset 0 -1px 1.1px #121b282c;
+}
+html:not([data-ui-theme="dark"]) #clothStudio .cs-plate::after {
+  background:linear-gradient(116deg,transparent 4%,#ffffff0b 18%,transparent 42%);
+}
+#clothStudio img { position:absolute; display:block; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+#clothStudio .cs-plain {
+  display:grid; place-items:center; color:var(--ink-2);
+  background:radial-gradient(circle,var(--line-hard) .65px,transparent .9px) center/11px 11px,var(--fill);
+}
+#clothStudio .cs-plain svg { display:block; width:65%; height:auto; filter:drop-shadow(0 2px 1px #17202d16); }
+#clothStudio .cs-arrow { justify-self:center; width:min(52px,100%); height:60px; opacity:.64; transition:opacity .13s,transform .2s var(--cs-ease); }
+#clothStudio .cs-arrow svg { width:16px; height:auto; overflow:visible; }
+#clothStudio .cs-arrow:last-child svg { transform:scaleX(-1); }
+#clothStudio .cs-arrow:active { opacity:.52; transform:translateX(-3px); }
+#clothStudio .cs-arrow:last-child:active { transform:translateX(3px); }
+#clothStudio .cs-choices {
+  display:grid; position:relative; grid-template-columns:repeat(6,minmax(0,1fr)); margin:13px 0 0; padding:0 0 8px;
+}
+#clothStudio .cs-pick {
+  grid-template-rows:32px 20px; align-content:center; height:58px; row-gap:2px;
+  font-size:13px; font-weight:500; line-height:1.35; white-space:nowrap; letter-spacing:.3px;
+}
+#clothStudio .cs-chip {
+  position:relative; width:min(27px,75%); aspect-ratio:1; overflow:hidden; border-radius:4px;
+  box-shadow:0 1px 2px var(--cs-shadow); background:var(--fill); transform:scale(.88); transition:transform .28s var(--cs-ease);
+}
+#clothStudio .cs-chip::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 .75px var(--cs-edging); }
+#clothStudio .cs-chip:not(.cs-photo) img { width:213%; height:213%; max-width:none; max-height:none; }
+#clothStudio .cs-chip.cs-blank { background:radial-gradient(circle,currentColor .6px,transparent .9px) center/5px 5px var(--fill); color:var(--ink-3); }
+#clothStudio .cs-blank::before {
+  content:""; position:absolute; inset:5px; border-radius:2px;
+  background:linear-gradient(to right bottom,transparent 46%,currentColor 47% 52%,transparent 53%) center/77% 77% no-repeat var(--fill);
+}
+#clothStudio .cs-chip.cs-plus { background:none; box-shadow:none; border:1.3px dashed var(--ink-3); border-radius:5px; display:grid; place-items:center; }
+#clothStudio .cs-plus::after {
+  inset:auto; width:51%; height:51%; box-shadow:none;
+  background:linear-gradient(currentColor,currentColor) center/1.35px 100% no-repeat,linear-gradient(currentColor,currentColor) center/100% 1.35px no-repeat;
+}
+#clothStudio .cs-pick[aria-pressed="true"] { font-weight:700; color:var(--ink); }
+#clothStudio .cs-pick[aria-pressed="true"] .cs-chip { transform:translateY(-1px); }
+#clothStudio .cs-pick:active .cs-chip { transform:scale(.81); }
+#clothStudio .cs-thread {
+  pointer-events:none; position:absolute; bottom:3px; left:calc(100% / 12); right:calc(100% / 12); height:1px; opacity:.6;
+  background:repeating-linear-gradient(to right,var(--line-hard) 0 3px,transparent 3px 6px);
+}
+#clothStudio .cs-marker {
+  position:absolute; left:0; bottom:0; width:calc(100% / 6); height:7px; display:flex; justify-content:center;
+  align-items:center; pointer-events:none; transform:translateX(calc(var(--cs-current,0) * 100%)); color:var(--ink);
+}
+#clothStudio .cs-marker svg { width:27px; height:7px; overflow:visible; }
+#clothStudio.cs-motion .cs-marker { transition:transform .3s var(--cs-ease); }
+@media (max-width:325px) { #clothStudio .cs-pick { font-size:12px; } }
+@media (prefers-reduced-motion:reduce) {
+  #clothStudio .cs-chip, #clothStudio .cs-arrow, #clothStudio.cs-motion .cs-marker { transition:none; }
+}

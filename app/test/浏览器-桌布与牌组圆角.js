@@ -22,41 +22,87 @@ const path=require('node:path'), {pathToFileURL}=require('node:url');
       return getComputedStyle(el).pointerEvents==='none' && b.width===b.height && Math.abs(b.width-Math.min(f.width,f.height)+24)<1 &&
         Math.abs(b.x+b.width/2-f.x-f.width/2)<1 && Math.abs(b.y+b.height/2-f.y-f.height/2)<1;
     }),'方形桌布与发牌区同心')};
-    const theme=()=>p.evaluate(()=>MoKa.app.toggleTheme());
-    const proof=async (key,name)=>{
+    const settleCloth=async()=>{
       await settle();
-      assert(await p.locator('#cloth-proof').evaluate((el,k)=>el.dataset.cloth===k && el.offsetWidth>=140 && el.offsetWidth===el.offsetHeight && getComputedStyle(el).filter==='grayscale(1)',key));
+      // 减少动效仍有极短的背景过渡；刷新样式后等桌布、样件和滑标实际静止。
+      await p.waitForFunction(()=>[...document.querySelectorAll('#table-cloth,#clothStudio .cs-sample,#clothStudio .cs-choices')].every(el=>{
+        el.getBoundingClientRect();
+        return el.getAnimations({subtree:true}).every(a=>!a.pending && a.playState==='finished');
+      }));
+    };
+    const theme=async()=>{await p.evaluate(()=>MoKa.app.toggleTheme());await settleCloth()};
+    const pick=k=>`#clothStudio .cs-pick[data-key="${k}"]`;
+    const selected=()=>p.getAttribute('#clothStudio .cs-pick[aria-pressed=true]','data-key');
+    const tableImage=async(key,mode)=>{
+      await settleCloth();
+      const {actual,diagnostic}=await p.locator('#table-cloth.velvet-surface').evaluate(async(el,{key,mode})=>{
+        const src=key==='custom'?MoKa.settings.clothImage():new URL(`assets/velvet/${mode}-${key}.webp`,document.baseURI).href;
+        const img=new Image();img.src=src;await img.decode();
+        const css=getComputedStyle(el);
+        const nap=new Image();
+        if(key==='custom'){nap.src='assets/velvet/nap.webp';await nap.decode()}
+        const overlay=getComputedStyle(el,'::before').backgroundImage;
+        const actual=[el.dataset.cloth,css.backgroundImage===`url("${src}")`,css.filter,
+          !el.querySelector('.cloth-print') && overlay===(key==='custom'?`url("${nap.src}")`:'none'),img.naturalWidth,img.naturalHeight];
+        const redact=s=>s.replace(/data:[^"')\s]+/g,'[自选图]').slice(0,500);
+        const diagnostic={theme:document.documentElement.dataset.uiTheme,storedTheme:localStorage.getItem('moka.theme'),
+          expected:redact(src),background:redact(css.backgroundImage),overlay:redact(overlay),transition:css.transition,
+          animations:el.getAnimations({subtree:true}).map(a=>[a.transitionProperty||a.animationName,a.playState,a.pending,a.currentTime])};
+        return {actual,diagnostic};
+      },{key,mode});
+      const size=key==='custom'?1024:1098;
+      assert.deepEqual(actual,[key,true,'none',true,size,size],`${mode||'自选'} ${key} 主桌只显示相应的完整原色桌布 ${JSON.stringify(diagnostic)}`);
+    };
+    const proof=async (key,name)=>{
+      await settleCloth();
+      assert.equal(await selected(),key);
+      assert(await p.locator('#cloth-section #clothStudio .cs-sample').evaluate(async(el,k)=>{
+        const plate=el.querySelector('.cs-plate'),img=plate?.querySelector('img');
+        if(!plate || el.childElementCount!==1 || el.offsetWidth<140 || el.offsetWidth!==el.offsetHeight ||
+            [el,plate,img].some(n=>n && getComputedStyle(n).filter!=='none') || MoKa.settings.getCloth()!==k)return false;
+        if(k==='default')return !img && !!plate.querySelector('svg');
+        const dark=document.documentElement.dataset.uiTheme==='dark';
+        const src=k==='custom'?MoKa.settings.clothImage():new URL(`assets/velvet/${dark?'night':'day'}-${k}.webp`,document.baseURI).href;
+        if(!img || img.src!==src || img.src!==document.querySelector('#clothStudio [aria-pressed=true] .cs-chip img')?.src)return false;
+        await img.decode();
+        return img.naturalWidth===(k==='custom'?1024:1098) && img.naturalHeight===img.naturalWidth &&
+          (!dark || getComputedStyle(plate,'::after').backgroundImage==='none');
+      },key),`${key} 原色方形样件与所选裁片、设置一致，深色不额外叠斜光`);
       if(!process.env.SHOT_DIR)return;
       await p.locator('#cloth-section').evaluate(e=>e.scrollIntoView({block:'center'}));await settle();
       await p.locator('#cloth-section').screenshot({path:path.join(process.env.SHOT_DIR,name+'.png'),animations:'disabled'});
     };
     const swatches=async(selected,hasImage=false)=>{
-      await settle();
-      const row=await p.locator('#set-cloth').evaluate(el=>{
-        const buttons=[...el.querySelectorAll('button[data-cloth-choice]')];
-        const clear=s=>s.backgroundImage==='none' && s.backgroundColor==='rgba(0, 0, 0, 0)';
-        return {fits:el.scrollWidth<=el.clientWidth+1 && el.querySelectorAll('button').length===6,
+      await settleCloth();
+      const row=await p.locator('#clothStudio .cs-choices').evaluate(async el=>{
+        const buttons=[...el.querySelectorAll('.cs-pick[data-key]')];
+        await Promise.all([...el.querySelectorAll('img')].map(i=>i.decode()));
+        const mode=document.documentElement.dataset.uiTheme==='dark'?'night':'day';
+        const marker=el.querySelector('.cs-marker svg').getBoundingClientRect();
+        return {fits:el.scrollWidth<=el.clientWidth+1 && el.querySelectorAll('button').length===6 && marker.width>marker.height && marker.height>0,
           choices:buttons.map(b=>{
-            const after=getComputedStyle(b,'::after'),w=parseFloat(after.width),h=parseFloat(after.height);
-            const line=after.content!=='none' && after.display!=='none' && after.visibility==='visible' &&
-              Number(after.opacity)>0 && w>h && h>0 && w<b.offsetWidth && after.backgroundColor===getComputedStyle(b).color;
-            return {key:b.dataset.clothChoice,label:b.innerText.trim(),pressed:b.ariaPressed,line,
-              hit:b.offsetTop===buttons[0].offsetTop && b.offsetWidth>=44 && b.offsetHeight>=44,
-              plain:!b.querySelector('img,svg,canvas') && !b.style.getPropertyValue('--swatch') &&
-                clear(getComputedStyle(b)) && clear(getComputedStyle(b,'::before')) && after.backgroundImage==='none' && (line || clear(after))};
+            const key=b.dataset.key,rect=b.getBoundingClientRect(),chip=b.querySelector('.cs-chip'),img=chip.querySelector('img');
+            const src=key==='default'?null:key==='custom'?MoKa.settings.clothImage():new URL(`assets/velvet/${mode}-${key}.webp`,document.baseURI).href;
+            return {key,label:b.innerText.trim(),pressed:b.ariaPressed,
+              marked:Math.abs(marker.x+marker.width/2-rect.x-rect.width/2)<1,
+              hit:b.offsetTop===buttons[0].offsetTop && b.offsetWidth>=44 && b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth+1,
+              sample:src?img?.src===src && img.offsetWidth>0 && !getComputedStyle(img).filter.includes('grayscale'):
+                !img && chip.classList.contains(key==='default'?'cs-blank':'cs-plus')};
           })};
       });
       assert(row.fits,'桌布六项不横向溢出');
-      const labels={default:'默认',night:'星夜',wine:'酒红',pine:'松绿',plum:'暮紫',custom:hasImage?'自选':'＋'};
+      assert.equal(await p.isVisible('#clothStudio .cs-plus'),!hasImage);
+      const labels={default:'默认',night:'星夜',wine:'酒红',pine:'松绿',plum:'暮紫',custom:'自选'};
       assert.deepEqual(row.choices,Object.entries(labels).map(([key,label])=>({key,label,pressed:String(key===selected),
-        line:key===selected,hit:true,plain:true})),'桌布单排文字、44px 热区、无色块或缩略图，仅选中项显示短线');
+        marked:key===selected,hit:true,sample:true})),'六款裁片与文字单排、44px 热区、菱形滑标对准唯一选中项');
     };
     const state=()=>p.evaluate(()=>{const el=document.querySelector('#btn-nav-lock');return [el.ariaPressed,String(el.disabled||el.ariaDisabled==='true'),document.querySelector('#table-cloth')?.dataset.cloth||'default']});
     const wide=async()=>{await settle();assert(await p.locator('#desk-canvas > #table-cloth').evaluate(el=>{
       const b=el.getBoundingClientRect(),f=document.querySelector('#playfield').getBoundingClientRect();
-      return Math.abs(b.width-b.height)<1 && b.width>=3*(Math.min(f.width,f.height)-24)-1 && Math.abs(b.x+b.width/2-f.x-f.width/2)<1 && Math.abs(b.y+b.height/2-f.y-f.height/2)<1;
+      const expected=Math.max(2.56*(Math.min(f.width,f.height)-24),1.02*Math.max(f.width,f.height));
+      return Math.abs(b.width-b.height)<1 && Math.abs(b.width-expected)<1 && Math.abs(b.x+b.width/2-f.x-f.width/2)<1 && Math.abs(b.y+b.height/2-f.y-f.height/2)<1;
     }),'开放桌布随牌桌放大，初始与视野中心对齐')};
-    const choose=async key=>{await scene('settings');await tap(`[data-cloth-choice="${key}"]`);assert.equal(await p.getAttribute('#set-cloth [aria-pressed=true]','data-cloth-choice'),key);await scene('table');await settle()};
+    const choose=async key=>{await scene('settings');await tap(pick(key));assert.equal(await selected(),key);await scene('table');await settle()};
     const radius=async(s,n)=>{await settle();assert.equal(await p.locator(s).first().evaluate(e=>getComputedStyle(e).borderTopLeftRadius),n+'px',s)};
     const pileControls=async n=>{
       for(const s of ['#pr-val','#pr-range'])assert.equal(await p.inputValue(s),String(n),s);
@@ -85,18 +131,49 @@ const path=require('node:path'), {pathToFileURL}=require('node:url');
       assert.equal(await p.locator('#table-cloth').count(),1);
       assert.equal(await p.locator('#zy-playfield .velvet-surface').count(),0);
       await square();
-      await p.evaluate(async key=>{await Promise.all(['nap.webp','suits.svg',key+'.svg',key+'-wheel.svg'].map(async f=>{const i=new Image();i.src='assets/velvet/'+f;await i.decode()}))},key);
+      await tableImage(key,'day');
+      await theme();await tableImage(key,'night');await square();
+      await theme();await tableImage(key,'day');
       await p.waitForSelector('#toast.is-hidden',{state:'attached'});await shot(key);
     }
     await tap('#btn-nav-lock');assert.deepEqual(await state(),['false','false','plum']);await wide();
     await p.reload();await p.waitForSelector('#splash',{state:'hidden'});assert.deepEqual(await state(),['true','false','plum']);
     await scene('settings');await swatches('plum');await shot('settings');await proof('plum','proof-plum');
-    const step=async dir=>{await tap(`.cloth-step[data-step="${dir}"]`);await settle()};
+    const step=async dir=>{await p.locator('#clothStudio .cs-arrow').nth(dir>0?1:0).tap();await settle()};
     await step(1);await proof('default','proof-default');await step(1);await proof('night','proof-night');await shot('settings-night');
     await step(1);await proof('wine','proof-wine');await step(1);await proof('pine','proof-pine');
     await step(-1);await proof('wine','proof-reverse');await step(1);await step(1);
     await theme();await swatches('plum');await proof('plum','proof-dark');await shot('settings-dark');await theme();
-    assert.equal(await p.innerText('#cloth-label'),'方形桌布');
+    assert.equal(await p.innerText('#clothStudio #csHeading'),'方形桌布');
+    const cdp=await p.context().newCDPSession(p);
+    const swipe=async(selector,dx,dy)=>{
+      await p.locator(selector).evaluate(el=>el.scrollIntoView({block:'center'}));await settle();
+      const b=await p.locator(selector).boundingBox();
+      const send=(type,f)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:f==null?[]:[{x:b.x+b.width/2+dx*f,y:b.y+b.height/2+dy*f}]});
+      await send('touchStart',0);
+      for(let i=1;i<=6;i++)await send('touchMove',i/6);
+      await send('touchEnd');await settle();
+    };
+    await swipe('.cs-sample',-82,0);await proof('default','swipe-default');
+    await swipe(pick('pine'),78,0);await proof('plum','swipe-plum');
+    const settingsScroll=p.locator('#set-page').first();
+    await p.locator('.cs-sample').evaluate(el=>el.scrollIntoView({block:'center'}));await settle();
+    const beforeScroll=await settingsScroll.evaluate(el=>el.scrollTop);
+    await swipe('.cs-sample',3,-92);
+    await p.waitForFunction(top=>document.querySelector('#set-page').scrollTop>top+10,beforeScroll);
+    assert.equal(await selected(),'plum','纵向滑动滚动设置页，不改变选款');
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    const rapid=await p.locator('#clothStudio').evaluate(async root=>{
+      for(const key of ['night','wine','pine','plum'])root.querySelector(`.cs-pick[data-key="${key}"]`).click();
+      const gallery=root.querySelector('.cs-sample');
+      const anim=gallery.getAnimations({subtree:true});
+      await Promise.all(anim.map(a=>a.finished));
+      await new Promise(r=>requestAnimationFrame(r));
+      return [anim.length>0,gallery.childElementCount,MoKa.settings.getCloth(),localStorage.getItem('moka.tableCloth.v1')];
+    });
+    assert.deepEqual(rapid,[true,1,'plum','plum'],'快速切换仅保留最后一个样件、选择和持久化状态');
+    await p.emulateMedia({reducedMotion:'reduce'});await swatches('plum');await proof('plum','rapid-plum');
+    console.log('日夜八款原色 WebP、六项裁片与滑标、样件和裁片滑动、纵向滚动、快速连点通过');
     assert.equal(await p.locator('#set-page details').count(),0);
     assert(await p.isVisible('#cw-card'));await tap('#cw-plus');
     await p.waitForFunction(()=>document.querySelector('#cw-card').offsetWidth===101);
@@ -110,6 +187,7 @@ const path=require('node:path'), {pathToFileURL}=require('node:url');
     await pileControls(0);assert.match(await p.innerText('#pr-hint'),/直角/);await pileRadius(0);
     await p.setViewportSize({width:320,height:568});await swatches('plum');await proof('plum','proof-small');await shot('settings-small');
     await choose('night');await square();await shot('short');await p.setViewportSize({width:844,height:390});await square();await shot('land');
+    await tap('#btn-nav-lock');await wide();await shot('wide-land');await tap('#btn-nav-lock');await square();
     await p.setViewportSize({width:390,height:844});await square();
     await p.evaluate(()=>{const d=MoKa.data.listDeckOverviews()[0];MoKa.table.playDeck(d.id);MoKa.table.dealToDesk(MoKa.data.findDeck(d.id).cards[0],false,d.id).el.id='first-qa'});
     await settle();
@@ -129,30 +207,38 @@ const path=require('node:path'), {pathToFileURL}=require('node:url');
     assert.deepEqual(await p.locator('#desk-canvas .tcard img[src]').evaluateAll(images=>images.filter(i=>!i.naturalWidth).map(i=>i.src.slice(-80))),[]);
     await load();await pileRadius(0);await scene('settings');await pileControls(0);
     await p.fill('#pr-range','12');await pileControls(12);await tap('#pr-plus');await pileControls(13);await pileRadius(13);
-    const selectImage=async selector=>{
+    const selectImage=async (selector,file='01.jpg')=>{
       const [chooser]=await Promise.all([p.waitForEvent('filechooser'),tap(selector)]);
-      await chooser.setFiles(path.resolve(__dirname,'../www/assets/deckimg/lovearmour/01.jpg'));
+      await chooser.setFiles(path.resolve(__dirname,'../www/assets/deckimg/lovearmour',file));
       await p.waitForSelector('.cropper-crop-box');await settle();
       const box=await p.locator('.cropper-crop-box').boundingBox();assert(Math.abs(box.width-box.height)<1);
     };
     assert.equal(await p.evaluate(()=>MoKa.velvet.load()),null);
-    await selectImage('[data-cloth-choice=custom]');await shot('crop');await tap('.crop-done');
-    await p.waitForSelector('[data-cloth-choice=custom][aria-pressed=true]:enabled');await swatches('custom',true);await proof('custom','proof-custom');await shot('settings-custom');
+    await selectImage(pick('custom'));await shot('crop');await tap('.crop-done');
+    await p.waitForSelector(pick('custom')+'[aria-pressed=true]:enabled');await swatches('custom',true);await proof('custom','proof-custom');await shot('settings-custom');
     const saved=await p.evaluate(async()=>{
       const url=await MoKa.velvet.load(), i=new Image(); i.src=url;await i.decode();
       return [i.width,i.height,url===MoKa.settings.clothImage(),localStorage.getItem('moka.tableCloth.v1'),url.length];
     });assert.deepEqual(saved.slice(0,4),[1024,1024,true,'custom']);
-    await scene('table');await square();assert.deepEqual(await state(),['true','false','custom']);await shot('custom');
+    await scene('table');await square();assert.deepEqual(await state(),['true','false','custom']);await tableImage('custom');await shot('custom');
     await tap('#btn-nav-lock');await wide();await tap('#btn-nav-lock');await square();
     await p.reload();await p.waitForSelector('#splash',{state:'hidden'});await p.waitForSelector('#table-cloth[data-cloth=custom]:not([hidden])');await square();
     await pileRadius(13);
     assert(await p.evaluate(async n=>MoKa.settings.clothImage().length===n && await MoKa.velvet.load()===MoKa.settings.clothImage(),saved[4]));
-    await choose('plum');await choose('custom');await scene('settings');await selectImage('#cloth-replace');await tap('.crop-cancel');
+    await choose('plum');await choose('custom');await scene('settings');
+    await step(1);await swatches('default',true);await step(-1);await swatches('custom',true);
+    await selectImage('#cloth-replace');await tap('.crop-cancel');
     assert(await p.evaluate(async()=>await MoKa.velvet.load()===MoKa.settings.clothImage()));
     await p.evaluate(()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='cloth'){IDBObjectStore.prototype.put=put;const r=put.apply(this,args);this.transaction.abort();return r}return put.apply(this,args)}});
     await selectImage('#cloth-replace');await tap('.crop-done');await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('桌布保存失败'));
     assert(await p.evaluate(async()=>await MoKa.velvet.load()===MoKa.settings.clothImage() && MoKa.settings.getCloth()==='custom'));
-    await tap('#cloth-remove');await tap('#overlay-root .btn-cancel');await tap('#cloth-remove');await tap('#overlay-root .btn-ok');await p.waitForSelector('[data-cloth-choice=default][aria-pressed=true]');
+    const oldCloth=await p.evaluateHandle(()=>({image:MoKa.settings.clothImage()}));
+    await selectImage('#cloth-replace','02.jpg');await tap('.crop-done');
+    await p.waitForFunction(old=>MoKa.settings.clothImage()!==old.image && !document.querySelector('#cloth-tools').hidden,oldCloth);
+    await oldCloth.dispose();
+    assert(await p.evaluate(async()=>await MoKa.velvet.load()===MoKa.settings.clothImage()));
+    await swatches('custom',true);await proof('custom','proof-replaced');
+    await tap('#cloth-remove');await tap('#overlay-root .btn-cancel');await tap('#cloth-remove');await tap('#overlay-root .btn-ok');await p.waitForSelector(pick('default')+'[aria-pressed=true]');
     assert.equal(await p.evaluate(()=>MoKa.velvet.load()),null);await swatches('default');await scene('table');assert.deepEqual(await state(),['true','false','default']);
     console.log('正方形同心、选图、裁剪、保存、重启、切回、取消、写入回滚与移除通过');
     await p.setViewportSize({width:390,height:844});await choose('default');await tap('#btn-nav-lock');assert.deepEqual(await state(),['false','false','default']);
@@ -210,7 +296,6 @@ const path=require('node:path'), {pathToFileURL}=require('node:url');
     const beforePan=await boxes();
     await p.mouse.move(105,172);await p.mouse.down();await p.mouse.move(195,172,{steps:5});await p.mouse.up();await settle();
     const afterPan=await boxes();assert(afterPan.every(([x],i)=>Math.abs(x-beforePan[i][0]-90)<1),'牌和桌布平移量相同');
-    const cdp=await p.context().newCDPSession(p);
     const touch=(type,xs)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:xs.map((x,id)=>({x,y:195,id}))});
     await touch('touchStart',[65,325]);await touch('touchMove',[125,265]);await touch('touchEnd',[]);await settle();
     const zoomed=await boxes();assert(zoomed.every(([,w],i)=>Math.abs(w/afterPan[i][1]-140/260)<.02),'双指缩放牌和桌布比例相同');
